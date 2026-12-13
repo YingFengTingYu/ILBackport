@@ -1,0 +1,148 @@
+#if !NETSTANDARD2_0
+using System;
+using System.Collections.Generic;
+using System.Runtime.CompilerServices;
+using System.Threading;
+using System.Threading.Tasks;
+
+// Minimal task protocol for lowered async IL. This is not a replacement for the TPL.
+namespace System.Threading.Tasks
+{
+    public class Task
+    {
+        readonly object gate = new object();
+        List<Action> waiters = new List<Action>();
+        Exception error;
+        public bool IsCompleted { get { lock (gate) return waiters == null; } }
+        public TaskAwaiter GetAwaiter() => new TaskAwaiter(this);
+        public static YieldAwaitable Yield() => default;
+        public static Task<T> FromResult<T>(T value)
+        {
+            var result = new Task<T>();
+            result.Resolve(value);
+            return result;
+        }
+
+        internal static void Post(SynchronizationContext context, Action continuation)
+        {
+            if (context == null) ThreadPool.QueueUserWorkItem(_ => continuation());
+            else context.Post(_ => continuation(), null);
+        }
+        internal void Subscribe(Action continuation)
+        {
+            if (continuation == null) throw new ArgumentNullException(nameof(continuation));
+            var context = SynchronizationContext.Current;
+            lock (gate)
+            {
+                if (waiters != null)
+                {
+                    waiters.Add(() => Post(context, continuation));
+                    return;
+                }
+            }
+            Post(context, continuation);
+        }
+        internal void Finish(Exception exception, Action publish = null)
+        {
+            List<Action> ready;
+            lock (gate)
+            {
+                ready = waiters;
+                if (ready == null) throw new InvalidOperationException("Task already completed.");
+                if (publish != null) publish();
+                error = exception;
+                waiters = null;
+                Monitor.PulseAll(gate);
+            }
+            foreach (var callback in ready) callback();
+        }
+        internal void Check()
+        {
+            lock (gate)
+            {
+                while (waiters != null) Monitor.Wait(gate);
+                if (error != null) throw error;
+            }
+        }
+    }
+    public class Task<T> : Task
+    {
+        T value;
+        internal void Resolve(T result) => Finish(null, () => value = result);
+        public T Result { get { Check(); return value; } }
+        public new TaskAwaiter<T> GetAwaiter() => new TaskAwaiter<T>(this);
+    }
+    public class TaskCompletionSource<T>
+    {
+        public Task<T> Task { get; } = new Task<T>();
+        public void SetResult(T value) => Task.Resolve(value);
+        public void SetException(Exception error) => Task.Finish(error ?? throw new ArgumentNullException(nameof(error)));
+    }
+}
+namespace System.Runtime.CompilerServices
+{
+    public interface IAsyncStateMachine
+    {
+        void MoveNext();
+        void SetStateMachine(IAsyncStateMachine stateMachine);
+    }
+    public interface INotifyCompletion { void OnCompleted(Action action); }
+    public interface ICriticalNotifyCompletion : INotifyCompletion { void UnsafeOnCompleted(Action action); }
+    public struct YieldAwaitable
+    {
+        public YieldAwaiter GetAwaiter() => default;
+        public struct YieldAwaiter : ICriticalNotifyCompletion
+        {
+            public bool IsCompleted => false;
+            public void GetResult() { }
+            public void OnCompleted(Action action) => Task.Post(SynchronizationContext.Current, action);
+            public void UnsafeOnCompleted(Action action) => OnCompleted(action);
+        }
+    }
+    public struct TaskAwaiter : ICriticalNotifyCompletion
+    {
+        readonly Task task;
+        internal TaskAwaiter(Task task) { this.task = task; }
+        public bool IsCompleted => task.IsCompleted;
+        public void GetResult() => task.Check();
+        public void OnCompleted(Action action) => task.Subscribe(action);
+        public void UnsafeOnCompleted(Action action) => OnCompleted(action);
+    }
+    public struct TaskAwaiter<T> : ICriticalNotifyCompletion
+    {
+        readonly Task<T> task;
+        internal TaskAwaiter(Task<T> task) { this.task = task; }
+        public bool IsCompleted => task.IsCompleted;
+        public T GetResult() => task.Result;
+        public void OnCompleted(Action action) => task.Subscribe(action);
+        public void UnsafeOnCompleted(Action action) => OnCompleted(action);
+    }
+    public struct AsyncTaskMethodBuilder<T>
+    {
+        public Task<T> Task { get; private set; }
+        public static AsyncTaskMethodBuilder<T> Create() => new AsyncTaskMethodBuilder<T> { Task = new Task<T>() };
+        public void Start<S>(ref S state) where S : IAsyncStateMachine => state.MoveNext();
+        // The reference-valued task is created before Start. All boxed copies publish to that task.
+        public void SetStateMachine(IAsyncStateMachine state) { }
+        public void SetResult(T value) => Task.Resolve(value);
+        public void SetException(Exception error) => Task.Finish(error);
+        public void AwaitOnCompleted<A, S>(ref A awaiter, ref S state) where A : INotifyCompletion where S : IAsyncStateMachine =>
+            awaiter.OnCompleted(state.MoveNext);
+        public void AwaitUnsafeOnCompleted<A, S>(ref A awaiter, ref S state) where A : ICriticalNotifyCompletion where S : IAsyncStateMachine =>
+            awaiter.UnsafeOnCompleted(state.MoveNext);
+    }
+    public struct AsyncTaskMethodBuilder
+    {
+        public Task Task { get; private set; }
+        public static AsyncTaskMethodBuilder Create() => new AsyncTaskMethodBuilder { Task = new Task() };
+        public void Start<S>(ref S state) where S : IAsyncStateMachine => state.MoveNext();
+        public void SetStateMachine(IAsyncStateMachine state) { }
+        public void SetResult() => Task.Finish(null);
+        public void SetException(Exception error) => Task.Finish(error);
+        public void AwaitOnCompleted<A, S>(ref A awaiter, ref S state) where A : INotifyCompletion where S : IAsyncStateMachine =>
+            awaiter.OnCompleted(state.MoveNext);
+        public void AwaitUnsafeOnCompleted<A, S>(ref A awaiter, ref S state) where A : ICriticalNotifyCompletion where S : IAsyncStateMachine =>
+            awaiter.UnsafeOnCompleted(state.MoveNext);
+    }
+}
+#endif

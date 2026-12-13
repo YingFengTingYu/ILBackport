@@ -10,4 +10,8 @@
   <ItemGroup>
     <PackageReference Include="Mono.Cecil" Version="0.11.6" />
   </ItemGroup>
+  <ItemGroup Condition="'$(StandardRefs)' == 'true'">
+    <PackageDownload Include="NETStandard.Library" Version="[2.0.3]" />
+    <PackageDownload Include="System.Memory" Version="[4.6.3]" />
+  </ItemGroup>
 </Project>

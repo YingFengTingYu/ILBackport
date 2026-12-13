@@ -12,9 +12,9 @@ namespace WindEngine.Assets
         public byte[] Read(string name)
         {
             int track;
-            if (!name.StartsWith("Level",StringComparison.Ordinal) || !int.TryParse(name.Substring(5),out track) || track<0 || track>15)
+            if (!name.StartsWith("Level", StringComparison.Ordinal) || !int.TryParse(name.Substring(5), out track) || track < 0 || track > 15)
                 throw new InvalidDataException(name);
-            return File.ReadAllBytes(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"levels\\"+track.ToString("D2")+".xml"));
+            return File.ReadAllBytes(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "levels\\" + track.ToString("D2") + ".xml"));
         }
     }
 }
@@ -22,14 +22,14 @@ namespace WindEngine.Resources
 {
     public struct ResourceId
     {
-        public readonly string Package,Name;
-        public ResourceId(string package,string name){ Package=package;Name=name; }
+        public readonly string Package, Name;
+        public ResourceId(string package, string name) { Package = package; Name = name; }
     }
     public interface IResourceLoader<T> { T Decode(byte[] bytes); }
     public sealed class BinaryResource
     {
-        public ReadOnlyMemory<byte> Bytes {get;}
-        public BinaryResource(byte[] bytes){Bytes=new ReadOnlyMemory<byte>(bytes);}
+        public ReadOnlyMemory<byte> Bytes { get; }
+        public BinaryResource(byte[] bytes) { Bytes = new ReadOnlyMemory<byte>(bytes); }
     }
     namespace Loaders
     {
@@ -40,14 +40,14 @@ namespace WindEngine.Resources
     }
     public sealed class ResourceLease<T> : IDisposable
     {
-        public T Value {get; private set;}
-        public ResourceLease(T value){Value=value;}
-        public void Dispose(){Value=default;}
+        public T Value { get; private set; }
+        public ResourceLease(T value) { Value = value; }
+        public void Dispose() { Value = default; }
     }
     public sealed class ResourceRef<T>
     {
         readonly Func<T> load;
-        public ResourceRef(Func<T> load){this.load=load;}
+        public ResourceRef(Func<T> load) { this.load = load; }
         public ResourceLease<T> Load() => new ResourceLease<T>(load());
     }
     public sealed class ResourceManager : IDisposable
@@ -55,20 +55,20 @@ namespace WindEngine.Resources
         object loader;
         IAssetStorage store;
         string package;
-        public void Register<T>(IResourceLoader<T> value){loader=value;}
-        public AssetPackage MountAssetCatalog(string packageName,string catalog,IAssetStorage source)
+        public void Register<T>(IResourceLoader<T> value) { loader = value; }
+        public AssetPackage MountAssetCatalog(string packageName, string catalog, IAssetStorage source)
         {
-            if(catalog!="Flipside.catalog") throw new NotSupportedException(catalog);
-            package=packageName;
-            var mounted=new AssetPackage();
-            store=source??mounted;
+            if (catalog != "Flipside.catalog") throw new NotSupportedException(catalog);
+            package = packageName;
+            var mounted = new AssetPackage();
+            store = source ?? mounted;
             return mounted;
         }
         public ResourceRef<T> Get<T>(ResourceId id)
         {
-            if(id.Package!=package) throw new InvalidDataException(id.Package);
-            return new ResourceRef<T>(()=>((IResourceLoader<T>)loader).Decode(store.Read(id.Name)));
+            if (id.Package != package) throw new InvalidDataException(id.Package);
+            return new ResourceRef<T>(() => ((IResourceLoader<T>)loader).Decode(store.Read(id.Name)));
         }
-        public void Dispose(){store=null;loader=null;}
+        public void Dispose() { store = null; loader = null; }
     }
 }
