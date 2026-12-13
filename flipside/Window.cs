@@ -1,119 +1,100 @@
 using System;
-using System.Diagnostics;
-using System.Drawing;
-using System.Drawing.Drawing2D;
+using WindEngine.Platforms.WinForms;
 using System.IO;
 using System.Windows.Forms;
 
 namespace Flipside.Desktop
 {
-    sealed class Window : Form
+    sealed class Window : PixelWindow
     {
         readonly GameState game;
-        readonly Stopwatch time = Stopwatch.StartNew();
-        readonly Timer pump = new Timer { Interval = 12 };
-        TimeSpan previous;
-        byte a, b;
         readonly string smoke;
-        int painted, phase;
+        int phase;
         internal int Result = 1;
 
-        Window(string smoke)
+        Window(string smoke) : base(new GameState(smoke != null))
         {
             this.smoke = smoke;
             if (smoke != null) { Opacity = 0; ShowInTaskbar = false; }
             Text = "Flipside";
-            ClientSize = new Size(1100, 800);
-            MinimumSize = new Size(400, 320);
+            ClientSize = new System.Drawing.Size(1100, 800);
+            MinimumSize = new System.Drawing.Size(400, 320);
             StartPosition = FormStartPosition.CenterScreen;
-            BackColor = Color.Black;
-            DoubleBuffered = true;
-            game = new GameState(smoke != null);
+            game = (GameState)Player;
             game.Draw();
-            pump.Tick += Pump;
         }
-        protected override void OnShown(EventArgs e)
+        protected override void Advance(TimeSpan elapsed)
         {
-            base.OnShown(e);
-            previous = time.Elapsed;
-            pump.Start();
-        }
-        protected override void Dispose(bool disposing)
-        {
-            if (disposing) { pump.Dispose(); game?.Dispose(); }
-            base.Dispose(disposing);
-        }
-        void Pump(object sender, EventArgs e)
-        {
-            if (smoke != null) { VerifyWindow(); return; }
-            TimeSpan now = time.Elapsed, elapsed = now - previous;
-            previous = now;
-            if (!ContainsFocus || WindowState == FormWindowState.Minimized) return;
-            game.Update(elapsed);
-            game.Draw();
-            Invalidate();
-        }
-        Rectangle Area
-        {
-            get
-            {
-                float scale = Math.Min(ClientSize.Width / 550f, ClientSize.Height / 400f);
-                int w = (int)(550 * scale), h = (int)(400 * scale);
-                return new Rectangle((ClientSize.Width - w) / 2, (ClientSize.Height - h) / 2, w, h);
-            }
-        }
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            base.OnPaint(e);
-            if (game == null) return;
-            e.Graphics.InterpolationMode = InterpolationMode.NearestNeighbor;
-            e.Graphics.PixelOffsetMode = PixelOffsetMode.Half;
-            e.Graphics.DrawImage(game.Canvas, Area);
-            painted++;
+            if (smoke != null) VerifyWindow();
+            else base.Advance(elapsed);
         }
         protected override void OnDeactivate(EventArgs e)
         {
             base.OnDeactivate(e);
-            a = b = 0;
             game?.Controls(0, 0);
             if (game != null && game.Racing && smoke == null) game.Escape();
         }
-        void Pointer(MouseEventArgs e, bool click)
+        void Pointer(bool click)
         {
-            Rectangle r = Area;
-            if (r.Width > 0 && r.Height > 0) game.Point((e.X - r.X) * 550 / r.Width, (e.Y - r.Y) * 400 / r.Height, click);
+            var r = Area;
+            var point = Input.GetMouseState().Position;
+            if (r.TryMap(point.X, point.Y, out int x, out int y)) game.Point(x, y, click);
+            else game.Point(-1, -1, false);
         }
-        protected override void OnMouseMove(MouseEventArgs e) => Pointer(e, false);
+        protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); Pointer(false); }
         protected override void OnMouseDown(MouseEventArgs e)
         {
-            if (e.Button == MouseButtons.Left) Pointer(e, true);
+            base.OnMouseDown(e);
+            if (e.Button == MouseButtons.Left) Pointer(true);
         }
         protected override bool IsInputKey(Keys k) => k is Keys.Up or Keys.Left or Keys.Right || base.IsInputKey(k);
         protected override void OnKeyDown(KeyEventArgs e)
         {
-            if (e.KeyCode is Keys.Escape or Keys.P) game.Escape();
+            base.OnKeyDown(e);
+            if (e.KeyCode == Keys.F11) ToggleFullScreen();
+            else if (e.KeyCode is Keys.Escape or Keys.P) game.Escape();
             else if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space && !game.Racing) game.Enter();
-            else SetKey(e.KeyCode, true);
+            else UpdateControls();
         }
-        protected override void OnKeyUp(KeyEventArgs e) => SetKey(e.KeyCode, false);
-        void SetKey(Keys k, bool down)
+        protected override void OnKeyUp(KeyEventArgs e) { base.OnKeyUp(e); UpdateControls(); }
+        void UpdateControls()
         {
-            int bit = k switch { Keys.Left or Keys.A => 1, Keys.Right or Keys.D => 2, Keys.Up or Keys.W => 4, _ => 0 };
-            if (k is Keys.A or Keys.D or Keys.W) b = (byte)(down ? b | bit : b & ~bit);
-            else a = (byte)(down ? a | bit : a & ~bit);
-            game.Controls(a, b);
+            var keyboard = Input.GetKeyboardState();
+            int Flag(Keys key, int bit) => keyboard.IsKeyUp((WindEngine.Input.KeyCode)key) ? 0 : bit;
+            game.Controls((byte)(Flag(Keys.Left, 1) | Flag(Keys.Right, 2) | Flag(Keys.Up, 4)),
+                (byte)(Flag(Keys.A, 1) | Flag(Keys.D, 2) | Flag(Keys.W, 4)));
         }
 
         void ClickAt(int x, int y)
         {
             var r = Area;
-            OnMouseDown(new MouseEventArgs(MouseButtons.Left, 1, r.Left + x * r.Width / 550, r.Top + y * r.Height / 400, 0));
+            OnMouseDown(new MouseEventArgs(MouseButtons.Left, 1, r.X + x * r.Width / 550, r.Y + y * r.Height / 400, 0));
         }
         void Check(string name)
         {
             if (game.Screen != name) throw new InvalidOperationException("Expected " + name + ", got " + game.Screen);
-            game.Capture(Path.Combine(smoke, name + ".png"));
-            Refresh();
+            CaptureFrame(name);
+        }
+        void CaptureFrame(string name)
+        {
+            game.Draw();
+            int[] actual = ReadBack();
+            var area = Area;
+            for (int y = 0; y < game.Height; y++)
+            for (int x = 0; x < game.Width; x++)
+            {
+                int sx = area.X + (2 * x + 1) * area.Width / (2 * game.Width);
+                int sy = area.Y + (2 * y + 1) * area.Height / (2 * game.Height);
+                if (((actual[sy * ClientSize.Width + sx] ^ game.Pixels[y * game.Width + x]) & 0xffffff) != 0)
+                    throw new InvalidOperationException("D3D9 mismatch at " + x + ", " + y);
+            }
+            using (var frame = new System.Drawing.Bitmap(ClientSize.Width, ClientSize.Height, System.Drawing.Imaging.PixelFormat.Format32bppRgb))
+            {
+                var data = frame.LockBits(ClientRectangle, System.Drawing.Imaging.ImageLockMode.WriteOnly, frame.PixelFormat);
+                try { System.Runtime.InteropServices.Marshal.Copy(actual, 0, data.Scan0, actual.Length); }
+                finally { frame.UnlockBits(data); }
+                frame.Save(Path.Combine(smoke, name + ".png"), System.Drawing.Imaging.ImageFormat.Png);
+            }
         }
         void VerifyWindow()
         {
@@ -122,6 +103,14 @@ namespace Flipside.Desktop
             {
                 case 0:
                     if (Environment.Version.Major != 2) throw new InvalidOperationException("Expected CLR 2.");
+                    WindEngine.Graphics.Rendering.IGraphicsDriverHost host = this;
+                    if (!host.IsRenderThread || host.WindowHandle == IntPtr.Zero || host.InvokeOnRenderThread(() => host.BackBufferWidth) != 1100)
+                        throw new InvalidOperationException("Render host mismatch");
+                    host.SetPreferredWindowSize(800, 480);
+                    int[] fitted = ReadBack();
+                    if (Area.X != 70 || Area.Width != 660 || (fitted[240 * 800 + 25] & 0xffffff) != 0 ||
+                        Area.TryMap(45, 240, out _, out _)) throw new InvalidOperationException("Expected black bars");
+                    host.SetPreferredWindowSize(1100, 800);
                     for (int i = 0; i < 35; i++) game.Update(step);
                     Check("title"); ClickAt(275, 235); Check("mode"); break;
                 case 1:
@@ -141,9 +130,9 @@ namespace Flipside.Desktop
                     OnKeyDown(new KeyEventArgs(Keys.Right)); OnKeyDown(new KeyEventArgs(Keys.D));
                     for (int i = 0; i < 155; i++) game.Update(step);
                     if (game.Frame != 155 || game.Views != 2 || game.Screen != "race") throw new InvalidOperationException("Split advance failed");
-                    game.Capture(Path.Combine(smoke, "split.png")); Refresh();
-                    if (painted < 6) throw new InvalidOperationException("Window did not paint");
-                    File.WriteAllText(Path.Combine(smoke, "window.txt"), string.Format("CLR {0} | paints {1} | solo 176 | split {2} | checksum {3:X8}", Environment.Version, painted, game.Frame, game.Checksum));
+                    CaptureFrame("split");
+                    if (PresentedFrames < 6) throw new InvalidOperationException("Window did not paint");
+                    File.WriteAllText(Path.Combine(smoke, "window.txt"), string.Format("CLR {0} | D3D9 readback | paints {1} | solo 176 | split {2} | checksum {3:X8}", Environment.Version, PresentedFrames, game.Frame, game.Checksum));
                     Result = 0; Close(); break;
             }
         }

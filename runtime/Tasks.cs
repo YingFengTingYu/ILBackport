@@ -15,6 +15,7 @@ namespace System.Threading.Tasks
         Exception error;
         public bool IsCompleted { get { lock (gate) return waiters == null; } }
         public TaskAwaiter GetAwaiter() => new TaskAwaiter(this);
+        public static Task CompletedTask { get; } = FromResult(0);
         public static YieldAwaitable Yield() => default;
         public static Task<T> FromResult<T>(T value)
         {
@@ -72,6 +73,26 @@ namespace System.Threading.Tasks
         public T Result { get { Check(); return value; } }
         public new TaskAwaiter<T> GetAwaiter() => new TaskAwaiter<T>(this);
     }
+    public struct ValueTask
+    {
+        readonly Task task;
+        public static ValueTask CompletedTask => default;
+        public ValueTask(Task task) { this.task = task ?? throw new ArgumentNullException(); }
+        public Task AsTask() => task ?? Task.CompletedTask;
+        public bool IsCompleted => task == null || task.IsCompleted;
+        public ValueTaskAwaiter GetAwaiter() => new ValueTaskAwaiter(this);
+    }
+    public struct ValueTask<T>
+    {
+        readonly Task<T> task;
+        readonly T value;
+        public ValueTask(T value) { this.value = value; task = null; }
+        public ValueTask(Task<T> task) { value = default; this.task = task ?? throw new ArgumentNullException(); }
+        public T Result => task == null ? value : task.Result;
+        public bool IsCompleted => task == null || task.IsCompleted;
+        public Task<T> AsTask() => task ?? Task.FromResult(value);
+        public ValueTaskAwaiter<T> GetAwaiter() => new ValueTaskAwaiter<T>(this);
+    }
     public class TaskCompletionSource<T>
     {
         public Task<T> Task { get; } = new Task<T>();
@@ -88,6 +109,24 @@ namespace System.Runtime.CompilerServices
     }
     public interface INotifyCompletion { void OnCompleted(Action action); }
     public interface ICriticalNotifyCompletion : INotifyCompletion { void UnsafeOnCompleted(Action action); }
+    public struct ValueTaskAwaiter : ICriticalNotifyCompletion
+    {
+        readonly ValueTask task;
+        internal ValueTaskAwaiter(ValueTask task) { this.task = task; }
+        public bool IsCompleted => task.IsCompleted;
+        public void GetResult() => task.AsTask().Check();
+        public void OnCompleted(Action action) => task.AsTask().Subscribe(action);
+        public void UnsafeOnCompleted(Action action) => OnCompleted(action);
+    }
+    public struct ValueTaskAwaiter<T> : ICriticalNotifyCompletion
+    {
+        readonly ValueTask<T> task;
+        internal ValueTaskAwaiter(ValueTask<T> task) { this.task = task; }
+        public bool IsCompleted => task.IsCompleted;
+        public T GetResult() => task.Result;
+        public void OnCompleted(Action action) => task.AsTask().Subscribe(action);
+        public void UnsafeOnCompleted(Action action) => OnCompleted(action);
+    }
     public struct YieldAwaitable
     {
         public YieldAwaiter GetAwaiter() => default;

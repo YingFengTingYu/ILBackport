@@ -1,0 +1,12 @@
+{
+  "Target": "netstandard2.0",
+  "Exclude": [
+    "Flipside.Content.FlipsideResources"
+  ],
+  "References": [
+    "Levels"
+  ],
+  "Types": {
+    "System.Numerics.BigInteger": "System.Numerics.Wide"
+  }
+}

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Deployment xmlns="http://schemas.microsoft.com/client/2007/deployment" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" RuntimeVersion="3.0" EntryPointAssembly="Flipside" EntryPointType="Flipside.Desktop.Phone">
+  <Deployment.Parts>
+    <AssemblyPart x:Name="Flipside" Source="Flipside.dll" />
+    <AssemblyPart x:Name="Flipside.Game" Source="Flipside.Game.dll" />
+    <AssemblyPart x:Name="Legacy" Source="Legacy.dll" />
+    <AssemblyPart x:Name="Levels" Source="Levels.dll" />
+    <AssemblyPart x:Name="WindEngine" Source="WindEngine.dll" />
+    <AssemblyPart x:Name="WindEngine.Platforms.WP7" Source="WindEngine.Platforms.WP7.dll" />
+  </Deployment.Parts>
+</Deployment>

@@ -1,0 +1,13 @@
+{
+  "Target": "wp7",
+  "Exclude": [
+    "Flipside.Content.FlipsideResources"
+  ],
+  "References": [
+    "Levels"
+  ],
+  "Types": {
+    "System.Numerics.BigInteger": "System.Numerics.Wide",
+    "System.Collections.Generic.IReadOnlyList`1": "System.Collections.Generic.IList`1"
+  }
+}

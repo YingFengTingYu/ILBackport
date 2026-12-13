@@ -1,16 +1,33 @@
 using Mono.Cecil;
-using Mono.Cecil.Cil;
 
-if (args is ["bake", var assets, var path]) { Assets.Bake(assets, path); return 0; }
-
-bool standard = args.Length == 6 && args[5] == "netstandard2.0";
-if ((!standard && args.Length != 5) || args[4] is not ("flipside" or "scheduler" or "net35"))
+if (args is ["verify", var directory, var framework, .. var assemblies] && assemblies.Length > 0)
 {
-    Console.Error.WriteLine("ILBackport <input.dll> <output dir> <CLR 2.0 dir> <3.5 refs dir> <net35|scheduler|flipside> [netstandard2.0]");
-    return 2;
+    using var verifier = new Target();
+    foreach (var fileName in Directory.EnumerateFiles(framework, "*.dll"))
+    {
+        var name = Path.GetFileNameWithoutExtension(fileName);
+        if (name is "mscorlib" or "System" or "System.Core" or "System.Xml" or "System.Xml.Linq" or "System.Windows"
+            || name.StartsWith("Microsoft.Xna.Framework", StringComparison.Ordinal))
+            verifier.Load(framework, name);
+    }
+    verifier.Load(directory, assemblies);
+    var issues = assemblies.SelectMany(name => verifier.Verify(verifier.Assemblies[name].MainModule)).Distinct().ToList();
+    foreach (var issue in issues) Console.Error.WriteLine(issue);
+    if (issues.Count != 0) return 1;
+    Console.WriteLine($"Checked {assemblies.Length} assemblies against {verifier.Assemblies["mscorlib"].Name}");
+    return 0;
 }
 
-var (file, output, clr, refs, profile) = (args[0], args[1], args[2], args[3], args[4]);
+if (args.Length != 5)
+{
+    Console.Error.WriteLine("ILBackport <input.dll> <output dir> <CLR dir> <refs dir> <net35|wp7|netstandard2.0|config.json>");
+    return 2;
+}
+var (file, output, clr, refs) = (args[0], args[1], args[2], args[3]);
+var profile = Profile.Load(args[4]);
+if (profile.Target is not ("net35" or "wp7" or "netstandard2.0")) throw new InvalidDataException(profile.Target);
+bool standard = profile.Target == "netstandard2.0";
+if (profile.Target == "wp7") profile.Types.TryAdd("System.Collections.Generic.List`1", "ILBackport.Sequence`1");
 using var target = new Target();
 if (standard)
 {
@@ -23,19 +40,21 @@ else
     target.Load(refs, "System.Core", "System.Xml.Linq");
 }
 target.Load(output, "Legacy");
-if (profile == "flipside") target.Load(output, "Levels");
-using var module = ModuleDefinition.ReadModule(file);
+target.Load(output, profile.References);
+target.Load(refs, profile.FrameworkReferences);
+if ((target.Assemblies.GetValueOrDefault("mscorlib")?.Name.Version == new Version(2, 0, 5, 0)) != (profile.Target == "wp7"))
+    throw new InvalidDataException("Wrong mscorlib for " + profile.Target);
+using var module = ModuleDefinition.ReadModule(file, new ReaderParameters { AssemblyResolver = target });
 if (module.Assembly.Name.HasPublicKey) throw new NotSupportedException("Strong-named input requires re-signing.");
 var types = module.GetTypeReferences().ToList();
+var mapped = types.Where(t => profile.Types.ContainsKey(t.FullName)).ToHashSet();
 var originals = module.AssemblyReferences.ToArray();
-var core = module.AssemblyReferences.Single(a => a.Name == "System.Runtime");
+var core = module.AssemblyReferences.Single(a => a.Name is "System.Runtime" or "mscorlib" or "netstandard");
 var redirect = new Rewriter(module, target);
-var roots = module.Types.Where(t => profile switch
-{
-    "flipside" => t.FullName != "Flipside.Content.FlipsideResources",
-    "scheduler" => t.FullName is "<Module>" or "WindEngine.App.FrameScheduler" or "WindEngine.App.FrameScheduleOptions",
-    _ => true
-}).ToArray();
+var roots = module.Types.Where(t => t.Name == "<Module>" ||
+    !profile.Exclude.Contains(t.FullName)).ToArray();
+foreach (var name in profile.Include.Concat(profile.Exclude))
+    if (!module.Types.Any(t => t.FullName == name) || (profile.Exclude.Contains(name) && profile.Include.Contains(name))) throw new InvalidDataException("Unknown type " + name);
 
 // Read bodies, constants, semantics and generic signatures while the source metadata tables are intact.
 foreach (var t in module.GetTypes())
@@ -50,29 +69,26 @@ foreach (var t in module.GetTypes())
     }
 }
 foreach (var type in module.Types.Except(roots).ToArray()) module.Types.Remove(type);
-if (profile == "scheduler")
-{
-    module.Resources.Clear();
-    var options = module.GetType("WindEngine.App.FrameScheduleOptions");
-    options.Interfaces.Clear();
-    options.Properties.Remove(options.Properties.Single(p => p.Name == "EqualityContract"));
-    foreach (var method in options.Methods.ToArray())
-        if (!(method.IsConstructor && method.Parameters.Count == 0) &&
-            !options.Properties.Any(p => p.GetMethod == method || p.SetMethod == method))
-            options.Methods.Remove(method);
-}
+if (profile.DropResources) module.Resources.Clear();
 static void Filter(ICustomAttributeProvider provider)
 {
     foreach (var a in provider.CustomAttributes.ToArray())
         if (a.AttributeType.Name is "RefSafetyRulesAttribute" or "IsReadOnlyAttribute" or "NullableAttribute"
             or "NullableContextAttribute" or "TupleElementNamesAttribute" or "TargetFrameworkAttribute"
             or "DebuggableAttribute" or "CompilationRelaxationsAttribute" or "RuntimeCompatibilityAttribute"
+            or "IteratorStateMachineAttribute" or "CompilerFeatureRequiredAttribute" or "RequiredMemberAttribute"
+            or "SetsRequiredMembersAttribute" or "IsUnmanagedAttribute" or "NativeIntegerAttribute"
+            or "ScopedRefAttribute" or "InterpolatedStringHandlerArgumentAttribute"
+            or "MemberNotNullWhenAttribute" or "NotNullWhenAttribute" or "NotNullAttribute" or "MaybeNullWhenAttribute"
+            or "MaybeNullAttribute" or "DoesNotReturnAttribute" or "UnscopedRefAttribute" or "ParamCollectionAttribute"
             or "AsyncStateMachineAttribute" or "NullablePublicOnlyAttribute" or "IsByRefLikeAttribute")
             provider.CustomAttributes.Remove(a);
 }
 var coreName = standard ? "netstandard" : "mscorlib";
 var mscorlib = target.Assemblies[coreName].Name;
 core.Name = mscorlib.Name; core.Version = mscorlib.Version; core.PublicKeyToken = mscorlib.PublicKeyToken;
+var unsupported = InlineArrays.Lower(module);
+int defaults = DefaultInterfaces.Lower(module);
 Filter(module.Assembly);
 Filter(module);
 foreach (var type in module.GetTypes())
@@ -102,10 +118,11 @@ if (!scopes.ContainsKey(coreName)) scopes.Add(coreName, core);
 else module.AssemblyReferences.Remove(core);
 foreach (var tr in types.Where(t => t.DeclaringType == null))
 {
-    switch (tr.FullName)
+    if (profile.Types.TryGetValue(tr.FullName, out var replacement))
     {
-        case "System.Collections.Generic.IReadOnlyList`1" when profile == "flipside" && !standard: tr.Name = "IList`1"; break;
-        case "System.Numerics.BigInteger" when profile == "flipside": tr.Name = "Wide"; break;
+        int separator = replacement.LastIndexOf('.');
+        tr.Namespace = separator < 0 ? "" : replacement[..separator];
+        tr.Name = replacement[(separator + 1)..];
     }
     if (!target.Owners.TryGetValue(tr.FullName, out var owner)) continue;
     if (!scopes.TryGetValue(owner.Name, out var scope))
@@ -116,9 +133,26 @@ foreach (var tr in types.Where(t => t.DeclaringType == null))
     }
     tr.Scope = scope;
 }
+// Nested type names cache the original declaring type in Cecil.
+foreach (var nested in types.Where(t => t.DeclaringType != null)) nested.Name = nested.Name;
+// A compiler-generated collection can implement both read-only and mutable
+// contracts. If redirection makes them identical, prefer the original slot.
+foreach (var type in module.GetTypes())
+{
+    foreach (var item in type.Interfaces.Where(i => mapped.Contains(i.InterfaceType.GetElementType())).ToArray())
+    {
+        if (!type.Interfaces.Any(i => !mapped.Contains(i.InterfaceType.GetElementType()) &&
+            i.InterfaceType.FullName == item.InterfaceType.FullName)) continue;
+        type.Interfaces.Remove(item);
+        foreach (var method in type.Methods)
+        foreach (var slot in method.Overrides.Where(o => mapped.Contains(o.DeclaringType.GetElementType()) && o.DeclaringType.FullName == item.InterfaceType.FullName).ToArray())
+            method.Overrides.Remove(slot);
+    }
+}
 // An unsupported type could still have its source scope. Only accept references
 // that resolve in the selected target, including calls on paths not executed in a smoke run.
 var dest = Path.Combine(output, Path.GetFileName(file));
+if (!Compatibility.Check(module, target, dest + ".report.json", profile, mapped, unsupported)) return 1;
 using var buffer = new MemoryStream();
 module.Write(buffer);
 buffer.Position = 0;
@@ -130,5 +164,5 @@ if (errors.Length > 0)
     return 1;
 }
 File.WriteAllBytes(dest, buffer.ToArray());
-Console.WriteLine($"{check.Name} -> {check.RuntimeVersion}, {check.GetTypes().Count()} types, {check.GetTypes().Sum(t => t.Methods.Count)} methods, {redirect.Changes} rewrites");
+Console.WriteLine($"{check.Name} -> {check.RuntimeVersion}, {check.GetTypes().Count()} types, {check.GetTypes().Sum(t => t.Methods.Count)} methods, {redirect.Changes} rewrites, {defaults} default methods lowered");
 return 0;

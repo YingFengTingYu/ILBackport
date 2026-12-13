@@ -74,6 +74,39 @@ namespace System.Numerics
     public struct Matrix3x2
     {
         public float M11, M12, M21, M22, M31, M32;
+#if !NETSTANDARD2_0
+        public Matrix3x2(float a, float b, float c, float d, float x, float y)
+        {
+            M11 = a; M12 = b; M21 = c; M22 = d; M31 = x; M32 = y;
+        }
+        public bool IsIdentity => this == Identity;
+        public static bool operator ==(Matrix3x2 a, Matrix3x2 b) =>
+            a.M11 == b.M11 && a.M12 == b.M12 && a.M21 == b.M21 && a.M22 == b.M22 && a.M31 == b.M31 && a.M32 == b.M32;
+        public static bool operator !=(Matrix3x2 a, Matrix3x2 b) => !(a == b);
+        public override bool Equals(object other) => other is Matrix3x2 m && m == this;
+        public override int GetHashCode() => HashCode.Combine(M11, M12, M21, M22, M31, M32);
+        public static Matrix3x2 CreateTranslation(Vector2 p) => CreateTranslation(p.X, p.Y);
+        public static Matrix3x2 CreateScale(float s) => CreateScale(s, s);
+        public static Matrix3x2 CreateScale(Vector2 s) => CreateScale(s.X, s.Y);
+        public static Matrix3x2 CreateScale(float s, Vector2 p) => CreateScale(s, s, p);
+        public static Matrix3x2 CreateScale(float x, float y, Vector2 p) => Center(CreateScale(x, y), p);
+        public static Matrix3x2 CreateRotation(float a, Vector2 p) => Center(CreateRotation(a), p);
+        public static Matrix3x2 CreateSkew(float x, float y) => new Matrix3x2(1, (float)Math.Tan(y), (float)Math.Tan(x), 1, 0, 0);
+        public static Matrix3x2 CreateSkew(float x, float y, Vector2 p) => Center(CreateSkew(x, y), p);
+        static Matrix3x2 Center(Matrix3x2 m, Vector2 p) => CreateTranslation(-p) * m * CreateTranslation(p);
+        public static bool Invert(Matrix3x2 m, out Matrix3x2 inverse)
+        {
+            float d = m.GetDeterminant();
+            if (d == 0)
+            {
+                inverse = new Matrix3x2(float.NaN, float.NaN, float.NaN, float.NaN, float.NaN, float.NaN);
+                return false;
+            }
+            inverse = new Matrix3x2(m.M22 / d, -m.M12 / d, -m.M21 / d, m.M11 / d,
+                (m.M21 * m.M32 - m.M31 * m.M22) / d, (m.M31 * m.M12 - m.M11 * m.M32) / d);
+            return true;
+        }
+#endif
         public static Matrix3x2 Identity => CreateScale(1, 1);
         public static Matrix3x2 CreateScale(float x, float y) => new Matrix3x2 { M11 = x, M22 = y };
         public static Matrix3x2 CreateTranslation(float x, float y) => new Matrix3x2 { M11 = 1, M22 = 1, M31 = x, M32 = y };

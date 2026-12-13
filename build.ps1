@@ -1,4 +1,4 @@
-param([string]$Flipside = "$PSScriptRoot\..\Flipside", [switch]$SkipInput)
+param([string]$Flipside = "$PSScriptRoot\..\Flipside", [switch]$SkipInput,[string]$WindEngine = "$PSScriptRoot\..\WindEngine")
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 Push-Location $PSScriptRoot
@@ -22,21 +22,22 @@ try {
     Invoke-Checked (@($csc)+$common+@('/target:library',"/out:$out\Levels.dll","/r:$out\Legacy.dll",'flipside\Levels.cs'))
     Invoke-Checked @('build','src','-c','Release')
     $tool='src\bin\Release\net10.0\ILBackport.dll'
-    Invoke-Checked @($tool, "$inputDir\Flipside.Game.dll", $out,$fx,$ref,'flipside')
+    Invoke-Checked @($tool, "$inputDir\Flipside.Game.dll", $out,$fx,$ref,'flipside/net35.json')
     $engineVersion=((Get-Content "$game\obj\project.assets.json" -Raw | ConvertFrom-Json -AsHashtable).libraries.Keys |
         Where-Object { $_ -like 'WindEngine/*' } | Select-Object -First 1).Split('/')[1]
-    $cache=if($env:NUGET_PACKAGES){$env:NUGET_PACKAGES}else{"$env:USERPROFILE\.nuget\packages"}
-    $wind="$cache\windengine\$engineVersion\lib\net10.0\WindEngine.dll"
-    Invoke-Checked @($tool,$wind,$out,$fx,$ref,'scheduler')
+    $wind="$WindEngine\src\WindEngine\bin\Release\net10.0\WindEngine.dll"
+    if (!$SkipInput) { Invoke-Checked @('build',"$WindEngine\src\WindEngine",'-c','Release','-f','net10.0','-p:NuGetAudit=false') }
+    Invoke-Checked @($tool,$wind,$out,$fx,$ref,'profiles/net35.json')
+    & "$WindEngine\src\platforms\Build-Legacy.ps1" -Platform WinForms -Output $out
     Copy-Item "$Flipside\assets\levels" -Destination $out -Recurse -Force
     $playerRefs=@("/r:$out\Legacy.dll","/r:$out\Levels.dll","/r:$out\Flipside.Game.dll","/r:$out\WindEngine.dll")
     Invoke-Checked (@($csc)+$common+$playerRefs+@('/target:exe',"/out:$out\Replay.exe",'tests\Replay.cs'))
-    Invoke-Checked @($tool,'bake',"$Flipside\assets","$out\Flipside.content")
+    Invoke-Checked @('run','--project','flipside/baker','-c','Release','--',"$Flipside\assets","$out\Flipside.content")
     Copy-Item "$Flipside\assets\audio" -Destination $out -Recurse -Force
     $wpf = Join-Path (Split-Path $ref) 'v3.0'
-    $desktop=@("/r:$fx\System.Drawing.dll","/r:$fx\System.Windows.Forms.dll","/r:$wpf\WindowsBase.dll","/r:$wpf\PresentationCore.dll")
+    $desktop=@("/r:$out\WindEngine.Platforms.WinForms.dll","/r:$fx\System.Drawing.dll","/r:$fx\System.Windows.Forms.dll","/r:$wpf\WindowsBase.dll","/r:$wpf\PresentationCore.dll")
     Invoke-Checked (@($csc)+$common+$playerRefs+$desktop+@('/target:winexe',"/out:$out\Flipside.exe",'flipside\Art.cs','flipside\Game.cs','flipside\Window.cs'))
-    $files='Flipside.exe','Flipside.Game.dll','Legacy.dll','Levels.dll','WindEngine.dll','Flipside.content','levels','audio'
+    $files='SharpDX.License.txt','SharpDX.dll','SharpDX.Direct3D9.dll','WindEngine.Platforms.WinForms.dll','Flipside.exe','Flipside.Game.dll','Legacy.dll','Levels.dll','WindEngine.dll','Flipside.content','levels','audio'
     Compress-Archive -LiteralPath ($files | ForEach-Object { Join-Path $out $_ }) -DestinationPath "$PSScriptRoot\out\Flipside-net35.zip" -Force
     Invoke-Checked @('build','tests\Replay.csproj','-c','Release','--configfile',"$Flipside\NuGet.Config","-p:GameDir=$inputDir","-p:EngineVersion=$engineVersion")
 } finally { Pop-Location }

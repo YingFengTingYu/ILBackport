@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+#if !WP7 && !PHONE_RESOURCES
 using System.Drawing;
 using System.Drawing.Imaging;
+#endif
 using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -9,6 +11,7 @@ using Flipside.Game;
 
 namespace Flipside.Desktop
 {
+#if !WP7 && !PHONE_RESOURCES
     sealed class Picture
     {
         public int Width, Height;
@@ -27,6 +30,7 @@ namespace Flipside.Desktop
         }
     }
 
+#endif
     sealed class Frame
     {
         public Picture Image;
@@ -45,10 +49,10 @@ namespace Flipside.Desktop
             Sx = r.ReadSingle() * Scale; Sy = r.ReadSingle() * Scale;
         }
     }
-    sealed class Art : IDisposable
+    sealed class Art
     {
         public const int Width = 550, Height = 400;
-        public readonly Bitmap Canvas = new Bitmap(Width, Height, PixelFormat.Format32bppRgb);
+        public int[] Pixels => pixels;
         readonly int[] pixels = new int[Width * Height];
         readonly Dictionary<string, Frame[]> sprites = new Dictionary<string, Frame[]>(StringComparer.Ordinal);
         public readonly Dictionary<string, Item[]> Menus = new Dictionary<string, Item[]>();
@@ -57,11 +61,24 @@ namespace Flipside.Desktop
 
         public Art()
         {
+#if PHONE_RESOURCES
+            using (var r = new BinaryReader(File.OpenRead("Flipside.content")))
+#elif WP7
+            using (var r = new BinaryReader(Microsoft.Xna.Framework.TitleContainer.OpenStream("Flipside.content")))
+#else
             using (var r = new BinaryReader(File.OpenRead(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Flipside.content"))))
+#endif
             {
-                if (r.ReadString() != "FLIP35/1") throw new InvalidDataException();
+#if WP7 || PHONE_RESOURCES
+                if (r.ReadString() != "FLIP71/1") throw new IOException();
+                var images = new Picture[r.ReadInt32()];
+                var cache = new Picture.Cache();
+                for (int i = 0; i < images.Length; i++) images[i] = new Picture(cache, r.ReadString(), r.ReadInt32(), r.ReadInt32());
+#else
+                if (r.ReadString() != "FLIP35/1") throw new IOException();
                 var images = new Picture[r.ReadInt32()];
                 for (int i = 0; i < images.Length; i++) images[i] = new Picture(r.ReadBytes(r.ReadInt32()));
+#endif
                 int n = r.ReadInt32();
                 for (int i = 0; i < n; i++)
                 {
@@ -81,14 +98,7 @@ namespace Flipside.Desktop
                 }
             }
         }
-        public void Dispose() { Canvas.Dispose(); }
         public void Clear() { Array.Clear(pixels, 0, pixels.Length); }
-        public void Present()
-        {
-            var data = Canvas.LockBits(new Rectangle(0, 0, Width, Height), ImageLockMode.WriteOnly, PixelFormat.Format32bppRgb);
-            try { Marshal.Copy(pixels, 0, data.Scan0, pixels.Length); }
-            finally { Canvas.UnlockBits(data); }
-        }
         public Frame Get(string key, int frame = 0)
         {
             if (string.IsNullOrEmpty(key)) return null;
@@ -125,6 +135,7 @@ namespace Flipside.Desktop
         {
             if (f == null || sx == 0 || sy == 0 || opacity <= 0) return;
             Picture image = f.Image;
+            var source = image.Pixels;
             int w = image.Width, h = image.Height;
             if (sx == 1 && sy == 1 && rotation == 0)
             {
@@ -134,7 +145,7 @@ namespace Flipside.Desktop
                 for (int row = Math.Max(top, upper), last = Math.Min(bottom, upper + h); row < last; row++)
                 {
                     int dest = row * Width + x0, src = (row - upper) * w + x0 - left;
-                    for (int i = 0; i < x1 - x0; i++) Pixel(dest + i, image.Pixels[src + i], opacity, mode, white);
+                    for (int i = 0; i < x1 - x0; i++) Pixel(dest + i, source[src + i], opacity, mode, white);
                 }
                 return;
             }
@@ -150,7 +161,7 @@ namespace Flipside.Desktop
                 float u = (start + .5f - x) * dx + (row + .5f - y) * s / sx - f.X;
                 float v = (start + .5f - x) * dy + (row + .5f - y) * c / sy - f.Y;
                 for (int col = start; col < end; col++, u += dx, v += dy)
-                    if (u >= 0 && v >= 0 && u < w && v < h) Pixel(row * Width + col, image.Pixels[(int)v * w + (int)u], opacity, mode, white);
+                    if (u >= 0 && v >= 0 && u < w && v < h) Pixel(row * Width + col, source[(int)v * w + (int)u], opacity, mode, white);
             }
         }
         void Line(RaceDraw cmd, int alpha, int mode)

@@ -1,4 +1,4 @@
-param([string]$Flipside = "$PSScriptRoot\..\Flipside", [switch]$SkipInput)
+param([string]$Flipside = "$PSScriptRoot\..\Flipside", [switch]$SkipInput,[string]$WindEngine = "$PSScriptRoot\..\WindEngine")
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 Push-Location $PSScriptRoot
@@ -21,10 +21,10 @@ try {
     Invoke-Checked ($common+@('/target:library',"/out:$out\Levels.dll","/r:$out\Legacy.dll",'flipside\Levels.cs'))
 
     $tool='src\bin\Release\net10.0\ILBackport.dll'
-    $engineVersion=((Get-Content "$game\obj\project.assets.json" -Raw | ConvertFrom-Json -AsHashtable).libraries.Keys |
-        Where-Object { $_ -like 'WindEngine/*' } | Select-Object -First 1).Split('/')[1]
-    Invoke-Checked @($tool,"$game\bin\Release\net10.0\Flipside.Game.dll",$out,$std,$mem,'flipside','netstandard2.0')
-    Invoke-Checked @($tool,"$cache\windengine\$engineVersion\lib\net10.0\WindEngine.dll",$out,$std,$mem,'scheduler','netstandard2.0')
+    $wind="$WindEngine\src\WindEngine\bin\Release\net10.0\WindEngine.dll"
+    if (!$SkipInput) { Invoke-Checked @('build',"$WindEngine\src\WindEngine",'-c','Release','-f','net10.0','-p:NuGetAudit=false') }
+    Invoke-Checked @($tool,"$game\bin\Release\net10.0\Flipside.Game.dll",$out,$std,$mem,'flipside/netstandard2.0.json')
+    Invoke-Checked @($tool,$wind,$out,$std,$mem,'profiles/netstandard2.0.json')
     Copy-Item "$Flipside\assets\levels" -Destination $out -Recurse -Force
     Invoke-Checked ($common+@("/r:$out\Legacy.dll","/r:$out\Levels.dll","/r:$out\Flipside.Game.dll",'/target:exe',"/out:$out\Replay.dll",'tests\Replay.cs'))
     '{"runtimeOptions":{"tfm":"netcoreapp3.1","framework":{"name":"Microsoft.NETCore.App","version":"3.1.0"}}}' | Set-Content "$out\Replay.runtimeconfig.json"

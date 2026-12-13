@@ -1,0 +1,57 @@
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory,Position=0)][string]$Assembly,
+    [Parameter(Mandatory,Position=1)][string]$Output,
+    [Parameter(Mandatory,Position=2)][ValidateSet('net35','wp7','netstandard2.0')][string]$Target,
+    [string]$PhoneRefs = "$PSScriptRoot\out\sdk\refs",
+    [string[]]$Reference = @(),
+    [string[]]$Include = @(),
+    [string[]]$Exclude = @(),
+    [hashtable]$TypeMap = @{},
+    [switch]$CompatibleOnly,
+    [switch]$DropResources
+)
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+function Invoke-BackportDotnet([string[]]$Arguments) {
+    & dotnet @Arguments
+    if ($LASTEXITCODE) { throw "Conversion failed. See $Output for diagnostics." }
+}
+$source = Get-Item -LiteralPath $Assembly
+$Output = (New-Item -ItemType Directory -Force -Path $Output).FullName
+if ($source.DirectoryName -eq $Output) { throw 'Use a separate output directory to preserve the original assembly.' }
+$sdk = "$env:ProgramFiles\dotnet"
+$csc = "$sdk\sdk\$(dotnet --version)\Roslyn\bincore\csc.dll"
+$flags = @($csc,'/nologo','/noconfig','/nostdlib','/unsafe-','/optimize+','/langversion:12','/target:library',"/out:$Output\Legacy.dll")
+$project = "$PSScriptRoot\src"
+Invoke-BackportDotnet @('build',$project,'-c','Release',"-p:StandardRefs=$($Target -eq 'netstandard2.0')")
+if ($Target -eq 'netstandard2.0') {
+    $cache = if ($env:NUGET_PACKAGES) { $env:NUGET_PACKAGES } else { "$env:USERPROFILE\.nuget\packages" }
+    $core = "$cache\netstandard.library\2.0.3\build\netstandard2.0\ref"
+    $refs = "$cache\system.memory\4.6.3\lib\netstandard2.0"
+    $flags += @('/define:NETSTANDARD2_0',"/r:$core\netstandard.dll","/r:$refs\System.Memory.dll")
+} else {
+    if ($Target -eq 'wp7') {
+        $core = $refs = (Resolve-Path $PhoneRefs).Path
+        $flags += '/define:WP7'
+    } else {
+        $core = "$env:WINDIR\Microsoft.NET\Framework\v2.0.50727"
+        $refs = "$([Environment]::GetFolderPath('ProgramFilesX86'))\Reference Assemblies\Microsoft\Framework\v3.5"
+    }
+    $flags += @("/r:$core\mscorlib.dll","/r:$core\System.dll","/r:$core\System.Xml.dll","/r:$refs\System.Core.dll","/r:$refs\System.Xml.Linq.dll")
+}
+Invoke-BackportDotnet ($flags + (Get-ChildItem "$PSScriptRoot\runtime\*.cs").FullName)
+$profile = Get-Content -LiteralPath "$PSScriptRoot\profiles\$Target.json" -Raw | ConvertFrom-Json -AsHashtable
+$profile.CompatibleOnly = $CompatibleOnly.IsPresent
+$profile.DropResources = $DropResources.IsPresent
+$profile.Include = $Include
+$profile.Exclude = $Exclude
+foreach ($name in $TypeMap.Keys) { $profile.Types[$name] = $TypeMap[$name] }
+$profile.References = @($Reference | ForEach-Object {
+    $item = Get-Item -LiteralPath $_
+    if ($item.DirectoryName -ne $Output) { Copy-Item -LiteralPath $item.FullName -Destination $Output -Force }
+    $item.BaseName
+})
+$config = "$Output\$($source.Name).profile.json"
+$profile | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $config -Encoding utf8
+Invoke-BackportDotnet @("$project\bin\Release\net10.0\ILBackport.dll",$source.FullName,$Output,$core,$refs,$config)

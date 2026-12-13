@@ -28,7 +28,22 @@ namespace System
             if (a == null && start == 0 && length == 0) Data = default;
             else Data = new ArraySegment<T>(a, start, length);
         }
+        public static Span<T> Empty => default;
+        public bool IsEmpty => Length == 0;
         public int Length => Data.Count;
+        public void Clear() { if (Length != 0) Array.Clear(Data.Array, Data.Offset, Length); }
+        public void Fill(T value) { for (int i = 0; i < Length; i++) this[i] = value; }
+        public void CopyTo(Span<T> destination)
+        {
+            if (Length > destination.Length) throw new ArgumentException();
+            if (Length != 0) Array.Copy(Data.Array, Data.Offset, destination.Data.Array, destination.Data.Offset, Length);
+        }
+        public bool TryCopyTo(Span<T> destination)
+        {
+            if (Length > destination.Length) return false;
+            CopyTo(destination);
+            return true;
+        }
         public ref T this[int i]
         {
             get
@@ -57,7 +72,14 @@ namespace System
         Span<T> view;
         internal ReadOnlySpan(Span<T> span) { view = span; }
         public ReadOnlySpan(T[] a) { view = new Span<T>(a); }
+        public ReadOnlySpan(T[] a, int start, int length) { view = new Span<T>(a, start, length); }
+        public static implicit operator ReadOnlySpan<T>(T[] a) => new ReadOnlySpan<T>(a);
+        public static ReadOnlySpan<T> Empty => default;
+        public bool IsEmpty => view.IsEmpty;
         public int Length => view.Length;
+        public void CopyTo(Span<T> target) => view.CopyTo(target);
+        public bool TryCopyTo(Span<T> target) => view.TryCopyTo(target);
+        internal ArraySegment<T> Data => view.Data;
         public ref readonly T this[int i] => ref view[i];
         public ReadOnlySpan<T> Slice(int start, int count) => view.Slice(start, count);
         public ReadOnlySpan<T> Slice(int start) => view.Slice(start);
@@ -65,10 +87,37 @@ namespace System
         public override string ToString() => typeof(T) == typeof(char) && Length != 0 ?
             new string((char[])(object)view.Data.Array, view.Data.Offset, Length) : string.Empty;
     }
+    public struct Memory<T>
+    {
+        readonly Span<T> data;
+        public Memory(T[] a) { data = new Span<T>(a); }
+        public Memory(T[] a, int start, int count) { data = new Span<T>(a, start, count); }
+        Memory(Span<T> view) { data = view; }
+        public static Memory<T> Empty => default;
+        public int Length => data.Length;
+        public bool IsEmpty => data.IsEmpty;
+        public Span<T> Span => data;
+        public Memory<T> Slice(int start) => new Memory<T>(data.Slice(start));
+        public Memory<T> Slice(int start, int count) => new Memory<T>(data.Slice(start, count));
+        public static implicit operator Memory<T>(T[] a) => new Memory<T>(a);
+        public static implicit operator ReadOnlyMemory<T>(Memory<T> m) => new ReadOnlyMemory<T>(m.data);
+        public void CopyTo(Memory<T> target) => data.CopyTo(target.Span);
+        public T[] ToArray() => data.ToArray();
+    }
     public struct ReadOnlyMemory<T>
     {
         readonly Span<T> data;
         public ReadOnlyMemory(T[] a) { data = new Span<T>(a); }
+        public ReadOnlyMemory(T[] a, int start, int count) { data = new Span<T>(a, start, count); }
+        internal ReadOnlyMemory(Span<T> view) { data = view; }
+        public static ReadOnlyMemory<T> Empty => default;
+        public int Length => data.Length;
+        public bool IsEmpty => data.IsEmpty;
+        public ReadOnlySpan<T> Span => data;
+        public ReadOnlyMemory<T> Slice(int start) => new ReadOnlyMemory<T>(data.Slice(start));
+        public ReadOnlyMemory<T> Slice(int start, int count) => new ReadOnlyMemory<T>(data.Slice(start, count));
+        public static implicit operator ReadOnlyMemory<T>(T[] a) => new ReadOnlyMemory<T>(a);
+        public void CopyTo(Memory<T> target) => data.CopyTo(target.Span);
         public T[] ToArray() => data.ToArray();
     }
     public static class MemoryExtensions
@@ -81,7 +130,54 @@ namespace System
             int start = range.Start.GetOffset(size);
             return new Span<T>(a).Slice(start, range.End.GetOffset(size) - start);
         }
-        public static ReadOnlySpan<char> AsSpan(string s, int start) => new ReadOnlySpan<char>(s.ToCharArray(start, s.Length - start));
+        public static Text.SpanRuneEnumerator EnumerateRunes(ReadOnlySpan<char> text) => new Text.SpanRuneEnumerator(text);
+        public static ReadOnlySpan<char> Trim(ReadOnlySpan<char> text) => TrimStart(TrimEnd(text));
+        public static ReadOnlySpan<char> TrimStart(ReadOnlySpan<char> text)
+        {
+            int i = 0;
+            while (i < text.Length && char.IsWhiteSpace(text[i])) i++;
+            return text.Slice(i);
+        }
+        public static ReadOnlySpan<char> TrimEnd(ReadOnlySpan<char> text)
+        {
+            int end = text.Length;
+            while (end > 0 && char.IsWhiteSpace(text[end - 1])) end--;
+            return text.Slice(0, end);
+        }
+        public static ReadOnlySpan<char> AsSpan(string s) => s == null ? default : s.ToCharArray();
+        public static ReadOnlySpan<char> AsSpan(string s, int start) => AsSpan(s, start, (s?.Length ?? 0) - start);
+        public static ReadOnlySpan<char> AsSpan(string s, int start, int length) =>
+            s == null && start == 0 && length == 0 ? default : s.Substring(start, length).ToCharArray();
+        public static Span<T> AsSpan<T>(T[] array) => array;
+        public static Memory<T> AsMemory<T>(T[] array) => array;
+        public static Memory<T> AsMemory<T>(T[] array, int start, int count) => new Memory<T>(array, start, count);
+        public static Memory<T> AsMemory<T>(T[] array, int start) => new Memory<T>(array).Slice(start);
+        public static bool Equals(ReadOnlySpan<char> x, ReadOnlySpan<char> y, StringComparison mode) => string.Equals(x.ToString(), y.ToString(), mode);
+        public static int IndexOf(ReadOnlySpan<char> x, ReadOnlySpan<char> y, StringComparison mode) => x.ToString().IndexOf(y.ToString(), mode);
+        public static bool StartsWith(ReadOnlySpan<char> x, ReadOnlySpan<char> y, StringComparison mode) => x.ToString().StartsWith(y.ToString(), mode);
+        public static bool SequenceEqual<T>(ReadOnlySpan<T> a, ReadOnlySpan<T> b) => SequenceEqual(a, b, null);
+        public static bool SequenceEqual<T>(ReadOnlySpan<T> a, ReadOnlySpan<T> b, IEqualityComparer<T> comparer)
+        {
+            if (a.Length != b.Length) return false;
+            comparer ??= EqualityComparer<T>.Default;
+            for (int i = 0; i < a.Length; i++) if (!comparer.Equals(a[i], b[i])) return false;
+            return true;
+        }
+        public static bool StartsWith<T>(ReadOnlySpan<T> a, ReadOnlySpan<T> b) => a.Length >= b.Length && SequenceEqual(a.Slice(0, b.Length), b);
+        public static bool EndsWith<T>(ReadOnlySpan<T> a, ReadOnlySpan<T> b) => a.Length >= b.Length && SequenceEqual(a.Slice(a.Length - b.Length), b);
+        public static bool Contains<T>(ReadOnlySpan<T> a, T value) => IndexOf(a, value) >= 0;
+        public static int IndexOf<T>(ReadOnlySpan<T> a, T value)
+        {
+            for (int i = 0; i < a.Length; i++) if (EqualityComparer<T>.Default.Equals(a[i], value)) return i;
+            return -1;
+        }
+        public static int LastIndexOf<T>(ReadOnlySpan<T> a, T value)
+        {
+            for (int i = a.Length - 1; i >= 0; i--) if (EqualityComparer<T>.Default.Equals(a[i], value)) return i;
+            return -1;
+        }
+        public static bool Overlaps<T>(ReadOnlySpan<T> a, ReadOnlySpan<T> b) =>
+            !a.IsEmpty && !b.IsEmpty && a.Data.Array == b.Data.Array && a.Data.Offset < b.Data.Offset + b.Length && b.Data.Offset < a.Data.Offset + a.Length;
     }
 #endif
 }
@@ -90,6 +186,10 @@ namespace System.Runtime.InteropServices
 {
     public static class CollectionsMarshal
     {
+#if WP7
+        public static Span<T> AsSpan<T>(ILBackport.Sequence<T> list) => list == null ? default : list.View();
+        public static void SetCount<T>(ILBackport.Sequence<T> list, int n) => list.Resize(n);
+#else
         // The desktop 3.5 List<T> contract used here needs a live alias for writes.
         // Isolate this full-trust desktop dependency from the segment implementation.
         static class Storage<T>
@@ -105,13 +205,18 @@ namespace System.Runtime.InteropServices
             if (n < list.Count) list.RemoveRange(n, list.Count - n);
             while (list.Count < n) list.Add(default);
         }
+#endif
     }
 }
 namespace System.Collections.Generic
 {
     public static class CollectionExtensions
     {
+#if WP7
+        public static void AddRange<T>(ILBackport.Sequence<T> target, ReadOnlySpan<T> values)
+#else
         public static void AddRange<T>(List<T> target, ReadOnlySpan<T> values)
+#endif
         {
             for (int i = 0; i < values.Length; i++) target.Add(values[i]);
         }

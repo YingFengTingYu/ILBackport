@@ -1,0 +1,6 @@
+{
+  "Target": "netstandard2.0",
+  "CompatibleOnly": true,
+  "DropResources": true,
+  "Types": {}
+}

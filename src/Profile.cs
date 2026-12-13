@@ -1,0 +1,22 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+sealed record Profile
+{
+    public string Target { get; init; } = "net35";
+    public string[] Include { get; init; } = [];
+    public string[] Exclude { get; init; } = [];
+    public string[] References { get; init; } = [];
+    public string[] FrameworkReferences { get; init; } = [];
+    public Dictionary<string,string> Types { get; init; } = [];
+    public bool CompatibleOnly { get; init; }
+    public bool DropResources { get; init; }
+    public static Profile Load(string value) => value switch
+    {
+        "net35" or "wp7" or "netstandard2.0" => new Profile { Target = value },
+        _ => JsonSerializer.Deserialize<Profile>(File.ReadAllText(value), new JsonSerializerOptions
+        {
+            UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
+        }) ?? throw new InvalidDataException(value)
+    };
+}

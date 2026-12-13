@@ -14,7 +14,18 @@ namespace WindEngine.Assets
             int track;
             if (!name.StartsWith("Level", StringComparison.Ordinal) || !int.TryParse(name.Substring(5), out track) || track < 0 || track > 15)
                 throw new InvalidDataException(name);
+#if WP7
+            using (var file = Microsoft.Xna.Framework.TitleContainer.OpenStream("levels/" + track.ToString("D2") + ".xml"))
+            using (var data = new MemoryStream())
+            {
+                byte[] block = new byte[4096];
+                int n;
+                while ((n = file.Read(block, 0, block.Length)) != 0) data.Write(block, 0, n);
+                return data.ToArray();
+            }
+#else
             return File.ReadAllBytes(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "levels\\" + track.ToString("D2") + ".xml"));
+#endif
         }
     }
 }

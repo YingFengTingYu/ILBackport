@@ -1,5 +1,6 @@
 using System;
 using System.Text;
+using System.Collections.Generic;
 using System.IO;
 using System.Xml;
 using System.Xml.Linq;
@@ -31,6 +32,23 @@ namespace System
 #endif
     public static class MathF
     {
+        public static float Abs(float x) => Math.Abs(x);
+        public static float Round(float x) => (float)Math.Round(x);
+#if !WP7
+        public static float Round(float x, MidpointRounding mode) => (float)Math.Round(x, mode);
+#endif
+        public static float Floor(float x) => (float)Math.Floor(x);
+        public static float Ceiling(float x) => (float)Math.Ceiling(x);
+        public static float Cos(float x) => (float)Math.Cos(x);
+        public static float Sin(float x) => (float)Math.Sin(x);
+        public static float Pow(float x, float y) => (float)Math.Pow(x, y);
+        public static float Exp(float x) => (float)Math.Exp(x);
+        public static float Cbrt(float x) => (float)(x < 0 ? -Math.Pow(-x, 1d / 3) : Math.Pow(x, 1d / 3));
+        public static float Log2(float x) => (float)(Math.Log(x) / Math.Log(2));
+        public static float Max(float a, float b) => Math.Max(a, b);
+        public static float Min(float a, float b) => Math.Min(a, b);
+        public static float CopySign(float v, float sign) => BitConverter.DoubleToInt64Bits(sign) < 0 ? -Math.Abs(v) : Math.Abs(v);
+        public static ValueTuple<float,float> SinCos(float x) => new ValueTuple<float,float>(Sin(x), Cos(x));
         public static float Atan2(float y, float x) => (float)Math.Atan2(y, x);
         public static float Sqrt(float v) => (float)Math.Sqrt(v);
         public static float IEEERemainder(float a, float b) => (float)Math.IEEERemainder(a, b);
@@ -41,6 +59,8 @@ namespace System.Threading
 {
     public static class Volatile
     {
+        public static int Read(ref int field) => Interlocked.CompareExchange(ref field, 0, 0);
+        public static void Write(ref int field, int value) => Interlocked.Exchange(ref field, value);
         public static void Write<T>(ref T field, T value) where T : class { Interlocked.Exchange(ref field, value); }
         public static T Read<T>(ref T field) where T : class => Interlocked.CompareExchange(ref field, null, null);
     }
@@ -75,15 +95,159 @@ namespace ILBackport
 {
     public static class Library
     {
+#if WP7
+        public static Sequence<T> ToList<T>(System.Collections.Generic.IEnumerable<T> items) => new Sequence<T>(items);
+#endif
         public static string Create(IFormatProvider provider, ref DefaultInterpolatedStringHandler handler) => handler.ToStringAndClear();
         public static void ThrowIfNegativeOrZero<T>(T x, string name) where T : IComparable<T>
         {
             if (x.CompareTo(default) <= 0) throw new ArgumentOutOfRangeException(name);
         }
+        public static bool TryAdd<K,V>(Dictionary<K,V> items, K key, V value)
+        {
+            if (items.ContainsKey(key)) return false;
+            items.Add(key, value);
+            return true;
+        }
+        public static bool TryPeek<T>(Stack<T> items, out T value)
+        {
+            if (items.Count == 0) { value = default; return false; }
+            value = items.Peek();
+            return true;
+        }
+        public static bool TryPop<T>(Stack<T> items, out T value)
+        {
+            if (items.Count == 0) { value = default; return false; }
+            value = items.Pop();
+            return true;
+        }
+        public static bool TryPeek<T>(Queue<T> items, out T value)
+        {
+            if (items.Count == 0) { value = default; return false; }
+            value = items.Peek();
+            return true;
+        }
+        public static bool TryDequeue<T>(Queue<T> items, out T value)
+        {
+            if (items.Count == 0) { value = default; return false; }
+            value = items.Dequeue();
+            return true;
+        }
+        public static string GetString(Encoding encoding, ReadOnlySpan<byte> bytes)
+        {
+#if NETSTANDARD2_0
+            return encoding.GetString(bytes.ToArray());
+#else
+            return encoding.GetString(bytes.Data.Array ?? Empty<byte>(), bytes.Data.Offset, bytes.Length);
+#endif
+        }
+        public static StringRuneEnumerator EnumerateRunes(string text) => new StringRuneEnumerator(text);
+        public static SpanRuneEnumerator EnumerateRunes(ReadOnlySpan<char> text) => new SpanRuneEnumerator(text);
+        public static System.Collections.Generic.Dictionary<K,V> DictionaryFrom<K,V>(
+            System.Collections.Generic.IEnumerable<System.Collections.Generic.KeyValuePair<K,V>> source,
+            System.Collections.Generic.IEqualityComparer<K> comparer)
+        {
+            if (source == null) throw new ArgumentNullException();
+            var result = new System.Collections.Generic.Dictionary<K,V>(comparer);
+            foreach (var kv in source) result.Add(kv.Key, kv.Value);
+            return result;
+        }
+        public static ReadOnlySpan<byte> Bytes(string encoded, int size)
+        {
+            byte[] bytes = Convert.FromBase64String(encoded);
+            return new ReadOnlySpan<byte>(bytes, 0, size);
+        }
+        public static ReadOnlySpan<T> Data<T>(RuntimeFieldHandle handle, int length)
+        {
+            T[] items = new T[length];
+            RuntimeHelpers.InitializeArray(items, handle);
+            return new ReadOnlySpan<T>(items);
+        }
+        public static T[] AllocateUninitializedArray<T>(int n, bool pinned)
+        {
+            if (pinned) throw new NotSupportedException("Pinned arrays are unavailable.");
+            return new T[n];
+        }
+        public static bool Contains(string s, char c) => s.IndexOf(c) >= 0;
+        public static bool Contains(string s, string c, StringComparison comparison) => s.IndexOf(c, comparison) >= 0;
+        public static bool StartsWith(string s, char c) => s.Length != 0 && s[0] == c;
+        public static bool EndsWith(string s, char c) => s.Length != 0 && s[s.Length - 1] == c;
+        public static string TrimEnd(string s, char c) => s.TrimEnd(new[] { c });
+        public static string TrimStart(string s, char c) => s.TrimStart(new[] { c });
+        public static void Write(Stream s, ReadOnlySpan<byte> bytes)
+        {
+#if NETSTANDARD2_0
+            var b = bytes.ToArray();
+            s.Write(b, 0, b.Length);
+#else
+            s.Write(bytes.Data.Array ?? Empty<byte>(), bytes.Data.Offset, bytes.Length);
+#endif
+        }
+        public static int Read(Stream s, Span<byte> bytes)
+        {
+#if NETSTANDARD2_0
+            var b = new byte[bytes.Length];
+            int n = s.Read(b, 0, b.Length);
+            new Span<byte>(b, 0, n).CopyTo(bytes);
+            return n;
+#else
+            return s.Read(bytes.Data.Array ?? Empty<byte>(), bytes.Data.Offset, bytes.Length);
+#endif
+        }
+        public static void ReadExactly(Stream s, byte[] bytes, int offset, int count) => ReadExactly(s, new Span<byte>(bytes, offset, count));
+        public static void ReadExactly(Stream s, Span<byte> bytes)
+        {
+            while (!bytes.IsEmpty)
+            {
+                int n = Read(s, bytes);
+                if (n == 0) throw new EndOfStreamException();
+                bytes = bytes.Slice(n);
+            }
+        }
+        public static double Truncate(double x) => x < 0 ? Math.Ceiling(x) : Math.Floor(x);
+        public static float Lerp(float a, float b, float amount) => a * (1 - amount) + b * amount;
+        public static bool IsFinite(float x) => !float.IsNaN(x) && !float.IsInfinity(x);
+        public static bool IsFinite(double x) => !double.IsNaN(x) && !double.IsInfinity(x);
+        public static int get_CurrentManagedThreadId() => System.Threading.Thread.CurrentThread.ManagedThreadId;
+        public static void ThrowIf(bool condition, object target)
+        {
+            if (condition) throw new ObjectDisposedException(target == null ? null : target.GetType().FullName);
+        }
+        public static void ThrowIfNullOrEmpty(string s, string name)
+        {
+            ThrowIfNull(s, name);
+            if (s.Length == 0) throw new ArgumentException("Empty string", name);
+        }
+        public static void ThrowIfNullOrWhiteSpace(string s, string name)
+        {
+            ThrowIfNull(s, name);
+            if (s.Trim().Length == 0) throw new ArgumentException("Blank string", name);
+        }
+        public static void ThrowIfNegative<T>(T value, string name) where T : IComparable<T>
+        {
+            if (value.CompareTo(default) < 0) throw new ArgumentOutOfRangeException(name);
+        }
+        public static void ThrowIfZero<T>(T value, string name) where T : IComparable<T>
+        {
+            if (value.CompareTo(default) == 0) throw new ArgumentOutOfRangeException(name);
+        }
+        public static void ThrowIfLessThan<T>(T value, T limit, string name) where T : IComparable<T>
+        {
+            if (value.CompareTo(limit) < 0) throw new ArgumentOutOfRangeException(name);
+        }
+        public static void ThrowIfGreaterThan<T>(T value, T limit, string name) where T : IComparable<T>
+        {
+            if (value.CompareTo(limit) > 0) throw new ArgumentOutOfRangeException(name);
+        }
+        public static void ThrowIfGreaterThanOrEqual<T>(T value, T limit, string name) where T : IComparable<T>
+        {
+            if (value.CompareTo(limit) >= 0) throw new ArgumentOutOfRangeException(name);
+        }
         public static void ThrowIfNull(object x, string name) { if (x == null) throw new ArgumentNullException(name); }
         public static int Clamp(int x, int a, int b) => a > b ? throw new ArgumentException() : x < a ? a : x > b ? b : x;
         public static float Clamp(float x, float a, float b) => a > b ? throw new ArgumentException() : x < a ? a : x > b ? b : x;
         public static double Clamp(double x, double a, double b) => a > b ? throw new ArgumentException() : x < a ? a : x > b ? b : x;
+        public static TimeSpan FromSeconds(long seconds) => TimeSpan.FromTicks(checked(seconds*TimeSpan.TicksPerSecond));
         public static TimeSpan FromSeconds(double seconds)
         {
             double ticks = seconds * TimeSpan.TicksPerSecond;
@@ -156,7 +320,7 @@ namespace ILBackport
         public static bool TypeEquals(Type a, Type b) => object.Equals(a, b);
         public static XElement Load(Stream s)
         {
-#if NETSTANDARD2_0
+#if NETSTANDARD2_0 || WP7
             using(var xml=XmlReader.Create(s,new XmlReaderSettings{DtdProcessing=DtdProcessing.Prohibit})) return XElement.Load(xml);
 #else
             using (var xml = XmlReader.Create(s, new XmlReaderSettings { ProhibitDtd = true })) return XElement.Load(xml);

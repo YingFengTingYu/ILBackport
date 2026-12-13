@@ -1,0 +1,88 @@
+#if !NETSTANDARD2_0
+namespace System.Buffers.Binary
+{
+    public static class BinaryPrimitives
+    {
+        static ulong Read(ReadOnlySpan<byte> bytes, int width, bool big)
+        {
+            if (bytes.Length < width) throw new ArgumentOutOfRangeException();
+            ulong value = 0;
+            for (int i = 0; i < width; i++) value = (value << 8) | bytes[big ? i : width - 1 - i];
+            return value;
+        }
+        static void Write(Span<byte> bytes, ulong value, int width, bool big)
+        {
+            if (bytes.Length < width) throw new ArgumentOutOfRangeException();
+            for (int i = 0; i < width; i++)
+            {
+                bytes[big ? width - 1 - i : i] = (byte)value;
+                value >>= 8;
+            }
+        }
+        public static double ReadDoubleLittleEndian(ReadOnlySpan<byte> bytes) => BitConverter.Int64BitsToDouble(ReadInt64LittleEndian(bytes));
+        public static float ReadSingleLittleEndian(ReadOnlySpan<byte> bytes) => BitConverter.ToSingle(BitConverter.GetBytes(ReadInt32LittleEndian(bytes)), 0);
+        public static void WriteDoubleLittleEndian(Span<byte> bytes, double value) => WriteInt64LittleEndian(bytes, BitConverter.DoubleToInt64Bits(value));
+        public static void WriteSingleLittleEndian(Span<byte> bytes, float value) => WriteInt32LittleEndian(bytes, BitConverter.ToInt32(BitConverter.GetBytes(value), 0));
+        public static Int16 ReadInt16LittleEndian(ReadOnlySpan<byte> bytes) => (Int16)Read(bytes, 2, false);
+        public static void WriteInt16LittleEndian(Span<byte> bytes, Int16 value) => Write(bytes, (ulong)value, 2, false);
+        public static Int16 ReadInt16BigEndian(ReadOnlySpan<byte> bytes) => (Int16)Read(bytes, 2, true);
+        public static void WriteInt16BigEndian(Span<byte> bytes, Int16 value) => Write(bytes, (ulong)value, 2, true);
+        public static Int16 ReverseEndianness(Int16 value)
+        {
+            ulong x = (ulong)value, y = 0;
+            for (int i = 0; i < 2; i++) { y = (y << 8) | (x & 255); x >>= 8; }
+            return (Int16)y;
+        }
+        public static UInt16 ReadUInt16LittleEndian(ReadOnlySpan<byte> bytes) => (UInt16)Read(bytes, 2, false);
+        public static void WriteUInt16LittleEndian(Span<byte> bytes, UInt16 value) => Write(bytes, (ulong)value, 2, false);
+        public static UInt16 ReadUInt16BigEndian(ReadOnlySpan<byte> bytes) => (UInt16)Read(bytes, 2, true);
+        public static void WriteUInt16BigEndian(Span<byte> bytes, UInt16 value) => Write(bytes, (ulong)value, 2, true);
+        public static UInt16 ReverseEndianness(UInt16 value)
+        {
+            ulong x = (ulong)value, y = 0;
+            for (int i = 0; i < 2; i++) { y = (y << 8) | (x & 255); x >>= 8; }
+            return (UInt16)y;
+        }
+        public static Int32 ReadInt32LittleEndian(ReadOnlySpan<byte> bytes) => (Int32)Read(bytes, 4, false);
+        public static void WriteInt32LittleEndian(Span<byte> bytes, Int32 value) => Write(bytes, (ulong)value, 4, false);
+        public static Int32 ReadInt32BigEndian(ReadOnlySpan<byte> bytes) => (Int32)Read(bytes, 4, true);
+        public static void WriteInt32BigEndian(Span<byte> bytes, Int32 value) => Write(bytes, (ulong)value, 4, true);
+        public static Int32 ReverseEndianness(Int32 value)
+        {
+            ulong x = (ulong)value, y = 0;
+            for (int i = 0; i < 4; i++) { y = (y << 8) | (x & 255); x >>= 8; }
+            return (Int32)y;
+        }
+        public static UInt32 ReadUInt32LittleEndian(ReadOnlySpan<byte> bytes) => (UInt32)Read(bytes, 4, false);
+        public static void WriteUInt32LittleEndian(Span<byte> bytes, UInt32 value) => Write(bytes, (ulong)value, 4, false);
+        public static UInt32 ReadUInt32BigEndian(ReadOnlySpan<byte> bytes) => (UInt32)Read(bytes, 4, true);
+        public static void WriteUInt32BigEndian(Span<byte> bytes, UInt32 value) => Write(bytes, (ulong)value, 4, true);
+        public static UInt32 ReverseEndianness(UInt32 value)
+        {
+            ulong x = (ulong)value, y = 0;
+            for (int i = 0; i < 4; i++) { y = (y << 8) | (x & 255); x >>= 8; }
+            return (UInt32)y;
+        }
+        public static Int64 ReadInt64LittleEndian(ReadOnlySpan<byte> bytes) => (Int64)Read(bytes, 8, false);
+        public static void WriteInt64LittleEndian(Span<byte> bytes, Int64 value) => Write(bytes, (ulong)value, 8, false);
+        public static Int64 ReadInt64BigEndian(ReadOnlySpan<byte> bytes) => (Int64)Read(bytes, 8, true);
+        public static void WriteInt64BigEndian(Span<byte> bytes, Int64 value) => Write(bytes, (ulong)value, 8, true);
+        public static Int64 ReverseEndianness(Int64 value)
+        {
+            ulong x = (ulong)value, y = 0;
+            for (int i = 0; i < 8; i++) { y = (y << 8) | (x & 255); x >>= 8; }
+            return (Int64)y;
+        }
+        public static UInt64 ReadUInt64LittleEndian(ReadOnlySpan<byte> bytes) => (UInt64)Read(bytes, 8, false);
+        public static void WriteUInt64LittleEndian(Span<byte> bytes, UInt64 value) => Write(bytes, (ulong)value, 8, false);
+        public static UInt64 ReadUInt64BigEndian(ReadOnlySpan<byte> bytes) => (UInt64)Read(bytes, 8, true);
+        public static void WriteUInt64BigEndian(Span<byte> bytes, UInt64 value) => Write(bytes, (ulong)value, 8, true);
+        public static UInt64 ReverseEndianness(UInt64 value)
+        {
+            ulong x = (ulong)value, y = 0;
+            for (int i = 0; i < 8; i++) { y = (y << 8) | (x & 255); x >>= 8; }
+            return (UInt64)y;
+        }
+    }
+}
+#endif

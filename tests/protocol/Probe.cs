@@ -1,6 +1,17 @@
 using System;
 using System.Threading.Tasks;
 
+public interface IDefault
+{
+    int Value => 36;
+    int Plus(int n) => Value + n;
+}
+public interface IGenericDefault<T> { T Echo(T value) => value; }
+public sealed class Default : IDefault, IGenericDefault<int> { }
+public sealed class Custom : IDefault { public int Value => 8; }
+[System.Runtime.CompilerServices.InlineArray(6)]
+public struct Inline<T> { private T first; }
+
 public static class Probe
 {
     public static async Task<int> SumAsync(Task<int> first, Task<int> second)
@@ -14,6 +25,30 @@ public static class Probe
     {
         await Task.Yield();
         throw new FormatException("after yield");
+    }
+
+    public static int Lowered(int index)
+    {
+        Inline<int> values = default;
+        IDefault source = new Default();
+        values[index] = source.Plus(6);
+        Inline<int> copy = values;
+        values[index] = -1;
+        IGenericDefault<int> generic = (IGenericDefault<int>)source;
+        IDefault custom = new Custom();
+        if (custom.Plus(1) != 9) throw new Exception();
+        return generic.Echo(copy[index]);
+    }
+    public struct Pair { public int X, Y; }
+
+    public static int Buffer(int size)
+    {
+        Span<Pair> span = stackalloc Pair[size];
+        span[0].X = 40;
+        span[size - 1].Y = 2;
+        ReadOnlySpan<byte> stamp = "IL"u8;
+        if (stamp[0] != 73 || stamp[1] != 76) throw new Exception();
+        return span[0].X + span[size - 1].Y;
     }
 
     public static int Segment(int[] values)

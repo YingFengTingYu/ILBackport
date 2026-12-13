@@ -1,21 +1,25 @@
 using System;
 using System.Collections.Generic;
-using System.Drawing;
-using System.Drawing.Imaging;
 using System.IO;
 using Flipside.Game;
 using WindEngine.App;
+#if WP7
+using System.IO.IsolatedStorage;
+#else
 using MediaPlayer = System.Windows.Media.MediaPlayer;
+#endif
 
 namespace Flipside.Desktop
 {
-    sealed class GameState : IDisposable
+    sealed class GameState : IPixelApplication
     {
         readonly Art art = new Art();
         readonly FrameScheduler clock = new FrameScheduler(25, 5);
         readonly bool silent;
         readonly Dictionary<string, MediaPlayer> effects = new Dictionary<string, MediaPlayer>();
+#if !WP7
         readonly string saveFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Flipside35\\records.txt");
+#endif
         readonly int[] times = new int[15];
         MediaPlayer music;
         string screen = "title", hover = "", song;
@@ -23,7 +27,9 @@ namespace Flipside.Desktop
         int tick, score, total, p1, p2;
         RaceSession session;
         byte first, second, edges1, edges2;
-        public Bitmap Canvas => art.Canvas;
+        public int Width => Art.Width;
+        public int Height => Art.Height;
+        public int[] Pixels => art.Pixels;
         public bool Racing => screen == "race";
         public string Screen => screen;
         public int Frame => session.Frame;
@@ -34,24 +40,37 @@ namespace Flipside.Desktop
         {
             this.silent = silent;
             TrackContent.LoadInstalled();
+#if WP7
+            using (var store = IsolatedStorageFile.GetUserStoreForApplication())
+            if (store.FileExists("records.bin"))
+            using (var file = store.OpenFile("records.bin", FileMode.Open, FileAccess.Read))
+            using (var reader = new BinaryReader(file))
+                if (file.Length == times.Length * 4)
+                    for (int i = 0; i < times.Length; i++) times[i] = reader.ReadInt32();
+#else
             if (!silent && File.Exists(saveFile))
             {
                 string[] values = File.ReadAllLines(saveFile);
                 for (int i = 0; i < Math.Min(times.Length, values.Length); i++) int.TryParse(values[i], out times[i]);
             }
+#endif
             Start(0);
         }
         public void Dispose()
         {
             if (music != null) music.Close();
             foreach (var e in effects.Values) e.Close();
-            session.Dispose(); art.Dispose();
+            session.Dispose();
         }
         MediaPlayer OpenSound(string path)
         {
+#if WP7
+            return new MediaPlayer(path);
+#else
             var player = new MediaPlayer { IsMuted = silent };
             player.Open(new Uri(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "audio\\" + path + ".wav")));
             return player;
+#endif
         }
         void Song(string name)
         {
@@ -59,15 +78,23 @@ namespace Flipside.Desktop
             song = name;
             if (music != null) music.Close();
             music = OpenSound("music\\" + song);
+#if WP7
+            music.Loop();
+#else
             music.MediaEnded += delegate { music.Position = TimeSpan.Zero; if (musicOn) music.Play(); };
             music.Volume = .45;
+#endif
             if (musicOn) music.Play();
         }
         void Effect(string name)
         {
             if (!soundOn) return;
             if (!effects.TryGetValue(name, out var player)) effects.Add(name, player = OpenSound("sfx\\" + name));
+#if WP7
+            player.Stop();
+#else
             player.Position = TimeSpan.Zero;
+#endif
             player.Play();
         }
         void Show(string name)
@@ -173,8 +200,14 @@ namespace Flipside.Desktop
                 times[index] = frames;
                 if (!silent)
                 {
+#if WP7
+                    using (var store = IsolatedStorageFile.GetUserStoreForApplication())
+                    using (var writer = new BinaryWriter(store.CreateFile("records.bin")))
+                        foreach (int time in times) writer.Write(time);
+#else
                     Directory.CreateDirectory(Path.GetDirectoryName(saveFile));
                     File.WriteAllLines(saveFile, Array.ConvertAll(times, t => t.ToString()));
+#endif
                 }
             }
             Show(session.PlayerWon ? "complete" : "failed");
@@ -254,11 +287,7 @@ namespace Flipside.Desktop
                 art.Pane(data.Item1, p == 0 ? 0 : 201, dual && p == 0 ? 199 : 400);
             }
             Menu();
-            art.Present();
-        }
-        public void Capture(string path)
-        {
-            Draw(); Canvas.Save(path, ImageFormat.Png);
+
         }
     }
 }
