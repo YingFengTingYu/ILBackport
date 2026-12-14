@@ -55,6 +55,14 @@ if (module.Assembly.Name.HasPublicKey)
     module.Assembly.Name.HasPublicKey = false;
     module.Attributes &= ~ModuleAttributes.StrongNameSigned;
 }
+// Retain references to internal types only in their original assembly, and
+// only when that assembly already grants access to the unsigned output.
+var friends = profile.References.Select(name => target.Assemblies[name])
+    .Where(a => a.CustomAttributes.Any(attr =>
+        attr.AttributeType.FullName == "System.Runtime.CompilerServices.InternalsVisibleToAttribute" &&
+        attr.ConstructorArguments.Count == 1 && attr.ConstructorArguments[0].Value is string friend &&
+        string.Equals(friend.Trim(), module.Assembly.Name.Name, StringComparison.OrdinalIgnoreCase)))
+    .ToDictionary(a => a.Name.Name);
 var originals = module.AssemblyReferences.ToArray();
 var core = module.AssemblyReferences.Single(a => a.Name is "System.Runtime" or "mscorlib" or "netstandard");
 int pointerChanges = 0;
@@ -161,7 +169,11 @@ foreach (var tr in types.Where(t => t.DeclaringType == null))
         tr.Namespace = separator < 0 ? "" : replacement[..separator];
         tr.Name = replacement[(separator + 1)..];
     }
-    if (!target.Owners.TryGetValue(tr.FullName, out var owner)) continue;
+    AssemblyNameDefinition? owner;
+    if (tr.Scope is AssemblyNameReference origin && friends.TryGetValue(origin.Name, out var friend) &&
+        friend.MainModule.GetType(tr.FullName) is { IsNotPublic: true })
+        owner = friend.Name;
+    else if (!target.Owners.TryGetValue(tr.FullName, out owner)) continue;
     if (!scopes.TryGetValue(owner.Name, out var scope))
     {
         scope = AssemblyNameReference.Parse(owner.FullName);

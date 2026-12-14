@@ -32,6 +32,25 @@ namespace ILBackport
         public static bool IsAsciiLetterOrDigit(char c) => IsAsciiDigit(c) || IsAsciiLetter(c);
         public static bool IsHighSurrogate(char c) => (uint)(c - 0xd800) < 1024;
         public static bool IsLowSurrogate(char c) => (uint)(c - 0xdc00) < 1024;
+#if WP7
+        public static int ConvertToUtf32(char high, char low)
+        {
+            if (!IsHighSurrogate(high)) throw new ArgumentOutOfRangeException("highSurrogate");
+            if (!IsLowSurrogate(low)) throw new ArgumentOutOfRangeException("lowSurrogate");
+            return 0x10000 + ((high - 0xd800) << 10) + (low - 0xdc00);
+        }
+        public static int ConvertToUtf32(string s, int index)
+        {
+            if (s == null) throw new ArgumentNullException("s");
+            if ((uint)index >= (uint)s.Length) throw new ArgumentOutOfRangeException("index");
+            char c = s[index];
+            if (IsLowSurrogate(c)) throw new ArgumentException("Unexpected low surrogate.", "s");
+            if (!IsHighSurrogate(c)) return c;
+            if (index + 1 == s.Length || !IsLowSurrogate(s[index + 1]))
+                throw new ArgumentException("Unpaired high surrogate.", "s");
+            return ConvertToUtf32(c, s[index + 1]);
+        }
+#endif
         public static string Concat(ReadOnlySpan<char> a, ReadOnlySpan<char> b) => a.ToString() + b.ToString();
         public static string Concat(ReadOnlySpan<char> a, ReadOnlySpan<char> b, ReadOnlySpan<char> c) =>
             a.ToString() + b.ToString() + c.ToString();

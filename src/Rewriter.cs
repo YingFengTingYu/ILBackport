@@ -219,6 +219,7 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
                 ("System.Linq.Enumerable", "ToDictionary") => name,
                 ("System.Text.Encoding", "get_ASCII") => "get_Ascii",
                 ("System.Text.Encoding", "GetString") => name,
+                ("System.Char", "ConvertToUtf32") when profile.Target == "wp7" => name,
                 ("System.Char", "IsAsciiDigit" or "IsAsciiLetter" or "IsAsciiLetterOrDigit" or "IsHighSurrogate" or "IsLowSurrogate") => name,
                 ("System.Text.StringBuilder", "Append") when def.Parameters.Count == 1 => name,
                 ("System.Text.StringBuilder", "Equals") => "BuilderEquals",
