@@ -79,6 +79,20 @@ static class Build35
             Add(Path.Combine(support, "Legacy.dll"));
             foreach (string reference in args.Skip(4))
             {
+                const string supportPrefix = "--support=";
+                if (reference.StartsWith(supportPrefix, StringComparison.Ordinal))
+                {
+                    string path = Path.GetFullPath(reference[supportPrefix.Length..]);
+                    string id = Path.GetFileNameWithoutExtension(path);
+                    if (!path.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) || !profile.References.Contains(id))
+                        throw new InvalidDataException("Unlisted support assembly " + path);
+                    using var module = ModuleDefinition.ReadModule(path);
+                    if (module.Assembly?.Name.Name != id || module.Runtime != TargetRuntime.Net_2_0 ||
+                        !module.AssemblyReferences.Any(a => a.Name == "mscorlib" && a.Version == new Version(2, 0, 0, 0)))
+                        throw new InvalidDataException("Expected a matching CLR 2 support assembly " + path);
+                    Add(path);
+                    continue;
+                }
                 string original = Path.GetFullPath(reference), dir = Output(original);
                 string file = Path.GetFileName(original);
                 if (!profile.References.Contains(Path.GetFileNameWithoutExtension(file)))
@@ -95,7 +109,9 @@ static class Build35
             foreach (string file in profile.References.Select(n => n + ".dll"))
             {
                 if (file != Path.GetFileName(file)) throw new InvalidDataException(file);
-                if (!dependencies.ContainsKey(file)) Add(Path.Combine(support, file));
+                if (!dependencies.ContainsKey(file))
+                    throw new InvalidDataException("Missing net35 dependency " + file +
+                        ". Use a converted ProjectReference or an explicit ILBackportSupport item.");
             }
 
             var previous = Read(output);

@@ -2,7 +2,8 @@ param([string]$WindEngine="$PSScriptRoot\..\WindEngine",[string]$Flipside="$PSSc
 Push-Location $PSScriptRoot
 try {
     . .\tests\d3d9\common.ps1
-    if (!$SkipPack) { & .\pack-build.ps1 -WindEngine $WindEngine }
+    if (!$SkipPack) { & .\pack-build.ps1 }
+    $version = ([xml](Get-Content -Raw build/ILBackport.Build.csproj)).Project.PropertyGroup.Version
     $root = (New-Item -ItemType Directory -Path "out\build-$([guid]::NewGuid().ToString('N'))").FullName
     Write-Host "Evidence $root"
     $src = Export-Engine $WindEngine $root
@@ -15,14 +16,26 @@ try {
     $direct = "$src\$d9\WindEngine.Graphics.Direct3D9.csproj"
     $core = "$src\src\WindEngine\WindEngine.csproj"
     $logic = "$game\src\Flipside.Game\Flipside.Game.csproj"
+    $adapters = "$root\test adapters"
+    $profiles = @{
+        $direct = 'profiles/d3d9.json'
+        $core = 'profiles/d3d9-core.json'
+        $logic = 'flipside/net35.json'
+    }
     foreach ($project in $direct,$core,$logic) {
+        $profile = (Resolve-Path $profiles[$project]).Path
+        $support = foreach ($id in (Get-Content -Raw $profile | ConvertFrom-Json).References) {
+            if ($id -ne 'WindEngine') { "    <ILBackportSupport Include=`"$adapters\$id.dll`" />" }
+        }
         $xml = Get-Content -Raw $project
         $xml.Replace('</Project>', @"
   <ItemGroup>
-    <PackageReference Include="ILBackport.Build" Version="0.1.0" PrivateAssets="all" />
+    <PackageReference Include="ILBackport.Build" Version="$version" PrivateAssets="all" />
+$($support -join [Environment]::NewLine)
   </ItemGroup>
   <PropertyGroup Condition="'`$(TestModernOnly)' != 'true'">
     <ILBackportTarget>net35</ILBackportTarget>
+    <ILBackportProfile>$adapters\$([IO.Path]::GetFileName($profile))</ILBackportProfile>
   </PropertyGroup>
 </Project>
 "@) | Set-Content $project -Encoding utf8
@@ -38,6 +51,12 @@ try {
         dotnet restore $project --packages "$root\packages" --source "$pwd\out\feed" --source "$WindEngine\artifacts\packages" --source "$env:USERPROFILE\.nuget\packages" -p:NuGetAudit=false
         Assert-Exit "restore $project"
     }
+    $pkg = "$root\packages\ilbackport.build\$version"
+    $runtime = "$pkg\tools\net35\Legacy.dll"
+    & .\tests\d3d9\support.ps1 $src $adapters $runtime
+    foreach ($path in $profiles.Values) { Copy-Item $path $adapters }
+    dotnet $csc @common /target:library /unsafe- "/r:$runtime" "/out:$adapters\Levels.dll" flipside/Levels.cs
+    Assert-Exit 'game adapter'
     function Invoke-TestBuild([string]$project, [string]$name, [string[]]$options = @(), [switch]$Failure) {
         $log = "$root\$name.log"
         # The snapshots live beneath ILBackport's .git. Use their own commit IDs
@@ -75,14 +94,25 @@ try {
     }
     Assert-Modern
     Write-Host "PASS current net10.0 and net10.0-windows assemblies unchanged, all three cache hits"
-    $pkg = "$root\packages\ilbackport.build\0.1.0"
+    Move-Item -LiteralPath "$adapters\Levels.dll" -Destination "$adapters\missing.dll"
+    Invoke-TestBuild $logic missing-adapter -Failure
+    if ((Test-Path "$downGame\Flipside.Game.dll") -or (Test-Path "$downGame\build.json")) {throw 'Missing adapter still published'}
+    Copy-Item -LiteralPath $modernGame -Destination "$adapters\Levels.dll"
+    Invoke-TestBuild $logic wrong-adapter -Failure
+    if (!(Select-String -LiteralPath "$root\wrong-adapter.log" -SimpleMatch -Pattern 'Expected a matching CLR 2 support assembly')) {
+        throw 'Did not reject an incompatible support assembly'
+    }
+    Move-Item -LiteralPath "$adapters\missing.dll" -Destination "$adapters\Levels.dll" -Force
+    Invoke-TestBuild $logic repaired-adapter
+    Assert-Count repaired-adapter 'ILBackport converting' 1
+    Write-Host 'PASS external adapters required and checked'
     $bad = "$root\unsupported.json"
-    '{"Target":"net35","References":["WindEngine"]}' | Set-Content $bad
+    '{"Target":"net35","References":["WindEngine","ILBackport.Desktop"]}' | Set-Content $bad
     Invoke-TestBuild $direct design @('-p:DesignTimeBuild=true', '-t:ILBackportConvert', "-p:ILBackportProfile=$bad")
     Assert-Count design 'ILBackport (cached|converting)' 0
 
     # The local package cache belongs only to this trial.
-    $config = "$pkg\tools\profiles\WindEngine.Graphics.Direct3D9.json"
+    $config = "$adapters\d3d9.json"
     Add-Content $config ' '
     Invoke-TestBuild $direct profile
     Assert-Count profile 'ILBackport converting' 1
@@ -136,5 +166,5 @@ try {
     & "$games\Replay.exe" 180 1 1 *> "$root\game35.log"
     Assert-Exit 'game replay'
     if (!(Select-String -LiteralPath "$root\game35.log" -SimpleMatch -Pattern 'Replay CLR 2.0.50727')) { throw 'Not CLR 2' }
-    Write-Host "PASS ILBackport.Build 0.1.0 + Flipside.Game on CLR 2 in $root"
+    Write-Host "PASS ILBackport.Build $version + Flipside.Game on CLR 2 in $root"
 } finally { Pop-Location }
