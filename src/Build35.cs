@@ -1,0 +1,135 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using Mono.Cecil;
+
+// Each project publishes its own closed set. A modern project reference is
+// accepted only with a successful conversion of the same bytes and toolchain.
+static class Build35
+{
+    sealed record Stamp(string Source, string Tool, Dictionary<string, string> Inputs, Dictionary<string, string> Outputs);
+
+    static string Hash(string path)
+    {
+        using var file = File.OpenRead(path);
+        return Convert.ToHexString(SHA256.HashData(file));
+    }
+
+    static string Output(string source)
+    {
+        var directory = new DirectoryInfo(Path.GetDirectoryName(source)!);
+        return Path.Combine(directory.Parent!.FullName, "ilbackport", directory.Name, "net35", Path.GetFileNameWithoutExtension(source));
+    }
+
+    static Stamp? Read(string directory)
+    {
+        var path = Path.Combine(directory, "build.json");
+        if (!File.Exists(path)) return null;
+        try { return JsonSerializer.Deserialize<Stamp>(File.ReadAllBytes(path)); }
+        catch (JsonException) { return null; }
+    }
+
+    static bool Matches(Dictionary<string, string> hashes, string? directory = null) =>
+        hashes.Count > 0 && hashes.All(pair =>
+        {
+            if (directory != null && Path.GetFileName(pair.Key) != pair.Key) return false;
+            string path = directory == null ? pair.Key : Path.Combine(directory, pair.Key);
+            return File.Exists(path) && Hash(path) == pair.Value;
+        });
+
+    public static int Run(string[] args, Func<string[], int> convert)
+    {
+        if (args.Length < 4) return 2;
+        string source = Path.GetFullPath(args[0]), name = Path.GetFileName(source);
+        string profileFile = Path.GetFullPath(args[1]);
+        string clr = args[2], refs = args[3];
+        string output = Output(source), dll = Path.Combine(output, name), stampFile = Path.Combine(output, "build.json");
+        string tools = AppContext.BaseDirectory;
+        string support = Path.GetFullPath(Path.Combine(tools, "..", "net35"));
+        if (!name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("Expected a managed DLL.");
+        Directory.CreateDirectory(output);
+        using var guard = File.Open(Path.Combine(output, "build.lock"), FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
+        try
+        {
+            var inputs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var dependencies = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            string Track(string path) => inputs[Path.GetFullPath(path)] = Hash(path);
+            void Add(string path)
+            {
+                var file = Path.GetFileName(path);
+                if (file.Equals(name, StringComparison.OrdinalIgnoreCase) ||
+                    (dependencies.TryGetValue(file, out var prior) && Hash(prior) != Hash(path)))
+                    throw new InvalidDataException("Conflicting net35 dependency " + file);
+                dependencies[file] = path;
+                Track(path);
+            }
+
+            string modern = Track(source);
+            Track(profileFile);
+            string tool = Track(typeof(Build35).Assembly.Location);
+            Track(typeof(ModuleDefinition).Assembly.Location);
+            foreach (string file in new[] { "ILBackport.runtimeconfig.json", "ILBackport.deps.json" })
+                Track(Path.Combine(tools, file));
+            Track(Path.Combine(tools, "..", "..", "build", "ILBackport.Build.targets"));
+            var profile = Profile.Load(profileFile);
+            if (profile.Target != "net35" || profile.CompatibleOnly)
+                throw new InvalidDataException("MSBuild requires a strict net35 profile. Select the supported roots explicitly.");
+            foreach (var file in new[] { "mscorlib", "System", "System.Xml" }) Track(Path.Combine(clr, file + ".dll"));
+            foreach (var file in profile.FrameworkReferences.Prepend("System.Core").Prepend("System.Xml.Linq"))
+                Track(Path.Combine(refs, file + ".dll"));
+            Add(Path.Combine(support, "Legacy.dll"));
+            foreach (string reference in args.Skip(4))
+            {
+                string original = Path.GetFullPath(reference), dir = Output(original);
+                string file = Path.GetFileName(original);
+                if (!profile.References.Contains(Path.GetFileNameWithoutExtension(file)))
+                    throw new InvalidDataException("Unlisted project dependency " + original);
+                var stamp = Read(dir);
+                if (stamp == null || stamp.Tool != tool || stamp.Source != Track(original) ||
+                    stamp.Source != Track(Path.Combine(Path.GetDirectoryName(source)!, file)) ||
+                    !stamp.Outputs.ContainsKey(file) || !Matches(stamp.Inputs) || !Matches(stamp.Outputs, dir))
+                    throw new InvalidDataException("Missing or stale net35 dependency. Build the project reference first: " + original);
+                Track(Path.Combine(dir, "build.json"));
+                foreach (string entry in stamp.Outputs.Keys.Where(f => f.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)))
+                    Add(Path.Combine(dir, entry));
+            }
+            foreach (string file in profile.References.Select(n => n + ".dll"))
+            {
+                if (file != Path.GetFileName(file)) throw new InvalidDataException(file);
+                if (!dependencies.ContainsKey(file)) Add(Path.Combine(support, file));
+            }
+
+            var previous = Read(output);
+            if (previous != null && previous.Source == modern && previous.Tool == tool &&
+                previous.Inputs.Count == inputs.Count &&
+                inputs.All(kv => previous.Inputs.GetValueOrDefault(kv.Key) == kv.Value) &&
+                previous.Outputs.ContainsKey(name) && previous.Outputs.ContainsKey(name + ".report.json") &&
+                dependencies.Keys.All(previous.Outputs.ContainsKey) && Matches(previous.Outputs, output))
+            {
+                Console.WriteLine("ILBackport cached " + dll);
+                return 0;
+            }
+
+            // No output from a previous run participates in target resolution.
+            File.Delete(stampFile);
+            File.Delete(dll);
+            foreach (var pair in dependencies)
+                File.Copy(pair.Value, Path.Combine(output, pair.Key), true);
+            Console.WriteLine("ILBackport converting " + source + " -> " + dll);
+            if (convert([source, output, clr, refs, profileFile]) != 0 || !File.Exists(dll))
+                throw new InvalidDataException("Conversion failed for " + source);
+            if (!Matches(inputs)) throw new IOException("Inputs changed during conversion.");
+            var outputs = dependencies.Keys.Append(name).Append(name + ".report.json")
+                .ToDictionary(f => f, f => Hash(Path.Combine(output, f)));
+            File.WriteAllBytes(stampFile, JsonSerializer.SerializeToUtf8Bytes(new Stamp(modern, tool, inputs, outputs),
+                new JsonSerializerOptions { WriteIndented = true }));
+            return 0;
+        }
+        catch (Exception error)
+        {
+            File.Delete(stampFile);
+            File.Delete(dll);
+            Console.Error.WriteLine("ILBackport error: " + error.Message);
+            return 1;
+        }
+    }
+}

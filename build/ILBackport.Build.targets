@@ -1,0 +1,28 @@
+<Project>
+  <!-- Import into direct consumers only. A ProjectReference builds its own
+       modern and legacy outputs before the dependent project's Build. -->
+  <PropertyGroup>
+    <ILBackportClrDir Condition="'$(ILBackportClrDir)' == ''">$(WINDIR)\Microsoft.NET\Framework\v2.0.50727</ILBackportClrDir>
+    <ILBackportRefDir Condition="'$(ILBackportRefDir)' == ''">$(MSBuildProgramFiles32)\Reference Assemblies\Microsoft\Framework\v3.5</ILBackportRefDir>
+    <_ILBackportTools>$(MSBuildThisFileDirectory)..\tools</_ILBackportTools>
+    <_ILBackportDotnet Condition="'$(DotNetHostPath)' != ''">$(DotNetHostPath)</_ILBackportDotnet>
+    <_ILBackportDotnet Condition="'$(_ILBackportDotnet)' == ''">dotnet</_ILBackportDotnet>
+  </PropertyGroup>
+  <Target Name="ILBackportConvert" AfterTargets="Build"
+          Condition="'$(ILBackportTarget)' != '' and '$(DesignTimeBuild)' != 'true' and '$(IsCrossTargetingBuild)' != 'true' and
+                     ('$(TargetFrameworks)' == '' or '$(TargetFramework)' == 'net10.0' or '$(TargetFramework)' == 'net10.0-windows')">
+    <Error Condition="'$(ILBackportTarget)' != 'net35'" Text="ILBackport.Build 0.1.0 supports net35 only." />
+    <Error Condition="'$(TargetFramework)' != 'net10.0' and '$(TargetFramework)' != 'net10.0-windows'"
+           Text="Expected a net10.0 or net10.0-windows input, got $(TargetFramework)." />
+    <PropertyGroup>
+      <ILBackportProfile Condition="'$(ILBackportProfile)' == '' and Exists('$(_ILBackportTools)\profiles\$(TargetName).json')">$(_ILBackportTools)\profiles\$(TargetName).json</ILBackportProfile>
+      <ILBackportProfile Condition="'$(ILBackportProfile)' == ''">$(_ILBackportTools)\profiles\default.json</ILBackportProfile>
+    </PropertyGroup>
+    <ItemGroup>
+      <_ILBackportProject Include="@(ReferenceCopyLocalPaths)"
+         Condition="'%(ReferenceCopyLocalPaths.ReferenceSourceTarget)' == 'ProjectReference' and '%(ReferenceCopyLocalPaths.Extension)' == '.dll' and '%(ReferenceCopyLocalPaths.Culture)' == ''" />
+    </ItemGroup>
+    <Exec WorkingDirectory="$(MSBuildProjectDirectory)"
+          Command="&quot;$(_ILBackportDotnet)&quot; &quot;$(_ILBackportTools)\net10.0\ILBackport.dll&quot; build35 &quot;$(TargetPath)&quot; &quot;$(ILBackportProfile)&quot; &quot;$(ILBackportClrDir)&quot; &quot;$(ILBackportRefDir)&quot; @(_ILBackportProject->'&quot;%(FullPath)&quot;', ' ')" />
+  </Target>
+</Project>

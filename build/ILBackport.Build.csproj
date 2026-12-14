@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <PackageId>ILBackport.Build</PackageId>
+    <Version>0.1.0</Version>
+    <Description>Build-time IL backport for explicitly profiled CLR 2 applications.</Description>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+    <NuGetAudit>false</NuGetAudit>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <NoWarn>$(NoWarn);NU5100</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="" />
+    <None Include="ILBackport.Build.targets" Pack="true" PackagePath="build/" />
+    <None Include="../src/bin/Release/net10.0/ILBackport.dll;../src/bin/Release/net10.0/Mono.Cecil.dll;../src/bin/Release/net10.0/ILBackport.deps.json;../src/bin/Release/net10.0/ILBackport.runtimeconfig.json"
+          Pack="true" PackagePath="tools/net10.0/" />
+    <None Include="$(SupportDir)/*.dll;$(SupportDir)/*.txt;$(SupportDir)/StbImageSharp.md" Condition="'$(SupportDir)' != ''"
+          Pack="true" PackagePath="tools/net35/" />
+    <None Include="../profiles/d3d9-core.json" Pack="true" PackagePath="tools/profiles/WindEngine.json" />
+    <None Include="../profiles/d3d9.json" Pack="true" PackagePath="tools/profiles/WindEngine.Graphics.Direct3D9.json" />
+    <None Include="../flipside/net35.json" Pack="true" PackagePath="tools/profiles/Flipside.Game.json" />
+    <None Include="default.json" Pack="true" PackagePath="tools/profiles/" />
+  </ItemGroup>
+  <Target Name="ValidateSupport" BeforeTargets="GenerateNuspec">
+    <Error Condition="!Exists('$(SupportDir)/Legacy.dll') or !Exists('$(SupportDir)/ILBackport.Desktop.dll')"
+           Text="Use pack-build.ps1 to prepare the matching CLR 2 support assemblies." />
+  </Target>
+</Project>

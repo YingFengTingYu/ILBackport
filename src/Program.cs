@@ -1,5 +1,11 @@
 using Mono.Cecil;
 
+if (args is ["build35", .. var request]) return Build35.Run(request, ConvertAssembly);
+return ConvertAssembly(args);
+
+static int ConvertAssembly(string[] args)
+{
+
 if (args is ["verify", var directory, var framework, .. var assemblies] && assemblies.Length > 0)
 {
     using var verifier = new Target();
@@ -228,3 +234,4 @@ if (errors.Length > 0)
 File.WriteAllBytes(dest, buffer.ToArray());
 Console.WriteLine($"{check.Name} -> {check.RuntimeVersion}, {check.GetTypes().Count()} types, {check.GetTypes().Sum(t => t.Methods.Count)} methods, {redirect.Changes + pointerChanges} rewrites, {defaults} default methods lowered");
 return 0;
+}
