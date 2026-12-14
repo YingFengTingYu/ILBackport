@@ -1,13 +1,15 @@
-param([string]$WindEngine = "$PSScriptRoot\..\WindEngine", [string]$PhoneRefs = "$PSScriptRoot\out\sdk\refs", [switch]$SkipBuild)
+param([string]$WindEngine = "$PSScriptRoot\..\WindEngine", [string]$PhoneRefs = "$PSScriptRoot\out\sdk\refs", [switch]$SkipBuild, [switch]$Content)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 Push-Location $PSScriptRoot
 try {
     if (!$SkipBuild) { & ./build-editor.ps1 -WindEngine $WindEngine -PhoneRefs $PhoneRefs }
-    $current = "$PSScriptRoot\out\editor-modern"
-    $desktop = "$PSScriptRoot\out\editor35"
+    $variant = if ($Content) { '-content' } else { '' }
+    $raw = "$PSScriptRoot\out\editor-modern\wind-assets"
+    $current = "$PSScriptRoot\out\editor$variant-modern"
+    $desktop = "$PSScriptRoot\out\editor${variant}35"
     $phone = "$PSScriptRoot\out\editor-rebound-$([guid]::NewGuid())"
-    [IO.Compression.ZipFile]::ExtractToDirectory("$PSScriptRoot\out\WindEditor-wp71.xap",$phone)
+    [IO.Compression.ZipFile]::ExtractToDirectory("$PSScriptRoot\out\WindEditor$variant-wp71.xap",$phone)
     $manifest = [xml](Get-Content "$phone\AppManifest.xml" -Raw)
     $parts = @($manifest.Deployment.'Deployment.Parts'.AssemblyPart | ForEach-Object { [IO.Path]::GetFileNameWithoutExtension($_.Source) })
     $wp = (Resolve-Path $PhoneRefs).Path
@@ -21,9 +23,15 @@ try {
     $pv = Get-ChildItem "$([Environment]::GetFolderPath('ProgramFilesX86'))\Microsoft SDKs\Windows" -Recurse -Filter PEVerify.exe -ErrorAction SilentlyContinue |
         Sort-Object FullName -Descending | Select-Object -First 1
     $modern = (Get-ChildItem "$env:ProgramFiles\dotnet\packs\Microsoft.NETCore.App.Ref\10.*\ref\net10.0" -Directory | Select-Object -Last 1).FullName
-    $expectedFiles = @('editor.catalog','editor.catalog.files','engine.catalog','engine.catalog.files') + @(Get-Content "$current\wind-assets\*.catalog.files" | Sort-Object -Unique)
+    $expectedFiles = @('editor.catalog','editor.catalog.files','engine.catalog','engine.catalog.files') + @(Get-Content "$raw\*.catalog.files" | Sort-Object -Unique)
     foreach ($folder in $current,$desktop,$phone) {
         if (Get-ChildItem $folder -File -Recurse -Include '*.ttf','*.ttc','*.otf') { throw "Loose font in $folder" }
+        if ($Content) {
+            if (Test-Path "$folder\wind-assets") { throw 'Unexpected directory fallback' }
+            if ((Get-FileHash "$folder\Game.content").Hash -ne (Get-FileHash "$current\Game.content").Hash) { throw 'Archive mismatch' }
+            continue
+        }
+        if (Test-Path "$folder\Game.content") { throw 'Unexpected archive in directory build' }
         $files = @(Get-ChildItem "$folder\wind-assets" -Recurse -File)
         if (Compare-Object $expectedFiles $files.Name -CaseSensitive) { throw "Asset inventory mismatch in $folder" }
         foreach ($file in $files) {
@@ -39,11 +47,19 @@ try {
     $refs = @('System.Runtime','System.Console','System.Collections','System.Memory','System.Numerics.Vectors','System.Security.Cryptography') | ForEach-Object { "/r:$modern\$_.dll" }
     dotnet $csc /nologo /noconfig /nostdlib /unsafe- /optimize+ @refs "/r:$fixtures\WindEngine.dll" "/r:$fixtures\ZstdSharp.dll" "/r:$fixtures\ILBackport.Zstd.dll" "/out:$fixtures\Frames.dll" tests/protocol/Frames.cs
     if ($LASTEXITCODE) { throw 'Frame probe compilation failed' }
-    dotnet exec --runtimeconfig "$current\Probe.runtimeconfig.json" "$fixtures\Frames.dll" "$current\wind-assets"
+    dotnet exec --runtimeconfig "$current\Probe.runtimeconfig.json" "$fixtures\Frames.dll" "$raw"
     if ($LASTEXITCODE) { throw 'Frame probe failed' }
     $baseline = @(dotnet "$current\Probe.dll" "$current\frames.bin")
     if ($LASTEXITCODE -or $baseline[0] -notlike 'CLR 10.*') { throw 'Modern probe failed' }
     $baseline
+    if ($Content) {
+        $expected = @($expectedFiles | Where-Object { $_ -notlike '*.files' } | ForEach-Object {
+            "archive $_ $((Get-FileHash -LiteralPath (Join-Path $raw $_)).Hash)"
+        })
+        if (Compare-Object $expected @($baseline | Where-Object { $_ -like 'archive *' }) -CaseSensitive) {
+            throw 'Content archive differs from the original WindPack entries'
+        }
+    }
     $hash = (Get-FileHash "$current\frames.bin").Hash
     foreach ($folder in $desktop,$phone) {
         dotnet $csc /nologo /noconfig /nostdlib /unsafe- /optimize+ "/r:$fx\mscorlib.dll" "/r:$fx\System.dll" "/r:$ref\System.Core.dll" `
@@ -81,6 +97,10 @@ try {
     if ($process.ExitCode) { Get-Content "$desktop\WindEditor-error.txt"; throw 'Window verification failed' }
     Get-Content "$desktop\window.txt"
 
+    if ($Content) {
+        Write-Host 'PASS portable Game.content and content-only WP7 XAP'
+        return
+    }
     # A catalog without its declared bundle must not find a fallback font or table.
     $negative = "$fixtures\missing"
     $null = New-Item -Type Directory "$negative\wind-assets"

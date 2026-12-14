@@ -99,6 +99,7 @@ try {
         }
         $flags += @("/r:$folder\$demo.dll","/r:$folder\WindEngine.dll","/r:$folder\Legacy.dll")
         Invoke-Checked ($flags + @('/define:LEGACY','/target:library',"/out:$folder\EditorAssets.dll",'editor/Assets.cs','ports/FontStyle/FontStyleReader.cs'))
+        if ($isPhone) { $contentFlags = $flags }
         $flags += "/r:$folder\EditorAssets.dll"
         if ($isPhone) {
             Copy-Item "$from\WindEngine.Platforms.WP7.dll",'editor\*.xml' $folder -Force
@@ -124,18 +125,40 @@ try {
             $image.Save("$phone\$path",[Drawing.Imaging.ImageFormat]::Png)
         } finally { $pen.Dispose(); $g.Dispose(); $image.Dispose() }
     }
-    $xap = "$PSScriptRoot\out\WindEditor-wp71.xap"
-    $temp = "$xap.tmp-$([guid]::NewGuid())"
-    $archive = [IO.Compression.ZipFile]::Open($temp,'Create')
-    try {
-        $entries = @('AppManifest.xml','WMAppManifest.xml','Icon.png','Background.png') + $notices
-        $entries += @($parts | ForEach-Object { "$_.dll" })
-        $entries += @($assets | ForEach-Object { 'wind-assets/' + $_.Name })
-        $entries += @($fontNotices | ForEach-Object { 'licenses/' + [IO.Path]::GetFileName($_) })
-        foreach ($relative in $entries) {
-            $null = [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive,"$phone\$relative",$relative)
+    function Write-EditorXap([string]$folder, [string]$xap, [string[]]$dataFiles) {
+        $temp = "$xap.tmp-$([guid]::NewGuid())"
+        $archive = [IO.Compression.ZipFile]::Open($temp,'Create')
+        try {
+            $entries = @('AppManifest.xml','WMAppManifest.xml','Icon.png','Background.png') + $notices
+            $entries += @($parts | ForEach-Object { "$_.dll" })
+            $entries += @($fontNotices | ForEach-Object { 'licenses/' + [IO.Path]::GetFileName($_) })
+            foreach ($relative in ($entries + $dataFiles)) {
+                $null = [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive,"$folder\$relative",$relative)
+            }
+        } finally { $archive.Dispose() }
+        Move-Item -LiteralPath $temp -Destination $xap -Force
+        Get-Item $xap | Select-Object FullName,Length
+    }
+    Write-EditorXap $phone "$PSScriptRoot\out\WindEditor-wp71.xap" @($assets | ForEach-Object { 'wind-assets/' + $_.Name })
+
+    # The same WindPack output also exercises the optional portable container.
+    # Publish once with the modern tool. No directory fallback in these apps.
+    Invoke-Checked @("$WindEngine\tools\WindEngine.Pack\bin\Release\net10.0\WindEngine.Pack.dll",'content',"$pack\wind-assets","$pack\Game.content",'full')
+    foreach ($folder in $current,$desktop,$phone) {
+        $copy = Join-Path $outRoot ((Split-Path $folder -Leaf) -replace '^editor','editor-content')
+        $null = New-Item -Type Directory -Path $copy -Force
+        if (Test-Path "$copy\wind-assets") { throw "Unexpected wind-assets in archive app $copy" }
+        Copy-Item "$pack\Game.content","$folder\*.dll","$folder\licenses","$folder\*.txt","$folder\*.md" $copy -Recurse -Force
+        if ($folder -eq $current) {
+            Copy-Item "$folder\Probe.runtimeconfig.json" $copy -Force
+        } elseif ($folder -eq $desktop) {
+            Copy-Item "$folder\WindEditor.exe" $copy -Force
+            Get-Item "$folder\WindEditor.exe","$copy\WindEditor.exe" | Select-Object FullName,Length
+        } else {
+            Copy-Item "$folder\*.xml","$folder\*.png" $copy -Force
+            Invoke-Checked ($contentFlags + @('/define:LEGACY,CONTENT','/target:library',"/out:$copy\EditorAssets.dll",'editor/Assets.cs','ports/FontStyle/FontStyleReader.cs'))
+            Invoke-Checked (@($tool,'verify',$copy,$wp) + $parts)
+            Write-EditorXap $copy "$PSScriptRoot\out\WindEditor-content-wp71.xap" @('Game.content')
         }
-    } finally { $archive.Dispose() }
-    Move-Item -LiteralPath $temp -Destination $xap -Force
-    Get-Item "$desktop\WindEditor.exe",$xap | Select-Object FullName,Length
+    }
 } finally { Pop-Location }

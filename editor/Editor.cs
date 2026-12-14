@@ -67,9 +67,10 @@ namespace WindEditor
         static readonly Color Mint = new Color(122, 235, 205);
         static readonly Color Slate = new Color(150, 173, 196);
 
-        public Editor(Func<string, Stream> open, Func<string, FontStyleDefinition> parse, bool lowMemory = false)
+        public Editor(Func<string, Stream> open, Func<string, FontStyleDefinition> parse, bool lowMemory = false, Stream archive = null)
         {
-            Resources = open == null ? new ResourceManager() : new ResourceManager(open);
+            Resources = archive != null ? ResourceManager.FromArchive(archive) :
+                open == null ? new ResourceManager() : new ResourceManager(open);
             driver = new ArrayGraphicsDriver(Width, Height) { CompactGlyphAtlases = lowMemory };
             graphics = driver.Context.CreateGraphics();
             try
