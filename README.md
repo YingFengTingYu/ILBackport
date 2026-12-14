@@ -67,7 +67,7 @@ $stb = "$env:USERPROFILE\.nuget\packages\stbtruetypesharp\1.26.13\lib\net8.0\Stb
 
 - 桌面和手机的引擎配置保留了 `ImagePixels.TryDecode` 和软件光标。原始 PNG 随游戏打包，解码时将 StbImageSharp 的两个工厂调用重定向到 `ILBackport.Images.Png`。该实现按行解压，支持非交错的 8 位 RGBA、RGB、灰度加 Alpha，以及 1、2、4、8 位的灰度和索引色。输出为 RGBA，限制为 16 Mi 像素，每块最多 64 MiB。未移植 Stb 的指针解码器，暂不支持 JPEG、GIF、16 位通道或交错 PNG。
 - Flipside 的 `empty.png` 有过期的 IDAT CRC。为兼容原始资源，解码器允许 IDAT 的 CRC 不匹配，仍校验 zlib 数据流的 Adler-32、其他块的 CRC 及行数。请勿用它判断 PNG 文件是否完全符合规范。
-- `text-assets.ps1` 在两个旧平台的引擎构建中将 Unicode 18 表、OpenType 语言映射及泰语、缅甸语词典嵌入 `Legacy.dll`。引擎的独立资源读取调用转到 `ReadEmbedded<T>`。普通 `convert.ps1` 不会携带这些资源。
+- `text-assets.ps1` 只在 Flipside 与独立字体回归构建中生成 `wind-embedded.json`，将 Unicode 18 表、OpenType 语言映射及泰语、缅甸语词典嵌入 `Legacy.dll`，把独立读取调用转到 `ReadEmbedded<T>`。通用 `convert.ps1` 和下文的文本框使用无内嵌数据的运行库。
 
 - 两个旧平台随包提供 `StbTrueTypeSharp.dll` 和 `WindEngine.Fonts.Legacy.dll`。后者的 `TrueTypeRasterFont` 接受独立 TrueType 字体数据，`Rasterize` 返回单个字形的度量及覆盖率，`GlyphMask.Draw` 能在数组驱动上着色并绘制。示例见 WindEngine 的 `src/platforms/Legacy.md`。仅处理默认轮廓，不支持 CFF、可变轴实例、彩色字形和自动塑形。Flipside 原有位图文字保持不变，字体夹具只用于验证。
 
@@ -82,9 +82,10 @@ $stb = "$env:USERPROFILE\.nuget\packages\stbtruetypesharp\1.26.13\lib\net8.0\Stb
 
 只构建可用 `.\build-editor.ps1`。它复用现有两平台构建，输出桌面示例和 `out\WindEditor-wp71.xap`。已完成构建时可用 `.\test-editor.ps1 -SkipBuild` 复测。WP7 使用屏幕按键，桌面另支持键盘、鼠标拖选、右键菜单和 Ctrl+A/C/X/V/Z/Y。剪贴板只在应用内共享，示例没有接入系统输入法预编辑或手机原生键盘。
 
-- `editor/Editor.cs` 以引擎已有的友元程序集名 `WindEngine.FontSmoke` 编译一次，两个目标均严格转换这份程序集。引擎本身使用兼容子集。示例通过 `FontFace`、`TrueTypeFont`、OpenType 塑形、`GlyphAtlas`、`UiRoot` 和 `UiTextInputNode` 布局并绘制到 `ArrayGraphicsDriver`。`ILBackport.Outlines` 负责调用转换后的 Stb。示例不引用独立字形助手。
-- 字体来自 WindEngine 的测试夹具和资产目录，许可随包复制。Roboto 缺少的阿拉伯字形和中文分别回退到 Noto Sans Arabic 和 Noto Sans CJK，彩色表情使用 Noto Color Emoji。现代基准从引擎 catalog 加载文本表，旧目标读取内嵌表和独立字体文件。
-- `RejectBodies` 在配置中按精确签名或唯一方法名选择具体方法。保留签名，调用即抛出带方法名的 `NotSupportedException`，并在报告中列出。两个引擎配置仅用它排除 `FontFace.LoadSvg`。`OmitMembers` 另行裁剪依赖资源目录的入口。`FontCatalog`、完整的 Zstd 包装载、SVG 字体、JPEG 字形和 Markdown 控件仍有缺口。
+- `editor/pack.ps1` 使用 WindPack 的 `bundle` 命令处理引擎原有的 `assets/engine.pack.json` 和示例的 `editor/pack/editor.pack.json`。`engine.catalog` 包含引擎默认字体和语言数据，`editor.catalog` 包含 Roboto、Noto Sans Arabic、正文样式和初始文本。字体源文件只进入构建目录。两份目录、各自的 `.files` 及按 SHA256 命名的 `.bundle` 一次生成，原样复制到三个应用的 `wind-assets`。许可随附在 `licenses` 下。
+- `editor/Editor.cs` 以引擎已有的友元程序集名 `WindEngine.FontSmoke` 编译一次，两个目标都严格转换该程序集。宿主用友元权限接入 UI 服务，测试还读取实际塑形结果。引擎本身使用兼容子集。`ResourceManager.MountAssetCatalog` 挂载两个目录，`FontStyleLoader` 解析样式和字体依赖，`FontCatalog.Create` 创建字体。原引擎的 `FontFace`、OpenType 塑形、`GlyphAtlas`、`UiRoot` 和 `UiTextInputNode` 负责排版和绘制。桌面以默认路径打开 `wind-assets`，WP7 显式传入 `TitleContainer.OpenStream`，需要可定位的流。
+- .NET 10 保留 ZstdSharp 和引擎原始 JSON 解析。旧目标将 `ZstdSharp.Decompressor` 绑定到 `ports/Zstd` 编译降级的托管实现，支持 WindPack 使用的单帧、无外部字典的 Zstandard 数据。帧格式与熵表依据 [RFC 8878](https://www.rfc-editor.org/rfc/rfc8878.html)。这条路径不提供压缩、流式拼帧或字典 API。旧宿主向 `FontStyleLoader` 传入严格的 `FontStyleReader`，仅支持 `version`、`font`、`fallback`、`palette_index` 和 `line_spacing_offset`，其他字段显式报错。完整样式仍由引擎校验。
+- `RejectBodies` 保留方法签名，调用即抛出带方法名的 `NotSupportedException`，并在报告中列出。两端不支持 `FontFace.LoadSvg`，3.5 不支持单文件 `Game.content`，WP7 不提供默认桌面目录。资源包可通过同步租约读取。`OmitMembers` 排除了依赖应用循环的 `LoadAsync` 和依赖 System.Text.Json 的默认解析入口。
 - `test-editor.ps1` 验证 XAP 中各 DLL 的 SDK 引用，然后解压到独立目录，换绑引擎、示例、加载器和依赖，在 CLR 2 对照布局、状态和像素。XNA 入口、手机显示和硬件输入只经过交叉构建，设备实测仍需真机或模拟器。`.NET Standard 2.0` 只跑原有回放回归。
 
 ## 构建与运行 Flipside
@@ -126,7 +127,7 @@ $stb = "$env:USERPROFILE\.nuget\packages\stbtruetypesharp\1.26.13\lib\net8.0\Stb
 | `.\test-phone.ps1` | 在完成桌面验证和手机构建后，从 XAP 取出 DLL 和手机资源，换绑到 CLR 2，比较截图及 4800 帧回放 |
 | `.\test-protocol.ps1` | 将独立的 .NET 10 测试程序集严格降级到 CLR 2 并执行 |
 | `.\test-fonts.ps1` | 比较五种字体的字形度量、覆盖率、彩色合成与原引擎图集打包，基准使用 NuGet 原版 Stb 和 .NET 10 |
-| `.\test-editor.ps1` | 对照多语言编辑器五帧像素、D3D9 读回、TIFF/PNG 字体位图、CFF2 和 COLR v1 |
+| `.\test-editor.ps1` | 核对 WindPack 目录、压缩帧、解压内容哈希与资源租约，比较编辑器五帧像素、D3D9 读回、TIFF/PNG 字体位图、CFF2 和 COLR v1 |
 | `.\test-engine.ps1` | 对比 .NET 10 和降级引擎的输入、视口、随机数、数组缓冲区、光栅化、相机、MP3 混音、1009 张 PNG 像素、软件光标和文字处理 |
 
 [测试环境、结果和限制](VALIDATION.md)
@@ -138,4 +139,4 @@ $stb = "$env:USERPROFILE\.nuget\packages\stbtruetypesharp\1.26.13\lib\net8.0\Stb
 - 兼容库及两个后端均用 `/unsafe-` 编译。异步支持 Task、Task<T>、TaskCompletionSource<T>、Yield、部分 ValueTask 和对应等待协议。取消、调度、ExecutionContext 和完整 TPL 语义仍不齐全。数值库只为已覆盖的运算提供实现，Wide 限于非负的 256 位以内中间值。
 - `WindEngine/src/platforms` 中的 WinForms 和 WP7 宿主使用引擎的 `IGraphicsDriverHost`、`IInputSource`、视口和帧调度器。Flipside.Game.dll 提供物理、AI、比赛、摄像机和绘制命令。`flipside/` 实现资源、菜单、存档、声音和软件混合。GPU 负责最终纹理或表面的缩放与显示。
 - 桌面和手机使用引擎的 `ArrayGraphicsDriver` 管理帧缓冲区，并执行清屏和普通等大精灵绘制。驱动通过 `DrawingContext`、`RenderDevice` 和 `TriangleBatchRenderDevice` 支持二维绘图和离屏目标。旋转、缩放、特殊混合和游戏字形继续用 Flipside 适配代码。三维数学与网格接口可以转换，数组驱动只绘制二维图元。
-- 完整 WindEngine 还不能严格转换。资源目录、部分应用与 UI 服务、原生解码、着色器文件装载等仍有缺口。引擎配置移除了部分成员，包括通用结构体常量更新、流的异步入口和 WindFX 序列化。样例未移植 Flipside.Client 的全部效果、联机和解锁流程。WP7 目前完成了交叉构建和桌面对照测试。
+- 完整 WindEngine 还不能严格转换。异步资源加载、部分应用与 UI 服务、原生解码、着色器文件装载等仍有缺口。引擎配置移除了部分成员，包括通用结构体常量更新、流的异步入口和 WindFX 序列化。样例未移植 Flipside.Client 的全部效果、联机和解锁流程。WP7 目前完成了交叉构建和桌面对照测试。

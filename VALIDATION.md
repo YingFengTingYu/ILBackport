@@ -1,6 +1,29 @@
 # WindEngine 与 Flipside 验收记录
 
-## 2026-12-14 多语言 UI
+## 2026-12-14 WindPack 目录与可编辑 UI
+
+在 Windows x64 上使用 WindEngine `1492c99c`、ILBackport `1bf247e`，运行 `.\test-editor.ps1`，另用 `.\build-editor.ps1 -SkipBuild` 和 `.\test-editor.ps1 -SkipBuild` 复测 `b71d235` 增加的内存记录。可直接运行 `out\editor35\WindEditor.exe`，保留旁边完整的 `wind-assets` 目录。
+
+### 包与读取路径
+
+- `editor/pack.ps1` 用常规 `WindEngine.Pack.dll bundle` 从引擎及示例清单各生成一个目录。产物共七个文件，包含两份 WindCat4 目录、两份 `.files` 以及三个 WBundle3 文件。三个应用使用同一份产物。测试比较相对文件名、每个文件的 SHA256、bundle 文件名与实际摘要，并检查应用目录和解出的 XAP 中没有散装字体。
+- 本次 `engine.catalog` 的 SHA256 为 `E3BB719A0C3D987B9CCB5193A95E6D864ACDCB0C7CDE6576C22A893416D443C4`，`editor.catalog` 为 `6950D77F80F97A8691045ACBEE408D0BFC27BE1E208CA3393B4D2CDFF9202C84`。测试以当次 WindPack 输出及其原有内容哈希为准。移走所有 bundle、保留目录的隔离副本启动会抛出指向 bundle 的 `FileNotFoundException`。
+- `AssetMetadata.ReadCatalog`、`AssetPackage`、`ResourceManager`、`FontStyleLoader`、`FontCatalog`、`GlyphAtlas` 和 `UiTextInputNode` 均走引擎实现。`Editor` 无散装字体入口。文本框绘制后，正文样式有两个租约，Roboto、Noto Sans Arabic、Noto Sans CJK 和 Noto Color Emoji 各有一个。初始文本、Unicode18 和 OpenTypeLanguages 已加载并归还租约。此时才开始逐项核对全部资源。
+- 对引擎 65 项和示例 4 项分别调用 `AssetPackage.Acquire`，逐项比对原始长度及解压内容的 SHA256。20 项是 Zstd 压缩资源，含 6 份字体。Noto Sans CJK 从 13,211,886 字节解压到 19,484,784 字节，Noto Color Emoji 从 9,791,113 到 10,730,124 字节。所有 payload 一致不代表已逐个执行所有类型的装载器。
+- 现代路径保留 ZstdSharp。旧平台使用 `ILBackport.Zstd`，在 .NET 10 编译后严格降级。帧测试另以 ZstdSharp 逐字节对照 20 帧及三组 `layout_metrics`，通过 99 个带校验和的压缩样本及截断、容量不足和坏校验负例。支持 WindPack 的单帧、无字典解压。样式 JSON 兼容层支持单层字体、回退、调色板和行距，其他字段会报错，解析后仍经引擎校验。
+
+### 绘制与回归
+
+- 现代基准为 .NET 10.0.16，桌面 .NET Framework 3.5 使用 CLR 2.0.50727.9188。WP7.1 XNA 构建 `out\WindEditor-wp71.xap`，13 个程序集通过 SDK 引用检查。解包后换绑 11 个非宿主程序集，`TitleContainer.OpenStream` 改为桌面文件读取。未运行 XNA 宿主、手机或模拟器。
+- 三次运行中，`A`、`م`、`中` 和 `😃` 实际选择的字体槽依次为 0、1、2、3，字形编号为 37、770、9544、886。断言了主字体缺字、简中及粤语的 TTC 选面、阿拉伯文光标方向、组合字符和汉字宽度。宽度 180 像素时换行四行，高度 150.5 像素。
+- 初始、选择、覆盖、组合字符编辑与历史操作后输入阿拉伯字、剪贴并打开菜单五帧合并 SHA256 为 `5804BCA10B62AE72174F0E702D36E914AA67D99058ED85D5A1CC1C3EF114F918`。三次输出逐像素一致。WinForms 实际窗口处理拖选、点击、键入和删除，D3D9 读回 RGB 与数组帧一致。截图见 `out/editor35/initial.png` 和 `edited.png`。
+- 独立字体编解码夹具与应用分开。42 个 TIFF/PNG 位图用例和 CFF2 结果一致。独立 COLR v1 渐变的 51,200 字节中仍有一处舍入差异，偏移 14,796 的现代值为 7，旧目标为 6。主 UI 比较没有容差。
+- 运行 `.\build-standard.ps1 -SkipInput`、`.\verify.ps1 -SkipBuild -Standard` 与 `.\test-phone.ps1`。文本摘要 `14D93F9D`、1009 张 PNG、五种 TrueType 字体、30 张绘制表面、6 次图集检查、MP3 和 Flipside D3D9 均通过。代表性回放和第一赛道完赛的摘要前缀为 `C8B6C3B6` 与 `9D52670F`。WP7 游戏程序集在桌面换绑后 15 条赛道共 4800 帧及捕获画面一致。本轮 .NET Standard 2.0 只复测游戏，未运行编辑器或重跑 147799 帧全程。
+- 现代 WindEngine.Tests 中 `--asset-lifetime`、`--asset-readback-endian`、`--ui-layout`、`--ui-routing`、`--graphics-2d` 合计通过 42 项。另单独调用编译后测试程序集中的 `AssetStorageTests.Portable`、`ResourcePackageTests.Run`、`PipelineTests.Compression` 和 `ApplicationTests.Isolation`，验证现代单文件归档、资源租约、压缩和异步应用隔离。
+- `Probe.exe --heap` 在单独的桌面进程里测量，避开逐项解压检查和保存帧的影响。打开后执行一帧再强制回收，CLR 2 和手机程序集桌面换绑分别保留 95,411,856 和 95,408,256 字节托管内存，约 91 MiB。编辑一字后均约 91 MiB，图集计数为 28 MiB。此处使用 `GC.GetTotalMemory(true)`，不含显存、运行库及进程其他开销。手机端启动峰值与可运行性未知。
+- 旧目标未移植单文件 `Game.content`、应用循环 `LoadAsync`、SVG 字体或通用 JSON 库。WP7 需显式提供可定位的流。Flipside 仍使用自己的资源适配与内嵌文本表，本次新目录由编辑器验收。
+
+## 2026-12-14 早期独立字体 UI 基线
 
 使用 WindEngine `2e0d853b` 的现代引擎和 ILBackport `4952bc9`。在 Windows x64 上从 `.\test-editor.ps1` 重新构建并执行。现代基线为 .NET 10.0.16，.NET Framework 3.5 使用 CLR 2.0.50727.9188。另用 Windows Phone 7.1 与 XNA 引用构建 `WindEditor-wp71.xap`，12 个程序集通过 SDK 引用检查。手机测试在解压副本中换绑 10 个非宿主程序集，将 `TitleContainer.OpenStream` 改接桌面文件读取。两个 XNA 宿主程序集没有在桌面运行。没有真机或模拟器实测。
 
@@ -8,7 +31,7 @@
 - 各环境五帧 800 × 480 原始像素合并 SHA256 均为 `2583D60C5972E8B42C429C910DCA2471DA49AC587E378CB1D7E8698376FB70E8`。以 1/64 像素计，阿拉伯文首尾光标横坐标为 4309 和 0，组合字符宽度 1086，两个汉字宽度 4096。180 像素约束下换行为四行，总高 9632。每帧图集分配 16 MiB。桌面另用 WinForms 事件执行拖选、单击、输入和删除，编辑前后 D3D9 读回与数组帧 RGB 完全一致。截图为 `out/editor35/initial.png` 和 `edited.png`。
 - 42 个 sbix TIFF/PNG 用例覆盖 Deflate、PackBits、LZW、传真编码和损坏数据回退。位图和默认 CFF2 重叠轮廓的遮罩合并 SHA256 均为 `C247A8DB4CFD7BA8E00E99F96D293A84926D84A31D1EB2FA8DF3D32901309BBB`。单独的 COLR v1 渐变帧有一处差异，51200 字节中偏移 14796 在现代为 7，在两个旧目标均为 6。测试记录差值，仅允许一个通道相差一级。主示例与位图、CFF2 的比较要求完全一致。旧版加载 SVG 字体须显式拒绝。
 - Stb 转换保留原始轮廓分派，包含 78 个方法和七个内存操作契约。只读列表转接测试验证可读、实时更新及禁止外部写入。`Nodes` 测试验证单元素指针写回，指针保存到静态字段的反例被拒绝，原输出保持不变。
-- 旧目标从 `Legacy.dll` 读取 Unicode 与语言数据，从应用目录读取字体。完整资源目录仍依赖 `ZstdSharp.Decompressor`、资源管理器及未转换的装载接口。SVG 还依赖压缩文档、CSS 颜色解析和数值解析。可用本示例的独立字体和 PNG 位图路径。没有验证 WP7 内存峰值、帧率、系统输入法或硬件触控。
+- 这一版曾从 `Legacy.dll` 读取 Unicode 与语言数据，从应用目录读取字体。上方的 WindPack 验收已替换这条示例路径。
 - 运行 `.\verify.ps1 -SkipBuild -Standard` 与 `.\test-phone.ps1`。五种 TrueType 字体的字形与图集摘要、1009 张 PNG、文本、MP3、Flipside D3D9 读回和回放均通过。.NET Standard 2.0 复测原游戏回放，未运行编辑器。CLR 2 本轮另跑 15 场双人录像到完赛，147799 帧与此前保存的现代全程基线 SHA256 一致，值见下文。WindEngine 现代项目的 UI 布局、路由和二维绘制共通过 36 项，另运行字体性能样例。
 
 2026-12-14，Windows x64。游戏源码提交为 `ece340515f2eb1c4609591e629e59a656b3f8e77`，WindEngine 包版本为 `0.1.0-dev.90`。编译工具为 SDK 11.0.101。基准运行时为 .NET 10.0.16，旧版为 CLR 2.0.50727.9188，.NET Standard 2.0 类库的测试宿主为 .NET Core 3.1.27。
