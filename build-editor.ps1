@@ -25,11 +25,13 @@ try {
     $phone = "$PSScriptRoot\out\editor-wp71"
     $null = New-Item -Type Directory -Force $current,$desktop,$phone
     $fixtures = "$WindEngine\tests\WindEngine.Tests\Fixtures\text"
+    $fontNotices = @("$fixtures\Roboto-OFL.txt","$fixtures\NotoComplexScripts-OFL.txt","$WindEngine\licenses\components\Noto\NotoSansCJK-OFL.txt","$WindEngine\licenses\components\Noto\NotoColorEmoji-OFL.txt")
+    $notices = @('LICENSE.ICU.txt','LICENSE.Unicode.txt','LICENSE.OpenTypeLanguages.txt','LICENSE.SharpZipLib.txt','LICENSE.StbImageSharp.txt','LICENSE.StbTrueTypeSharp.txt','LICENSE.NLayer.txt','StbImageSharp.md','StbTrueTypeSharp.md')
     $files = @("$fixtures\Roboto-Variable.ttf","$fixtures\NotoSansArabic-Regular.ttf","$WindEngine\assets\fonts\NotoSansCJK-Regular.ttc","$WindEngine\assets\fonts\NotoColorEmoji.ttf")
     foreach ($folder in $current,$desktop,$phone) {
         $null = New-Item -Type Directory -Force "$folder\fonts"
         Copy-Item $files -Destination "$folder\fonts" -Force
-        Copy-Item "$fixtures\Roboto-OFL.txt","$fixtures\NotoComplexScripts-OFL.txt","$WindEngine\licenses\components\Noto\Noto*-OFL.txt" "$folder\fonts" -Force
+        Copy-Item $fontNotices "$folder\fonts" -Force
     }
     # The normal desktop reference uses the engine catalog, including Zstd.
     $replay = "$PSScriptRoot\tests\bin\Release\net10.0"
@@ -68,7 +70,7 @@ try {
                 Copy-Item "$from\$name.dll" $folder -Force
             }
         }
-        Copy-Item "$from\LICENSE.*.txt","$from\Stb*.md" $folder -Force
+        foreach ($notice in $notices) { Copy-Item "$from\$notice" $folder -Force }
         $profile = Get-Content "profiles/$target.json" -Raw | ConvertFrom-Json -AsHashtable
         $profile.CompatibleOnly = $false
         $profile.References = @('WindEngine','StbTrueTypeSharp','ILBackport.Outlines')
@@ -109,10 +111,11 @@ try {
     $temp = "$xap.tmp-$([guid]::NewGuid())"
     $archive = [IO.Compression.ZipFile]::Open($temp,'Create')
     try {
-        foreach ($file in Get-ChildItem $phone -File -Recurse) {
-            $relative = [IO.Path]::GetRelativePath($phone,$file.FullName).Replace('\','/')
-            if ($relative -match '\.report\.json$') { continue }
-            $null = [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive,$file.FullName,$relative)
+        $entries = @('AppManifest.xml','WMAppManifest.xml','Icon.png','Background.png') + $notices
+        $entries += @($parts | ForEach-Object { "$_.dll" })
+        $entries += @(($files + $fontNotices) | ForEach-Object { 'fonts/' + [IO.Path]::GetFileName($_) })
+        foreach ($relative in $entries) {
+            $null = [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive,"$phone\$relative",$relative)
         }
     } finally { $archive.Dispose() }
     Move-Item -LiteralPath $temp -Destination $xap -Force

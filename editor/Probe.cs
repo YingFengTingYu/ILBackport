@@ -56,6 +56,12 @@ static class Probe
                 Require(editor.Text.StartsWith("中ع") && editor.Changes >= 7, "On-screen input");
                 Frame(editor, output);
                 var pixels = (int[])editor.Pixels.Clone();
+                editor.Select(0, 2);
+                string saved = editor.Text;
+                editor.Press((KeyCode)'X', true);
+                Require(editor.Text == saved.Substring(2), "Cut selection");
+                editor.Press((KeyCode)'V', true);
+                Require(editor.Text == saved, "Paste selection");
                 editor.ContextMenu(215, 164);
                 Frame(editor, output);
                 int changed = 0;

@@ -12,7 +12,7 @@ namespace WindEditor
     {
         readonly Editor editor;
         readonly bool smoke;
-        bool passed;
+        bool passed, selecting;
 
         Window(bool smoke) : base(new Editor(Assets.Read))
         {
@@ -30,8 +30,25 @@ namespace WindEditor
         {
             base.OnMouseDown(e);
             if (!Area.TryMap(e.X, e.Y, out int x, out int y)) return;
-            if (e.Button == MouseButtons.Left) editor.Click(x, y);
+            if (e.Button == MouseButtons.Left) selecting = editor.PointerDown(x, y, e.Clicks);
             if (e.Button == MouseButtons.Right) editor.ContextMenu(x, y);
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            if (editor == null || !Area.TryMap(e.X, e.Y, out int x, out int y)) return;
+            editor.Move(x, y, selecting);
+            Cursor = editor.CursorType == MouseCursorType.Text ? Cursors.IBeam : Cursors.Default;
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            if (!selecting || e.Button != MouseButtons.Left) return;
+            selecting = false;
+            Area.TryMap(e.X, e.Y, out int x, out int y);
+            editor.PointerUp(x, y);
         }
 
         protected override bool IsInputKey(Keys key) =>
@@ -40,11 +57,10 @@ namespace WindEditor
         protected override void OnKeyDown(KeyEventArgs e)
         {
             base.OnKeyDown(e);
-            if (e.Control && e.KeyCode == Keys.A) editor.Select(0, editor.Text.Length);
-            else if (e.Control && e.KeyCode == Keys.Z) editor.Undo();
-            else if (e.Control && e.KeyCode == Keys.Y) editor.Redo();
-            else if (e.KeyCode is Keys.Back or Keys.Delete or Keys.Enter or Keys.Home or Keys.End or
-                Keys.Left or Keys.Right or Keys.Up or Keys.Down) editor.Press((KeyCode)(int)e.KeyCode);
+            if (e.Control && e.KeyCode is Keys.A or Keys.C or Keys.V or Keys.X or Keys.Z or Keys.Y ||
+                e.KeyCode is Keys.Back or Keys.Delete or Keys.Enter or Keys.Home or Keys.End or
+                    Keys.Left or Keys.Right or Keys.Up or Keys.Down)
+                editor.Press((KeyCode)(int)e.KeyCode, e.Control, e.Shift);
             else return;
             e.SuppressKeyPress = true;
         }
@@ -62,6 +78,11 @@ namespace WindEditor
             if (Environment.Version.Major != 2) throw new InvalidOperationException("Expected CLR 2.");
             CheckFrame("initial");
             OnMouseDown(new MouseEventArgs(MouseButtons.Left, 1, 56, 136, 0));
+            OnMouseMove(new MouseEventArgs(MouseButtons.Left, 0, 180, 136, 0));
+            OnMouseUp(new MouseEventArgs(MouseButtons.Left, 1, 180, 136, 0));
+            if (editor.Anchor != 0 || editor.Caret < 3) throw new InvalidOperationException("Drag selection failed.");
+            OnMouseDown(new MouseEventArgs(MouseButtons.Left, 1, 56, 136, 0));
+            OnMouseUp(new MouseEventArgs(MouseButtons.Left, 1, 56, 136, 0));
             if (editor.Caret != 0) throw new InvalidOperationException("Text hit test failed.");
             OnKeyPress(new KeyPressEventArgs('文'));
             OnKeyPress(new KeyPressEventArgs('Z'));
@@ -105,7 +126,7 @@ namespace WindEditor
             }
             catch (Exception error)
             {
-                if (smoke) File.WriteAllText("error.txt", error.ToString());
+                if (smoke) File.WriteAllText("WindEditor-error.txt", error.ToString());
                 else MessageBox.Show(error.ToString(), "WindEngine");
                 return 1;
             }

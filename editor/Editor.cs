@@ -1,5 +1,10 @@
 using System;
+using System.Collections.Generic;
+using System.Globalization;
+using WindEngine;
 using WindEngine.App;
+using WindEngine.App.Storage;
+using WindEngine.Display;
 using WindEngine.Fonts;
 using WindEngine.Fonts.OpenType;
 using WindEngine.Graphics.Drawing;
@@ -15,6 +20,32 @@ using WindEngine.UI.Layout;
 
 namespace WindEditor
 {
+    // The standalone host has an English menu and a session-only registry.
+    // UiServices provides a local clipboard when no platform IME is installed.
+    sealed class SessionSettings : IUiLanguage, IRegistry
+    {
+        public int Revision => 0;
+        public string Culture => "en";
+        public NumberFormatInfo NumberFormat => NumberFormatInfo.InvariantInfo;
+        public IReadOnlyList<string> EngineTextCandidates { get; } = new[] { "en" };
+        public string Translate(string key) => key;
+        public string ResolveEditorMenuText(int index, IReadOnlyList<string> candidates) =>
+            EditorMenuTranslations.LegacyFallback(index);
+        public event Action Changed { add { } remove { } }
+
+        readonly Dictionary<string, object> data = new Dictionary<string, object>();
+        public void SetBool(string key, bool value) => data[key] = value;
+        public void SetInt(string key, int value) => data[key] = value;
+        public void SetDouble(string key, double value) => data[key] = value;
+        public void SetString(string key, string value) => data[key] = value;
+        object Read(string key) => data.TryGetValue(key, out object value) ? value : null;
+        public bool? GetBool(string key) => Read(key) as bool?;
+        public int? GetInt(string key) => Read(key) as int?;
+        public double? GetDouble(string key) => Read(key) as double?;
+        public string GetString(string key) => Read(key) as string;
+        public bool Flush() => false;
+    }
+
     // This assembly is compiled once against the current engine, then lowered.
     public sealed class Editor : IPixelApplication
     {
@@ -22,6 +53,8 @@ namespace WindEditor
         readonly ArrayGraphicsDriver driver;
         readonly DrawingContext graphics;
         readonly UiRoot root;
+        readonly CursorService cursor;
+        public MouseCursorType CursorType { get; private set; }
         readonly UiTextInputNode input;
         readonly FontFace latin, arabic, han, emoji;
         readonly string language;
@@ -57,7 +90,11 @@ namespace WindEditor
                 throw new InvalidOperationException("Invalid fallback fixture.");
             font = MakeFont(32);
             label = MakeFont(20);
-            var panel = new UiPanelNode();
+            cursor = new CursorService(request => CursorType = request.Type);
+            var settings = new SessionSettings();
+            var panel = new UiPanelNode {
+                RootServices = new UiServices(Viewport.Create(Width, Height, Width, Height), settings, settings, cursor)
+            };
             input = panel.Add(new UiTextInputNode {
                 Layout = UiLayoutSpec.Absolute(X, Y, W, H), Multiline = true, Font = font,
                 Padding = new UiThickness(20, 16), FillColor = new Color(25, 40, 58),
@@ -73,9 +110,20 @@ namespace WindEditor
         }
 
         TrueTypeFont MakeFont(int size) => new TrueTypeFont(size, 0, null, cache, _ => latin, new[] { arabic, han, emoji }, language: language);
-        public void Update(TimeSpan elapsed) => root.Update();
+        public void Update(TimeSpan elapsed)
+        {
+            root.Services.UpdateCount++;
+            root.Update();
+        }
         public void Type(char c) => root.KeyChar(new TextCharacter(c));
-        public void Press(KeyCode key) { root.KeyDown(key); root.KeyUp(key); }
+        public void Press(KeyCode key, bool control = false, bool shift = false)
+        {
+            var keys = root.Services.KeyDown;
+            keys[(int)KeyCode.Control] = control;
+            keys[(int)KeyCode.Shift] = shift;
+            try { root.KeyDown(key); root.KeyUp(key); }
+            finally { keys[(int)KeyCode.Control] = keys[(int)KeyCode.Shift] = false; }
+        }
         public void Select(int from, int to) => input.SetSelection(from, to);
         public bool Undo() => input.Undo();
         public bool Redo() => input.Redo();
@@ -83,19 +131,31 @@ namespace WindEditor
         static readonly string[] Keys = { "Aa", "中", "ع", "e\u0301", "Space", "<", ">", "Erase" };
         public void Click(int x, int y)
         {
+            if (PointerDown(x, y, 1)) PointerUp(x, y);
+        }
+
+        public bool PointerDown(int x, int y, int clicks)
+        {
             if (x >= X && x < X + W && y >= 376 && y < 438)
             {
+                root.InputRouter.SetFocus(input);
                 int i = (x - X) / 91;
                 if (i == 7) Press(KeyCode.Back);
                 else if (i == 6) Press(KeyCode.Right);
                 else if (i == 5) Press(KeyCode.Left);
                 else if (i == 4) Type(' ');
                 else foreach (char c in Keys[i]) Type(c);
-                return;
+                return false;
             }
-            root.MouseDown(x, y, 0, 1);
-            root.MouseUp(x, y, 0, 1);
+            root.MouseDown(x, y, 0, clicks);
+            return true;
         }
+        public void Move(int x, int y, bool selecting)
+        {
+            if (selecting) root.MouseDrag(x, y);
+            else root.MouseMove(x, y);
+        }
+        public void PointerUp(int x, int y) => root.MouseUp(x, y, 0, 1);
 
         public void ContextMenu(int x, int y)
         {
@@ -140,6 +200,7 @@ namespace WindEditor
 
         public void Dispose()
         {
+            cursor.Dispose();
             label.Dispose(); font.Dispose(); cache.Dispose();
             emoji.Dispose(); han.Dispose(); arabic.Dispose(); latin.Dispose(); driver.Dispose();
         }
