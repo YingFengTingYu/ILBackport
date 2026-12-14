@@ -38,8 +38,14 @@ public static class Probe
 
     public static object AsObject(int[] source) => new ArraySegment<int>(source, 1, 2);
 
+    enum Status : short { Zero, Low = -27, High = 32767 }
+    enum Wide : ulong { First = 1, Last = ulong.MaxValue }
+    static readonly Status[] Table = { Status.Low, Status.Zero, Status.High, Status.High, Status.Low };
+    static readonly Wide[] Large = { Wide.First, Wide.Last, Wide.First, Wide.Last };
     public static int Lowered(int index)
     {
+        if (Table[0] != Status.Low || Table[2] != Status.High || Large[3] != Wide.Last)
+            throw new Exception("Enum literal initialization failed");
         Inline<int> values = default;
         IDefault source = new Default();
         values[index] = source.Plus(6);

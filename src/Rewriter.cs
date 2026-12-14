@@ -86,6 +86,9 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
             var def = method.GetElementMethod();
             string type = def.DeclaringType.FullName;
             string name = def.Name;
+            if (profile.Target != "netstandard2.0" && ins.OpCode == OpCodes.Call &&
+                type == "System.Runtime.CompilerServices.RuntimeHelpers" && name == "InitializeArray" &&
+                LowerEnumInitializer(owner, ins)) { Changes++; continue; }
             if (ins.OpCode.Code is Code.Newobj or Code.Call && name == ".ctor" && type == "System.ReadOnlySpan`1<System.Byte>" &&
                 def.Parameters.Count == 2 && def.Parameters[0].ParameterType.IsPointer &&
                 Constant(ins.Previous) is int count && count >= 0 && ins.Previous.Previous is { Operand: FieldDefinition fieldData } load &&
