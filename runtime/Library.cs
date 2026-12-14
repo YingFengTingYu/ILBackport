@@ -29,14 +29,33 @@ namespace System
         public A Item1; public B Item2; public C Item3; public D Item4; public E Item5;
         public ValueTuple(A a, B b, C c, D d, E e) { Item1 = a; Item2 = b; Item3 = c; Item4 = d; Item5 = e; }
     }
+    public struct ValueTuple<A, B, C, D, E, F>
+    {
+        public A Item1; public B Item2; public C Item3; public D Item4; public E Item5; public F Item6;
+        public ValueTuple(A a, B b, C c, D d, E e, F f) { Item1 = a; Item2 = b; Item3 = c; Item4 = d; Item5 = e; Item6 = f; }
+    }
 #endif
     public static class MathF
     {
         public static float Abs(float x) => Math.Abs(x);
         public static float Round(float x) => (float)Math.Round(x);
-#if !WP7
+#if WP7
+        public static float Round(float x, MidpointRounding mode)
+        {
+            if (mode == MidpointRounding.ToEven) return Round(x);
+            if (mode != MidpointRounding.AwayFromZero) throw new ArgumentOutOfRangeException(nameof(mode));
+            return (float)(x < 0 ? Math.Ceiling((double)x - .5) : Math.Floor((double)x + .5));
+        }
+#else
         public static float Round(float x, MidpointRounding mode) => (float)Math.Round(x, mode);
 #endif
+        public static float BitDecrement(float x)
+        {
+            if (float.IsNaN(x) || float.IsNegativeInfinity(x)) return x;
+            if (x == 0) return -float.Epsilon;
+            int bits = BitConverter.ToInt32(BitConverter.GetBytes(x), 0);
+            return BitConverter.ToSingle(BitConverter.GetBytes(bits + (bits < 0 ? 1 : -1)), 0);
+        }
         public static float Floor(float x) => (float)Math.Floor(x);
         public static float Ceiling(float x) => (float)Math.Ceiling(x);
         public static float Cos(float x) => (float)Math.Cos(x);

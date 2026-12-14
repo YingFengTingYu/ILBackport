@@ -150,7 +150,23 @@ static class InlineArrays
             next.OpCode.Code is Code.Call or Code.Callvirt &&
             next.Operand is MethodReference consumer && consumer.Parameters.Count > 0 &&
             consumer.Parameters[^1].ParameterType.GetElementType().FullName == "System.ReadOnlySpan`1" &&
-            consumer.ReturnType.MetadataType == MetadataType.Void;
+            (consumer.ReturnType.MetadataType == MetadataType.Void ||
+             consumer is { Name: "Format", DeclaringType.FullName: "System.String", HasThis: false, ReturnType.MetadataType: MetadataType.String });
+        if (!read && spec.Name == "InlineArrayAsReadOnlySpan" &&
+            create.Previous.Previous.OpCode.Code is Code.Ldloca or Code.Ldloca_S)
+        {
+            // A trailing bool can be a direct argument or a negated captured field.
+            var last = next;
+            if (last.OpCode.Code is Code.Ldarg or Code.Ldarg_S or >= Code.Ldarg_0 and <= Code.Ldarg_3) last = last.Next;
+            else if (last.OpCode.Code is Code.Ldloc or Code.Ldloc_S or >= Code.Ldloc_0 and <= Code.Ldloc_3 &&
+                last.Next?.OpCode == OpCodes.Ldfld && last.Next.Next?.OpCode == OpCodes.Ldc_I4_0 &&
+                last.Next.Next.Next?.OpCode == OpCodes.Ceq) last = last.Next.Next.Next.Next;
+            read = last != next && last?.OpCode.Code is Code.Call or Code.Callvirt &&
+                last.Operand is MethodReference use && use.Parameters.Count >= 2 &&
+                use.Parameters[^2].ParameterType.GetElementType().FullName == "System.ReadOnlySpan`1" &&
+                use.Parameters[^1].ParameterType.MetadataType == MetadataType.Boolean &&
+                use.ReturnType.MetadataType == MetadataType.Boolean;
+        }
         if (!write && !read) return false;
         var span = new GenericInstanceType(spec.ElementMethod.ReturnType.GetElementType());
         span.GenericArguments.Add(element);

@@ -88,13 +88,17 @@ namespace System.Text
             return true;
         }
     }
-    public struct StringRuneEnumerator : IDisposable
+    public struct StringRuneEnumerator : Collections.Generic.IEnumerable<Rune>, Collections.Generic.IEnumerator<Rune>
     {
         readonly char[] input;
         int index;
         public Rune Current { get; private set; }
         public StringRuneEnumerator(string value) { input = value.ToCharArray(); index = 0; Current = default; }
         public StringRuneEnumerator GetEnumerator() => this;
+        Collections.Generic.IEnumerator<Rune> Collections.Generic.IEnumerable<Rune>.GetEnumerator() => this;
+        Collections.IEnumerator Collections.IEnumerable.GetEnumerator() => this;
+        object Collections.IEnumerator.Current => Current;
+        void Collections.IEnumerator.Reset() { index = 0; Current = default; }
         public void Dispose() { }
         public bool MoveNext()
         {

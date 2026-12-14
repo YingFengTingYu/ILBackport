@@ -14,6 +14,8 @@ namespace System.Threading.Tasks
         List<Action> waiters = new List<Action>();
         Exception error;
         public bool IsCompleted { get { lock (gate) return waiters == null; } }
+        public bool IsCompletedSuccessfully { get { lock (gate) return waiters == null && error == null; } }
+        public ConfiguredTaskAwaitable ConfigureAwait(bool capture) => new ConfiguredTaskAwaitable(this, capture);
         public TaskAwaiter GetAwaiter() => new TaskAwaiter(this);
         public static Task CompletedTask { get; } = FromResult(0);
         public static YieldAwaitable Yield() => default;
@@ -29,10 +31,10 @@ namespace System.Threading.Tasks
             if (context == null) ThreadPool.QueueUserWorkItem(_ => continuation());
             else context.Post(_ => continuation(), null);
         }
-        internal void Subscribe(Action continuation)
+        internal void Subscribe(Action continuation, bool capture = true)
         {
             if (continuation == null) throw new ArgumentNullException(nameof(continuation));
-            var context = SynchronizationContext.Current;
+            var context = capture ? SynchronizationContext.Current : null;
             lock (gate)
             {
                 if (waiters != null)
@@ -71,6 +73,7 @@ namespace System.Threading.Tasks
         T value;
         internal void Resolve(T result) => Finish(null, () => value = result);
         public T Result { get { Check(); return value; } }
+        public new ConfiguredTaskAwaitable<T> ConfigureAwait(bool capture) => new ConfiguredTaskAwaitable<T>(this, capture);
         public new TaskAwaiter<T> GetAwaiter() => new TaskAwaiter<T>(this);
     }
     public struct ValueTask
@@ -135,6 +138,40 @@ namespace System.Runtime.CompilerServices
             public bool IsCompleted => false;
             public void GetResult() { }
             public void OnCompleted(Action action) => Task.Post(SynchronizationContext.Current, action);
+            public void UnsafeOnCompleted(Action action) => OnCompleted(action);
+        }
+    }
+    public struct ConfiguredTaskAwaitable
+    {
+        readonly Task task;
+        readonly bool capture;
+        internal ConfiguredTaskAwaitable(Task task, bool capture) { this.task = task; this.capture = capture; }
+        public ConfiguredTaskAwaiter GetAwaiter() => new ConfiguredTaskAwaiter(task, capture);
+        public struct ConfiguredTaskAwaiter : ICriticalNotifyCompletion
+        {
+            readonly Task task;
+            readonly bool capture;
+            internal ConfiguredTaskAwaiter(Task task, bool capture) { this.task = task; this.capture = capture; }
+            public bool IsCompleted => task.IsCompleted;
+            public void GetResult() => task.Check();
+            public void OnCompleted(Action action) => task.Subscribe(action, capture);
+            public void UnsafeOnCompleted(Action action) => OnCompleted(action);
+        }
+    }
+    public struct ConfiguredTaskAwaitable<T>
+    {
+        readonly Task<T> task;
+        readonly bool capture;
+        internal ConfiguredTaskAwaitable(Task<T> task, bool capture) { this.task = task; this.capture = capture; }
+        public ConfiguredTaskAwaiter GetAwaiter() => new ConfiguredTaskAwaiter(task, capture);
+        public struct ConfiguredTaskAwaiter : ICriticalNotifyCompletion
+        {
+            readonly Task<T> task;
+            readonly bool capture;
+            internal ConfiguredTaskAwaiter(Task<T> task, bool capture) { this.task = task; this.capture = capture; }
+            public bool IsCompleted => task.IsCompleted;
+            public T GetResult() => task.Result;
+            public void OnCompleted(Action action) => task.Subscribe(action, capture);
             public void UnsafeOnCompleted(Action action) => OnCompleted(action);
         }
     }

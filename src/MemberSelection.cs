@@ -1,4 +1,5 @@
 using Mono.Cecil;
+using Mono.Cecil.Cil;
 
 // Only drop virtual overrides for APIs that do not exist on the target.
 // Exclusions are explicit in the port's profile. Close over callers only in
@@ -6,6 +7,32 @@ using Mono.Cecil;
 // left in the output with dangling method/field references.
 static class MemberSelection
 {
+    // Explicitly unsupported optional operations retain their signatures and
+    // fail at the point of use. Never fabricate a successful result.
+    public static void RejectBodies(ModuleDefinition module, Target target, Profile profile)
+    {
+        if (profile.RejectBodies.Count == 0) return;
+        var exception = target.Assemblies[target.Owners["System.NotSupportedException"].Name]
+            .MainModule.GetType("System.NotSupportedException");
+        var ctor = module.ImportReference(exception.Methods.Single(m => m.IsConstructor && m.Parameters.Count == 1 &&
+            m.Parameters[0].ParameterType.MetadataType == MetadataType.String));
+        foreach (var (name, items) in profile.RejectBodies)
+        {
+            var type = module.GetType(name) ?? throw new InvalidDataException("Unknown type " + name);
+            foreach (var key in items)
+            {
+                var m = type.Methods.SingleOrDefault(m => m.FullName == key || m.Name == key);
+                if (m == null || !m.HasBody || m.IsConstructor || m.IsAbstract)
+                    throw new InvalidDataException("Not a concrete operation " + name + "::" + key);
+                m.Body = new MethodBody(m);
+                var il = m.Body.GetILProcessor();
+                il.Emit(OpCodes.Ldstr, profile.Target + " does not support " + m.FullName);
+                il.Emit(OpCodes.Newobj, ctor);
+                il.Emit(OpCodes.Throw);
+            }
+        }
+    }
+
     public static string[] Apply(ModuleDefinition module, Profile profile, Target target, Dictionary<TypeDefinition, string> blocked)
     {
         if (profile.OmitMembers.Count == 0) return [];

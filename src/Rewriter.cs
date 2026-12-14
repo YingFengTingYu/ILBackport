@@ -38,7 +38,8 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
             // Preserve aliasing when a readonly value-type method uses its address.
             if (ins.OpCode.Code is Code.Ldflda or Code.Ldsflda && ins.Operand is FieldReference address &&
                 address.DeclaringType.GetElementType() is TypeDefinition local &&
-                local.Fields.FirstOrDefault(f => f.Name == address.Name) is { IsPrivate: true, IsInitOnly: true } storage &&
+                local.Fields.FirstOrDefault(f => f.Name == address.Name) is { IsInitOnly: true } storage &&
+                (storage.IsPrivate || storage.IsAssembly) &&
                 !(owner.IsConstructor && owner.DeclaringType == local))
             {
                 storage.IsInitOnly = false;
@@ -194,8 +195,14 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
                 Changes++;
                 continue;
             }
+            if (profile.Target != "netstandard2.0" && LowerCollectionCall(ins, method)) { Changes++; continue; }
             string? helper = (type, name) switch
             {
+                ("System.Runtime.CompilerServices.RuntimeHelpers", "GetSubArray") => name,
+                ("System.Array", "Clear" or "FindIndex") => name,
+                ("System.String", "Format") => name,
+                ("System.Double" or "System.Single", "Hypot") => name,
+                ("System.Linq.Enumerable", "ToDictionary") => name,
                 ("System.Text.Encoding", "get_ASCII") => "get_Ascii",
                 ("System.Text.Encoding", "GetString") => name,
                 ("System.Char", "IsAsciiDigit" or "IsAsciiLetter" or "IsAsciiLetterOrDigit" or "IsHighSurrogate" or "IsLowSurrogate") => name,
@@ -404,7 +411,7 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
         var size = alloc.Previous.Previous;
         var length = alloc.Next;
         var construct = length.Next;
-        bool typed = alloc.Previous.OpCode == OpCodes.Mul_Ovf_Un && size.OpCode == OpCodes.Sizeof &&
+        bool typed = alloc.Previous.OpCode == OpCodes.Mul_Ovf_Un && (size.OpCode == OpCodes.Sizeof || Constant(size) > 0) &&
             size.Previous.OpCode == OpCodes.Conv_U && SameLength(size.Previous.Previous, length);
         if ((!typed && (alloc.Previous.OpCode != OpCodes.Conv_U || Constant(size) == null || Constant(length) == null)) ||
            construct.OpCode != OpCodes.Newobj || construct.Operand is not MethodReference ctor ||
@@ -412,7 +419,7 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
            ctor.Parameters.Count != 2 || !ctor.Parameters[0].ParameterType.IsPointer)
             throw new NotSupportedException(owner.FullName + " has non-constant stack allocation");
         var element = generic.GenericArguments[0];
-        int stride = typed ? 0 : element.MetadataType switch
+        int stride = typed && size.OpCode == OpCodes.Sizeof ? 0 : element.MetadataType switch
         {
             MetadataType.Byte or MetadataType.SByte => 1,
             MetadataType.Char or MetadataType.Int16 or MetadataType.UInt16 => 2,
@@ -422,7 +429,8 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
         };
         if (typed)
         {
-            if (((TypeReference)size.Operand).FullName != element.FullName) throw new NotSupportedException(owner.FullName);
+            if (size.OpCode == OpCodes.Sizeof ? ((TypeReference)size.Operand).FullName != element.FullName : Constant(size) != stride)
+                throw new NotSupportedException(owner.FullName);
             foreach (var i in new[] { size.Previous.Previous, size.Previous }) { i.OpCode = OpCodes.Nop; i.Operand = null; }
         }
         else if (Constant(size) != checked(Constant(length) * stride)) throw new NotSupportedException(owner.FullName);

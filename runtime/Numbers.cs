@@ -167,6 +167,13 @@ namespace System.Numerics
 {
     public static class BitOperations
     {
+        public static int Log2(uint v) => Log2((ulong)v);
+        public static int PopCount(uint value)
+        {
+            int n = 0;
+            while (value != 0) { n++; value &= value - 1; }
+            return n;
+        }
         public static int Log2(ulong v)
         {
             int n = 0;

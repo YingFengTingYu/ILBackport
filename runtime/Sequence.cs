@@ -63,6 +63,15 @@ namespace ILBackport
             for (int i = index; i < index + count; i++) if (match(items[i])) return i;
             return -1;
         }
+        public int BinarySearch(T item) => Array.BinarySearch(items, 0, Count, item, Comparer<T>.Default);
+        public int FindLastIndex(int index, int count, Predicate<T> match)
+        {
+            if (match == null) throw new ArgumentNullException(nameof(match));
+            if ((Count == 0 ? index != -1 : (uint)index >= Count) || count < 0 || count > index + 1)
+                throw new ArgumentOutOfRangeException();
+            for (int i = index; i > index - count; i--) if (match(items[i])) return i;
+            return -1;
+        }
         public int FindLastIndex(Predicate<T> match)
         {
             if (match == null) throw new ArgumentNullException(nameof(match));

@@ -19,6 +19,7 @@ sealed record Profile
     public string[] References { get; init; } = [];
     public string[] FrameworkReferences { get; init; } = [];
     public Dictionary<string,string> Types { get; init; } = [];
+    public Dictionary<string,string[]> RejectBodies { get; init; } = [];
     public Dictionary<string,string[]> OmitMembers { get; init; } = [];
     public Dictionary<string,string> RedirectCalls { get; init; } = [];
     public string[] DropAttributes { get; init; } = [];

@@ -109,6 +109,7 @@ void Filter(ICustomAttributeProvider provider)
 var coreName = standard ? "netstandard" : "mscorlib";
 var mscorlib = target.Assemblies[coreName].Name;
 core.Name = mscorlib.Name; core.Version = mscorlib.Version; core.PublicKeyToken = mscorlib.PublicKeyToken;
+MemberSelection.RejectBodies(module, target, profile);
 var unsupported = InlineArrays.Lower(module, profile);
 var removed = ArrayBuffers.Lower(module, target, profile, unsupported)
     .Concat(MemberSelection.Apply(module, profile, target, unsupported)).Order().ToArray();
@@ -184,6 +185,7 @@ foreach (var type in module.GetTypes())
         foreach (var slot in method.Overrides.Where(o => mapped.Contains(o.DeclaringType.GetElementType()) && o.DeclaringType.FullName == item.InterfaceType.FullName).ToArray())
             method.Overrides.Remove(slot);
     }
+    if (!standard) ReadOnlyLists.Lower(type, target, mapped);
 }
 try
 {

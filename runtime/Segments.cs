@@ -12,6 +12,7 @@ namespace System
     }
     public struct Range
     {
+        public static Range EndAt(Index end) => new Range(new Index(0), end);
         public Index Start { get; }
         public Index End { get; }
         public Range(Index start, Index end) { Start = start; End = end; }
@@ -180,6 +181,17 @@ namespace System
         }
         public static bool StartsWith<T>(ReadOnlySpan<T> a, ReadOnlySpan<T> b) => a.Length >= b.Length && SequenceEqual(a.Slice(0, b.Length), b);
         public static bool EndsWith<T>(ReadOnlySpan<T> a, ReadOnlySpan<T> b) => a.Length >= b.Length && SequenceEqual(a.Slice(a.Length - b.Length), b);
+        public static int BinarySearch<T,U>(ReadOnlySpan<T> values, U search) where U : IComparable<T>
+        {
+            int low = 0, high = values.Length - 1;
+            while (low <= high)
+            {
+                int mid = low + (high - low) / 2, cmp = search.CompareTo(values[mid]);
+                if (cmp == 0) return mid;
+                if (cmp > 0) low = mid + 1; else high = mid - 1;
+            }
+            return ~low;
+        }
         public static bool ContainsAnyInRange<T>(ReadOnlySpan<T> values, T low, T high) where T : IComparable<T>
         {
             for (int i = 0; i < values.Length; i++)

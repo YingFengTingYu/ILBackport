@@ -77,6 +77,11 @@ namespace System.Runtime.CompilerServices
     {
         static ILBackport.Associations Items(K key) =>
             key == null ? throw new ArgumentNullException() : key.GetAssociations();
+        public void AddOrUpdate(K key, V value)
+        {
+            var items = Items(key);
+            lock (items) { items.Get(this, true, out _); items.Add(this, value); }
+        }
         public void Add(K key, V value) => Items(key).Add(this, value);
         public bool Remove(K key) => Items(key).Get(this, true, out _);
         public bool TryGetValue(K key, out V value)
