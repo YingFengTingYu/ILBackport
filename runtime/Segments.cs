@@ -204,6 +204,12 @@ namespace System
             for (int i = 0; i < a.Length; i++) if (EqualityComparer<T>.Default.Equals(a[i], value)) return i;
             return -1;
         }
+        public static int IndexOf<T>(ReadOnlySpan<T> a, ReadOnlySpan<T> value)
+        {
+            for (int i = 0; i <= a.Length - value.Length; i++)
+                if (SequenceEqual(a.Slice(i, value.Length), value)) return i;
+            return -1;
+        }
         public static int LastIndexOf<T>(ReadOnlySpan<T> a, ReadOnlySpan<T> value)
         {
             for (int i = a.Length - value.Length; i >= 0; i--)

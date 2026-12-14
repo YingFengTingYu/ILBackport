@@ -291,11 +291,39 @@ static class InlineArrays
         var details = module.GetType("<PrivateImplementationDetails>");
         if (details == null) return blocked;
         var helpers = details.Methods.Where(m => m.Name.StartsWith("InlineArray", StringComparison.Ordinal)).ToArray();
+        // Some libraries wrap the compiler intrinsic in an instance method.
+        // Inline only an explicitly omitted, exact forwarder. Every caller must
+        // then pass the same index/copy checks as a direct inline-array use.
+        var wrappers = new Dictionary<MethodDefinition, (int Count, GenericInstanceMethod Call)>();
+        foreach (var (owner, fields) in buffers)
+        {
+            if (!profile.OmitMembers.TryGetValue(owner.FullName, out var omit)) continue;
+            foreach (var m in owner.Methods.Where(m => m.HasBody && !m.IsStatic && !m.IsVirtual &&
+                !m.HasParameters && !m.HasGenericParameters && omit.Contains(m.Name)))
+            {
+                var body = m.Body.Instructions;
+                if (body.Count == 4 && body[0].OpCode == OpCodes.Ldarg_0 &&
+                    Rewriter.Constant(body[1]) == fields.Length && body[2].OpCode == OpCodes.Call &&
+                    body[2].Operand is GenericInstanceMethod wrapper && helpers.Contains(wrapper.ElementMethod) &&
+                    wrapper.Name is "InlineArrayAsSpan" or "InlineArrayAsReadOnlySpan" &&
+                    wrapper.GenericArguments[0] == owner && wrapper.GenericArguments[1].FullName == fields[0].FieldType.FullName &&
+                    body[3].OpCode == OpCodes.Ret) wrappers.Add(m, (fields.Length, wrapper));
+            }
+        }
+        if (wrappers.Count != 0)
+        foreach (var m in module.GetTypes().SelectMany(t => t.Methods).Where(m => m.HasBody))
+        foreach (var i in m.Body.Instructions.ToArray())
+        {
+            if (i.OpCode != OpCodes.Call || i.Operand is not MethodDefinition def || !wrappers.TryGetValue(def, out var w)) continue;
+            i.OpCode = OpCodes.Ldc_I4;
+            i.Operand = w.Count;
+            m.Body.GetILProcessor().InsertAfter(i, Instruction.Create(OpCodes.Call, w.Call));
+        }
         foreach (var type in module.GetTypes())
         foreach (var method in type.Methods.Where(m => m.HasBody))
         foreach (var i in method.Body.Instructions.ToArray())
         {
-            if (i.Operand is not GenericInstanceMethod spec) continue;
+            if (wrappers.ContainsKey(method) || i.Operand is not GenericInstanceMethod spec) continue;
             if (spec.Name == "Cast" && spec.DeclaringType.FullName == "System.Runtime.InteropServices.MemoryMarshal" &&
                 profile.CopyCasts.Contains(type.FullName + "::" + method.Name) &&
                 spec.GenericArguments[1] is TypeDefinition dst && buffers.TryGetValue(dst, out var fields))

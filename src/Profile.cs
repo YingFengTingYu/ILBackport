@@ -11,6 +11,10 @@ sealed record PointerSubset
 
 sealed record Profile
 {
+    public bool DesktopInterop { get; init; }
+    public string[] SnapshotNativeBytes { get; init; } = [];
+    public string[] CommitIntBytes { get; init; } = [];
+    public string[] NativeImports { get; init; } = [];
     public string[] FixedCalls { get; init; } = [];
     public PointerSubset? PointerSubset { get; init; }
     public string Target { get; init; } = "net35";

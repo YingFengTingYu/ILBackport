@@ -20,7 +20,12 @@ sealed class Compatibility(ModuleDefinition module, Target target, HashSet<TypeR
     void Use(TypeReference? t)
     {
         if (t == null || t is GenericParameter || !seen.Add(t)) return;
-        if (t.IsPointer || t.IsFunctionPointer || t.IsPinned)
+        if (t is FunctionPointerType pointer && target.Native)
+        {
+            Signature(pointer);
+            return;
+        }
+        if (!target.Native && (t.IsPointer || t.IsFunctionPointer || t.IsPinned))
         {
             errors.Add("Unsafe type " + t.FullName);
             return;
@@ -43,6 +48,13 @@ sealed class Compatibility(ModuleDefinition module, Target target, HashSet<TypeR
         try { if (resolver.Resolve(t) != null) return; }
         catch (AssemblyResolutionException) { }
         errors.Add(t.FullName);
+    }
+
+    void Signature(IMethodSignature site)
+    {
+        if (!target.AcceptCall(site)) errors.Add("Unsupported indirect call " + site);
+        Use(site.ReturnType);
+        foreach (var p in site.Parameters) Use(p.ParameterType);
     }
 
     void Member(MemberReference member)
@@ -100,14 +112,15 @@ sealed class Compatibility(ModuleDefinition module, Target target, HashSet<TypeR
             Generics(m);
             foreach (var p in m.Parameters) { Use(p.ParameterType); Attributes(p); }
             foreach (var o in m.Overrides) Member(o);
-            if (m.IsPInvokeImpl) errors.Add("Native " + m.Name);
+            if (m.IsPInvokeImpl && !target.AcceptImport(m)) errors.Add("Native " + m.Name);
             if (type.IsInterface && (m.HasBody || m.IsStatic)) errors.Add("Interface implementation " + m.Name);
             if (!m.HasBody) continue;
             foreach (var local in m.Body.Variables) Use(local.VariableType);
             foreach (var handler in m.Body.ExceptionHandlers) Use(handler.CatchType);
             foreach (var i in m.Body.Instructions)
             {
-                if (i.OpCode.Code is Code.Calli or Code.Localloc or Code.Cpblk or Code.Initblk)
+                if (i.Operand is CallSite call && target.Native) Signature(call);
+                else if (!target.Native && i.OpCode.Code is Code.Calli or Code.Localloc or Code.Cpblk or Code.Initblk)
                     errors.Add(i.OpCode.Name + " in " + m.Name);
                 if (i.Operand is MemberReference member) Member(member);
             }
@@ -159,6 +172,7 @@ sealed class Compatibility(ModuleDefinition module, Target target, HashSet<TypeR
         var kept = edges.Keys.Except(reasons.Keys).Order().ToArray();
         File.WriteAllText(report, JsonSerializer.Serialize(new { Total = edges.Count, Direct = direct,
             Transitive = reasons.Count - direct, Compatible = kept, Blocked = reasons, OmittedMembers = removed, profile.RedirectCalls, profile.RejectBodies, profile.PointerSubset, profile.FixedCalls,
+            profile.DesktopInterop, profile.NativeImports,
             Dependencies = edges.ToDictionary(e => e.Key, e => e.Value.Where(v => v != e.Key).Order().ToArray()) }, new JsonSerializerOptions { WriteIndented = true }));
         if (reasons.Count == 0) return true;
         Console.Error.WriteLine($"Compatible families {kept.Length}/{edges.Count}. {direct} blocked directly. Details in {report}");

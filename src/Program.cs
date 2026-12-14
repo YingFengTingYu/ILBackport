@@ -28,7 +28,9 @@ var profile = Profile.Load(args[4]);
 if (profile.Target is not ("net35" or "wp7" or "netstandard2.0")) throw new InvalidDataException(profile.Target);
 bool standard = profile.Target == "netstandard2.0";
 if (profile.Target == "wp7") profile.Types.TryAdd("System.Collections.Generic.List`1", "ILBackport.Sequence`1");
-using var target = new Target();
+if (profile.DesktopInterop && (profile.Target != "net35" || profile.PointerSubset != null || profile.FixedCalls.Length != 0))
+    throw new InvalidDataException("DesktopInterop requires net35 and cannot be combined with managed pointer lowering.");
+using var target = new Target(profile);
 if (standard)
 {
     target.Load(clr, "netstandard");
@@ -201,6 +203,7 @@ foreach (var type in module.GetTypes())
 }
 try
 {
+    defaults += DefaultInterfaces.LowerReferences(module, target, profile);
     CallRedirects.Apply(module, target, profile);
 }
 catch (InvalidDataException error)

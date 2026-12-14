@@ -46,6 +46,50 @@ static class DefaultInterfaces
         return false;
     }
 
+    // Separate projects consume contracts from an already lowered dependency.
+    // Reuse its default bodies, adding missing explicit slots to the consumer.
+    public static int LowerReferences(ModuleDefinition module, Target target, Profile profile)
+    {
+        int count = 0;
+        foreach (var type in module.GetTypes().Where(t => !t.IsInterface))
+        foreach (var item in type.Interfaces)
+        {
+            var iface = item.InterfaceType;
+            if (iface is TypeSpecification || !profile.References.Contains(iface.Scope.Name)) continue;
+            var contract = target.Assemblies[iface.Scope.Name].MainModule.GetType(iface.FullName);
+            var helpers = contract?.NestedTypes.SingleOrDefault(t => t.Name == "<DefaultMethods>" && t.IsNestedPublic);
+            if (helpers == null || contract == null || !contract.IsInterface || contract.HasGenericParameters) continue;
+            foreach (var slot in contract.Methods.Where(m => m.IsVirtual && m.IsAbstract && !m.HasGenericParameters))
+            {
+                if (Implemented(type, iface, slot)) continue;
+                var helper = helpers.Methods.SingleOrDefault(m => m.IsPublic && m.IsStatic && !m.HasGenericParameters &&
+                    m.Name == slot.Name && m.ReturnType.FullName == slot.ReturnType.FullName &&
+                    m.Parameters.Select(p => p.ParameterType.FullName).SequenceEqual(
+                        slot.Parameters.Select(p => p.ParameterType.FullName).Prepend(contract.FullName)));
+                if (helper == null) continue;
+                var forward = new MethodDefinition(iface.FullName + "." + slot.Name, MethodAttributes.Private |
+                    MethodAttributes.Virtual | MethodAttributes.Final | MethodAttributes.NewSlot | MethodAttributes.HideBySig,
+                    module.ImportReference(slot.ReturnType));
+                foreach (var p in slot.Parameters) forward.Parameters.Add(new ParameterDefinition(module.ImportReference(p.ParameterType)));
+                type.Methods.Add(forward);
+                forward.Overrides.Add(module.ImportReference(slot));
+                var il = forward.Body.GetILProcessor();
+                il.Emit(OpCodes.Ldarg_0);
+                if (type.IsValueType)
+                {
+                    TypeReference self = type.HasGenericParameters ? Close(type, type.GenericParameters) : type;
+                    il.Emit(OpCodes.Ldobj, self);
+                    il.Emit(OpCodes.Box, self);
+                }
+                foreach (var p in forward.Parameters) il.Emit(OpCodes.Ldarg, p);
+                il.Emit(OpCodes.Call, module.ImportReference(helper));
+                il.Emit(OpCodes.Ret);
+                count++;
+            }
+        }
+        return count;
+    }
+
     public static int Lower(ModuleDefinition module)
     {
         int count = 0;

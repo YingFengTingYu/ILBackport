@@ -167,6 +167,8 @@ namespace System.Numerics
 {
     public static class BitOperations
     {
+        public static bool IsPow2(int value) => value > 0 && IsPow2((uint)value);
+        public static bool IsPow2(uint value) => value != 0 && (value & (value - 1)) == 0;
         public static int Log2(uint v) => Log2((ulong)v);
         public static int PopCount(uint value)
         {

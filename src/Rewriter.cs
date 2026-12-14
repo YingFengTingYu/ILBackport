@@ -16,7 +16,8 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
     public void Rewrite(MethodDefinition owner)
     {
         var body = owner.Body;
-        Changes += BytePointers.Lower(module, target, owner);
+        if (target.Native) Changes += LowerInterop(owner);
+        else Changes += BytePointers.Lower(module, target, owner);
         if (profile.Target != "netstandard2.0") LowerStringLookup(owner);
         foreach (var ins in body.Instructions.ToArray())
         {
