@@ -9,9 +9,7 @@
     "System.Globalization.CultureNotFoundException": "System.ArgumentException",
     "Microsoft.Win32.SafeHandles.SafeFileHandle": "ILBackport.PositionedReader"
   },
-  "ArrayBuffers": {
-    "WindEngine.IO.NativeResidentBuffer": "handle"
-  },
+  "AllowUnsafe": true,
   "OmitMembers": {
     "WindEngine.Graphics.Rendering.WindFxDocument": [
       "static:*"
@@ -38,7 +36,6 @@
       "Publish"
     ],
     "WindEngine.Compatibility.BclCompat": [
-      "PinReadOnly",
       "AsReadOnlySpan",
       "IsEnumDefined",
       "IsIOS",
@@ -55,9 +52,7 @@
       "System.Void WindEngine.Compatibility.BclCompat::ReverseEndianness(System.ReadOnlySpan`1<System.UInt16>,System.Span`1<System.UInt16>)",
       "System.Void WindEngine.Compatibility.BclCompat::ReverseEndianness(System.ReadOnlySpan`1<System.Int32>,System.Span`1<System.Int32>)",
       "System.Void WindEngine.Compatibility.BclCompat::ReverseEndianness(System.ReadOnlySpan`1<System.UInt32>,System.Span`1<System.UInt32>)",
-      "MoveFile",
-      "Alloc",
-      "Free"
+      "MoveFile"
     ],
     "WindEngine.Graphics.Geometry.TriangleVertices": [
       "AsSpan",
@@ -91,10 +86,6 @@
     "System.Text.Json.Serialization.JsonPropertyNameAttribute",
     "System.Text.Json.Serialization.JsonUnmappedMemberHandlingAttribute",
     "System.Runtime.CompilerServices.CallerArgumentExpressionAttribute"
-  ],
-  "CopyCasts": [
-    "WindEngine.Graphics.Drawing.TexturedGeometry::PrepareTriangles",
-    "WindEngine.Graphics.Rendering.RenderConstantCache::Update"
   ],
   "References": [
     "StbImageSharp",

@@ -1,0 +1,62 @@
+{
+  "Target": "net35",
+  "AllowUnsafe": true,
+  "DropResources": true,
+  "Types": {
+    "System.Collections.Generic.IReadOnlyList`1": "System.Collections.Generic.IList`1",
+    "System.Collections.Generic.IReadOnlyCollection`1": "System.Collections.Generic.ICollection`1",
+    "System.Collections.Generic.IReadOnlyDictionary`2": "System.Collections.Generic.IDictionary`2",
+    "ZstdSharp.Decompressor": "ILBackport.Compression.Decompressor",
+    "System.Globalization.CultureNotFoundException": "System.ArgumentException",
+    "Microsoft.Win32.SafeHandles.SafeFileHandle": "ILBackport.PositionedReader"
+  },
+  "References": [
+    "ILBackport.Zstd"
+  ],
+  "Include": [
+    "WindEngine.Resources.ResourceManager",
+    "WindEngine.Resources.Loaders.BinaryResourceLoader",
+    "WindEngine.IO.NativeResidentBuffer"
+  ],
+  "DropAttributes": [
+    "System.Text.Json.Serialization.JsonIgnoreAttribute",
+    "System.Text.Json.Serialization.JsonPropertyNameAttribute",
+    "System.Text.Json.Serialization.JsonUnmappedMemberHandlingAttribute",
+    "System.Runtime.CompilerServices.CallerArgumentExpressionAttribute"
+  ],
+  "OmitMembers": {
+    "WindEngine.App.AppLoop": [
+      "get_Application",
+      "Attach"
+    ],
+    "WindEngine.Compatibility.BclCompat": [
+      "AsReadOnlySpan",
+      "IsEnumDefined",
+      "IsIOS",
+      "IsWindows",
+      "get_ReferenceComparer",
+      "get_MaxArrayLength",
+      "HashChars",
+      "TrimEndingDirectorySeparator",
+      "ForEachAsync",
+      "FromCanceled",
+      "System.TimeSpan WindEngine.Compatibility.BclCompat::GetElapsedTime(System.Int64,System.Int64)",
+      "RoundUpToPowerOf2",
+      "System.ValueTuple`2<System.Double,System.Double> WindEngine.Compatibility.BclCompat::SinCos(System.Double)",
+      "System.Void WindEngine.Compatibility.BclCompat::ReverseEndianness(System.ReadOnlySpan`1<System.UInt16>,System.Span`1<System.UInt16>)",
+      "System.Void WindEngine.Compatibility.BclCompat::ReverseEndianness(System.ReadOnlySpan`1<System.Int32>,System.Span`1<System.Int32>)",
+      "System.Void WindEngine.Compatibility.BclCompat::ReverseEndianness(System.ReadOnlySpan`1<System.UInt32>,System.Span`1<System.UInt32>)",
+      "MoveFile"
+    ],
+    "WindEngine.Assets.Storage.ContentArchive": [
+      "Publish"
+    ],
+    "WindEngine.IO.ReadOnlyMemoryStream": [
+      "ReadAsync",
+      "WriteAsync",
+      "CopyToAsync",
+      "FlushAsync",
+      "ReadUtf8TextToEnd"
+    ]
+  }
+}

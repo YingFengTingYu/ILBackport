@@ -1,5 +1,15 @@
 # ILBackport 验收记录
 
+## 2026-12-15 桌面原生 Span 与 .NET Standard 资源回放
+
+本地构建 `ILBackport.Build 0.1.0-preview.3`，未上传。公开版本仍为 `preview.2`。
+
+- `pwsh ./test-native.ps1` 检查 CLR 2.0.50727.9188 x86 和 x64 的原生视图、切片、重叠复制、托管引用、固定、GC、原生分配与非对齐读写。测试同时检查保留的 IL 和 safe/WP7 拒绝路径。Standard 2.0 和 2.1 的探针在 .NET Core 3.1.27 上运行，覆盖 ref struct、注销、取消与 Task.WaitAsync。
+- `pwsh ./test-native-game.ps1 -LastTrack 2` 使用 WindEngine `b440493d`、Flipside `13f9320` 和游戏的 dev.90 构建依赖。5 个已安装资源文件哈希相同，各目标均将资源目录和 bundle 交给降级后的 WindEngine 加载。没有部署 XML 关卡或 Levels.dll。net35 的常驻内存测试另行确认持有固定句柄时处置所有者的行为。
+- .NET 10.0.16、CLR 2 x86/x64、.NET Core 3.1.27 承载的 netstandard2.0/2.1 的完整回放文本 SHA256 均为 `3B14D7B845237FE8461A4625572B80E061FF8FC8C613178D68477135B261C638`。第一赛道 2660 帧、1331 分、校验值 `239D3D68`，第二赛道 25569 帧、0 分、校验值 `0DA22188`。回放核对状态和绘制命令摘要，未操作游戏窗口。
+- `test-package.ps1` 验证本地包、源码示例和两次模式切换。`test-addresses.ps1` 与 `test-protocol.ps1` 覆盖托管降级。WP7 仅执行 SDK 检查。自动 MSBuild 转换仍限 net35。
+- `test-d3d9.ps1` 与 `test-build.ps1 -SkipPack` 使用既有固定快照（引擎 `e10c3766`）。独立的 Direct3D9 HAL 测试在 CLR 2 x86/x64 实际上传纹理、混合、呈现并回读，均与现代输出相同，SHA256 为 `BD350E8324DBF4291A6C0A08E7A1163888C0B5640281B861656AEBA2F9246ACA`。另验证增量缓存命中、陈旧依赖、缺失文件和不支持的 IL。
+
 ## 2026-12-14 [ILBackport.Build 0.1.0-preview.1](https://www.nuget.org/packages/ILBackport.Build/0.1.0-preview.1)
 
 发布源码为 `74dea4bc404de1f6c55cb86e323fbbb6326d629f`，上传前 nupkg 的 SHA256 为 `5B5B98AA3EBFCDCD84C8F7A24784CA75818F2BBF4D61A1510FFA03F4F094A646`。主项目为 MIT，包内附带 Mono.Cecil 0.11.6 的原始许可。早期本地包 `0.1.0` 的应用专用配置、辅助程序集和图像解码依赖已从公开包移出。

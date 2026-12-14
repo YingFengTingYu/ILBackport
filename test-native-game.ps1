@@ -1,0 +1,81 @@
+param(
+    [string]$Flipside="$PSScriptRoot/../Flipside",
+    [string]$WindEngine="$PSScriptRoot/../WindEngine",
+    [string]$EngineVersion='0.1.0-dev.90',
+    [ValidateRange(1,15)][int]$LastTrack=1
+)
+$ErrorActionPreference='Stop'
+Set-StrictMode -Version Latest
+Push-Location $PSScriptRoot
+try {
+    function Invoke-Checked([string[]]$Arguments) {
+        dotnet @Arguments
+        if ($LASTEXITCODE) { throw "dotnet failed: $Arguments" }
+    }
+    $root=(New-Item -ItemType Directory "out/game-$([guid]::NewGuid().ToString('N'))").FullName
+    "Evidence $root"
+    $game="$root/game/bin/Flipside.Game/release"
+    $core="$root/engine/bin/WindEngine/release_net10.0/WindEngine.dll"
+    $fixtures=(Resolve-Path "$Flipside/tests/Flipside.Checks/Fixtures").Path
+    $build=@('build','-c','Release','-p:NuGetAudit=false')
+    Invoke-Checked ($build+@("$Flipside/src/Flipside.Game","-p:WindEngineVersion=$EngineVersion",'--artifacts-path',"$root/game"))
+    Invoke-Checked ($build+@('tests/Replay.csproj',"-p:EngineVersion=$EngineVersion","-p:GameDir=$game",'--artifacts-path',"$root/modern"))
+    Invoke-Checked ($build+@("$WindEngine/src/WindEngine",'-f','net10.0','--artifacts-path',"$root/engine"))
+    Invoke-Checked ($build+@('ports/Zstd'))
+    $reference="$root/modern/bin/Replay/release/Replay.dll"
+    $options=@('0',"$LastTrack",'1',$fixtures)
+    dotnet $reference @options > "$root/baseline.txt"
+    if ($LASTEXITCODE) { throw 'Modern replay failed' }
+    $expected=(Get-FileHash "$root/baseline.txt").Hash
+    function Compare-Output([string]$Name,[string]$File) {
+        if ($LASTEXITCODE -or (Get-FileHash $File).Hash -ne $expected) { throw "Replay mismatch on $Name" }
+        "PASS $Name $expected"
+    }
+    function Assert-GameInput([string]$Dir) {
+        if ((Test-Path "$Dir/Levels.dll") -or (Test-Path "$Dir/levels")) { throw "Unexpected level adapter in $Dir" }
+        $files = @(Get-ChildItem "$game/wind-assets" -File)
+        if (!$files.Count -or (Compare-Object $files.Name @(Get-ChildItem "$Dir/wind-assets" -File -Name))) {
+            throw "Unexpected asset list in $Dir"
+        }
+        foreach ($file in $files) {
+            if ((Get-FileHash $file.FullName).Hash -ne (Get-FileHash "$Dir/wind-assets/$($file.Name)").Hash) {
+                throw "Asset mismatch $($file.Name)"
+            }
+        }
+        "PASS $($files.Count) installed assets in $Dir"
+    }
+    $dir="$root/net35"
+    $fx="$env:WINDIR\Microsoft.NET\Framework\v2.0.50727"
+    $ref="$([Environment]::GetFolderPath('ProgramFilesX86'))\Reference Assemblies\Microsoft\Framework\v3.5"
+    $tool='src/bin/Release/net10.0/ILBackport.dll'
+    & ./convert.ps1 ports/Zstd/bin/Release/net10.0/ILBackport.Zstd.dll $dir net35
+    Invoke-Checked @($tool,$core,$dir,$fx,$ref,'profiles/resources.net35.json')
+    $profile=Get-Content flipside/net35.json -Raw|ConvertFrom-Json -AsHashtable
+    $profile.References=@('WindEngine')
+    $profile|ConvertTo-Json -Depth 8|Set-Content "$dir/game.json"
+    Invoke-Checked @($tool,"$game/Flipside.Game.dll",$dir,$fx,$ref,"$dir/game.json")
+    # Use the actual installed catalog. No loose levels or XML adapter on CLR 2.
+    Copy-Item "$game/wind-assets" $dir -Recurse
+    Assert-GameInput $dir
+    $csc="$env:ProgramFiles/dotnet/sdk/$(dotnet --version)/Roslyn/bincore/csc.dll"
+    foreach ($arch in 'x86','x64') {
+        Invoke-Checked @($csc,'/nologo','/noconfig','/nostdlib','/optimize+','/unsafe+',"/platform:$arch",
+            "/r:$fx/mscorlib.dll","/r:$fx/System.dll","/r:$ref/System.Core.dll","/r:$dir/Legacy.dll",
+            "/r:$dir/WindEngine.dll","/out:$dir/Resident-$arch.exe",'tests/native/Resident.cs')
+        & "$dir/Resident-$arch.exe"
+        if ($LASTEXITCODE) { throw "Native memory lifetime check failed on $arch" }
+        Invoke-Checked @($csc,'/nologo','/noconfig','/nostdlib','/optimize+','/unsafe-',"/platform:$arch",
+            "/r:$fx/mscorlib.dll","/r:$fx/System.dll","/r:$ref/System.Core.dll","/r:$dir/Legacy.dll",
+            "/r:$dir/Flipside.Game.dll","/r:$dir/WindEngine.dll","/out:$dir/Replay-$arch.exe",'tests/Replay.cs')
+        & "$dir/Replay-$arch.exe" @options > "$dir/$arch.txt"
+        Compare-Output "net35 $arch" "$dir/$arch.txt"
+    }
+    # Both Standard targets load the same catalog using converted Core and Zstd.
+    foreach ($target in 'netstandard2.0','netstandard2.1') {
+        & ./build-standard.ps1 -Target $target -SkipInput -Output "$root/$target" -Flipside $Flipside `
+            -GameDll "$game/Flipside.Game.dll" -WindDll $core
+        Assert-GameInput "$root/$target"
+        dotnet "$root/$target/Replay.dll" @options > "$root/$target.txt"
+        Compare-Output $target "$root/$target.txt"
+    }
+} finally { Pop-Location }

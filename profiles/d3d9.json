@@ -17,13 +17,6 @@
     "Microsoft.Win32.SafeHandles.SafeFileHandle": "ILBackport.PositionedReader",
     "System.Runtime.InteropServices.NativeLibrary": "ILBackport.Desktop.SystemLibrary"
   },
-  "SnapshotNativeBytes": [
-    "WindEngine.Graphics.Direct3D9.D3D9GraphicsDriver::ReadTexture",
-    "WindEngine.Graphics.Direct3D9.D3D9GraphicsDriver::ReadLockableTexture"
-  ],
-  "CommitIntBytes": [
-    "WindEngine.Graphics.Direct3D9.D3D9GraphicsDriver::ReadTexture"
-  ],
   "RejectBodies": {
     "WindEngine.Graphics.Direct3D9.D3D9GraphicsDriver": [
       "DrawMeshCore",

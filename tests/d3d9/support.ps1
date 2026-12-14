@@ -5,7 +5,7 @@ Assert-Exit 'compiler'
 if ($Runtime) {
     Copy-Item -LiteralPath $Runtime -Destination "$legacy\Legacy.dll"
 } else {
-    dotnet $csc @common /target:library /unsafe- "/out:$legacy\Legacy.dll" (Get-ChildItem runtime\*.cs).FullName
+    dotnet $csc @common /target:library /unsafe+ /define:NATIVE_SPANS "/out:$legacy\Legacy.dll" (Get-ChildItem runtime\*.cs).FullName
     Assert-Exit 'legacy'
 }
 dotnet $csc @common /target:library /unsafe+ "/r:$legacy\Legacy.dll" "/out:$legacy\ILBackport.Desktop.dll" desktop/Interop.cs

@@ -1,0 +1,62 @@
+{
+  "Target": "netstandard2.1",
+  "AllowUnsafe": true,
+  "DropResources": true,
+  "Types": {
+    "ZstdSharp.Decompressor": "ILBackport.Compression.Decompressor",
+    "Microsoft.Win32.SafeHandles.SafeFileHandle": "ILBackport.PositionedReader",
+    "System.Threading.CancellationTokenRegistration": "ILBackport.Registration"
+  },
+  "References": [
+    "ILBackport.Zstd"
+  ],
+  "Include": [
+    "WindEngine.Resources.ResourceManager",
+    "WindEngine.Resources.Loaders.BinaryResourceLoader",
+    "WindEngine.IO.NativeResidentBuffer"
+  ],
+  "DropAttributes": [
+    "System.Text.Json.Serialization.JsonIgnoreAttribute",
+    "System.Text.Json.Serialization.JsonPropertyNameAttribute",
+    "System.Text.Json.Serialization.JsonUnmappedMemberHandlingAttribute",
+    "System.Runtime.CompilerServices.CallerArgumentExpressionAttribute"
+  ],
+  "OmitMembers": {
+    "WindEngine.App.AppLoop": [
+      "get_Application",
+      "Attach"
+    ],
+    "WindEngine.Compatibility.BclCompat": [
+      "AsReadOnlySpan",
+      "IsEnumDefined",
+      "IsIOS",
+      "IsWindows",
+      "get_ReferenceComparer",
+      "get_MaxArrayLength",
+      "HashChars",
+      "TrimEndingDirectorySeparator",
+      "ForEachAsync",
+      "System.TimeSpan WindEngine.Compatibility.BclCompat::GetElapsedTime(System.Int64,System.Int64)",
+      "RoundUpToPowerOf2",
+      "System.Void WindEngine.Compatibility.BclCompat::ReverseEndianness(System.ReadOnlySpan`1<System.UInt16>,System.Span`1<System.UInt16>)",
+      "System.Void WindEngine.Compatibility.BclCompat::ReverseEndianness(System.ReadOnlySpan`1<System.Int32>,System.Span`1<System.Int32>)",
+      "System.Void WindEngine.Compatibility.BclCompat::ReverseEndianness(System.ReadOnlySpan`1<System.UInt32>,System.Span`1<System.UInt32>)",
+      "MoveFile",
+      "ReadHalfAsSingle",
+      "ReadDoubleLittleEndian",
+      "WriteDoubleLittleEndian",
+      "ReadSingleLittleEndian",
+      "WriteSingleLittleEndian",
+      "Hypot",
+      "CopySign",
+      "Log2",
+      "BitDecrement",
+      "SinCos",
+      "Component",
+      "SetComponent"
+    ],
+    "WindEngine.Assets.Storage.ContentArchive": [
+      "Publish"
+    ]
+  }
+}
