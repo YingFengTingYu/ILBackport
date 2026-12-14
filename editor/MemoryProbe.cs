@@ -1,6 +1,7 @@
+extern alias desktop;
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
+using Stopwatch = desktop::System.Diagnostics.Stopwatch;
 using System.IO;
 using System.Reflection;
 using System.Runtime.CompilerServices;

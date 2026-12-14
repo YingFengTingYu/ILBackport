@@ -7,7 +7,7 @@ $ref = "$([Environment]::GetFolderPath('ProgramFilesX86'))\Reference Assemblies\
 $csc = "$env:ProgramFiles\dotnet\sdk\$(dotnet --version)\Roslyn\bincore\csc.dll"
 Push-Location $dir
 try {
-    dotnet $csc /nologo /noconfig /nostdlib /unsafe- /optimize+ "/r:$fx\mscorlib.dll" "/r:$fx\System.dll" "/r:$ref\System.Core.dll" `
+    dotnet $csc /nologo /noconfig /nostdlib /unsafe- /optimize+ "/r:$fx\mscorlib.dll" "/r:$fx\System.dll" "/r:desktop=$fx\System.dll" "/r:$ref\System.Core.dll" `
         /r:WindEngine.dll /r:Legacy.dll /r:EditorAssets.dll /r:WindEngine.FontSmoke.dll /out:MemoryProbe.exe "$PSScriptRoot\editor\MemoryProbe.cs"
     if ($LASTEXITCODE) { throw 'Cannot compile memory probe' }
     foreach ($file in (Get-ChildItem 'wind-assets' -File | Sort-Object Name)) {
