@@ -2,6 +2,25 @@
 
 在构建时用 Mono.Cecil 将现代托管程序集重写到 .NET Framework 3.5、Windows Phone 7.1 或 .NET Standard 2.0。目标机由原平台 CLR 执行 IL。转换器、运行库和游戏样例分开，编译器不包含游戏名或引擎类型白名单。
 
+## MSBuild 与本地 NuGet
+
+在 Windows 上用 `.\pack-build.ps1` 生成 `out\feed\ILBackport.Build.0.1.0.nupkg`。把 `out\feed` 添加到本机的 NuGet 源。在需要转换的每个现代项目中直接引用该包。
+
+```xml
+<PropertyGroup>
+  <ILBackportTarget>net35</ILBackportTarget>
+</PropertyGroup>
+<ItemGroup>
+  <PackageReference Include="ILBackport.Build" Version="0.1.0" PrivateAssets="all" />
+</ItemGroup>
+```
+
+保留现代 TFM 和原有项目引用。例如 Direct3D9 项目在 Release 下将转换结果写入 `bin\Release\ilbackport\net10.0-windows\net35\WindEngine.Graphics.Direct3D9\`，内含配套 Core 和兼容 DLL。仅在构建成功后使用该目录。旧宿主直接面向 3.5 编译，引用这些 DLL。`build.json` 记录输入和输出的哈希，`*.report.json` 记录所选类型和明确排除的操作。
+
+- `build/ILBackport.Build.targets` 跳过设计时构建。按程序集名选择包内配置，其他项目默认使用严格的 net35 配置。`ILBackportProfile` 可以指定自定义 JSON。`ILBackportClrDir` 和 `ILBackportRefDir` 可以覆盖 CLR 2 及 3.5 引用程序集目录。包内不接受 `CompatibleOnly`，所选根类型及其依赖闭包必须通过。
+- `.\test-d3d9.ps1` 导出 WindEngine `e10c376`，测试原生调用及原包 Direct3D9 硬件绘制。`.\test-build.ps1` 另导出 Flipside `ece3405`，在三个实际项目的隔离副本上验证本地 NuGet。测试机需有这两个提交、Flipside 使用的本地 WindEngine 包和已还原的外部依赖。Builder 和转换工具均运行在现代 .NET 上。
+- `profiles/d3d9-core.json` 只选择 2D 依赖，排除了字体及文本入口。`profiles/d3d9.json` 保留原生 stdcall，并用独立托管库 `ILBackport.Desktop.dll` 适配桌面 API。已验证上传、绘制、半透明混合、呈现及 32 位颜色读回。未覆盖的三角形提交、自定义效果常量和网格入口显式报错。此驱动实验与现有 Flipside 窗口的软件合成及 SharpDX 呈现分开验证。详细结果见 [验收记录](VALIDATION.md)。
+
 ## 转换自己的程序集
 
 在 Windows 上用 PowerShell 7 和安装了 .NET 10 引用包的 SDK 执行。ILBackport 自身运行于 .NET 10。下面的路径假设 WindEngine、Flipside 和 ILBackport 在同一父目录下。
@@ -151,8 +170,8 @@ $stb = "$env:USERPROFILE\.nuget\packages\stbtruetypesharp\1.26.13\lib\net8.0\Stb
 ## 已覆盖的范围
 
 - 旧平台的 Span 以 ArraySegment 保存视图和偏移，保留按引用写回。识别到装箱后直接作为集合传递的 ArraySegment 时，用共享原数组的 IList 视图保持偏移和写回。桌面 3.5 的 List 视图需要完全信任。WP7 将 List 映射到自有的托管序列，避开对私有字段的反射。标准版使用 System.Memory。
-- 转换器重定向部分 BCL API，处理识别出的 stackalloc、静态字节数据和 init 访问器。内联数组使用独立字段与调用点索引分派，保留结构体值复制。简单默认接口方法迁移到静态辅助方法，本程序集内缺少实现的类型获得转发方法。跨程序集实现、复杂泛型约束和不能安全改写的 Span 别名仍有限制。
-- 兼容库及两个后端均用 `/unsafe-` 编译。异步支持 Task、Task<T>、TaskCompletionSource<T>、Yield、部分 ValueTask 和对应等待协议。取消、调度、ExecutionContext 和完整 TPL 语义仍不齐全。数值库只为已覆盖的运算提供实现，Wide 限于非负的 256 位以内中间值。
+- 转换器重定向部分 BCL API，处理识别出的 stackalloc、静态字节数据和 init 访问器。内联数组使用独立字段与调用点索引分派，保留结构体值复制。简单默认接口方法迁移到静态辅助方法，本程序集内缺少实现的类型获得转发方法。跨程序集支持已降级引用中的直接非泛型接口。复杂泛型约束和不能安全改写的 Span 别名仍有限制。
+- 通用兼容库和 Flipside 两个宿主均用 `/unsafe-` 编译。独立的原包 Direct3D9 实验允许桌面原生互操作，辅助 DLL 使用 `/unsafe+`。异步支持 Task、Task<T>、TaskCompletionSource<T>、Yield、部分 ValueTask 和对应等待协议。取消、调度、ExecutionContext 和完整 TPL 语义仍不齐全。数值库只为已覆盖的运算提供实现，Wide 限于非负的 256 位以内中间值。
 - `WindEngine/src/platforms` 中的 WinForms 和 WP7 宿主使用引擎的 `IGraphicsDriverHost`、`IInputSource`、视口和帧调度器。Flipside.Game.dll 提供物理、AI、比赛、摄像机和绘制命令。`flipside/` 实现资源、菜单、存档、声音和软件混合。GPU 负责最终纹理或表面的缩放与显示。
 - 桌面和手机使用引擎的 `ArrayGraphicsDriver` 管理帧缓冲区，并执行清屏和普通等大精灵绘制。驱动通过 `DrawingContext`、`RenderDevice` 和 `TriangleBatchRenderDevice` 支持二维绘图和离屏目标。旋转、缩放、特殊混合和游戏字形继续用 Flipside 适配代码。三维数学与网格接口可以转换，数组驱动只绘制二维图元。
 - 完整 WindEngine 还不能严格转换。完整应用生命周期、部分应用与 UI 服务、原生解码、着色器文件装载等仍有缺口。引擎配置移除了部分成员，包括通用结构体常量更新、流的异步入口和 WindFX 序列化。样例未移植 Flipside.Client 的全部效果、联机和解锁流程。WP7 目前完成了交叉构建和桌面对照测试。

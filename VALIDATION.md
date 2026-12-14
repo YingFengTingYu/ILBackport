@@ -1,5 +1,36 @@
 # WindEngine 与 Flipside 验收记录
 
+## 2026-12-14 原包 Direct3D9 及 ILBackport.Build 0.1.0
+
+使用 `git archive` 导出 WindEngine `e10c37661b71feff7247a66dbb97fcf90dc7f88b` 的 Core 与 Direct3D9，Flipside 使用 `ece340515f2eb1c4609591e629e59a656b3f8e77`。未改动两仓库的分支、工作区或 Builder。ILBackport 的互操作与独立探针见 `84eb6fa`、`280a2d9`，打包及工程验收见 `f3efec3`、`dc2f12f`。实际游戏完整窗口验证另见下一节。
+
+```powershell
+.\test-d3d9.ps1
+.\test-build.ps1
+.\test-protocol.ps1
+```
+
+### 原生调用与降级边界
+
+- `NativeProbe.dll` 在 net10.0 编译。默认配置首次报告 `Native Direct3DCreate9`、`calli in Run`、`localloc in Run` 和函数指针类型不支持。负例仍按预期失败。`DesktopInterop` 仅在 net35 显式开启，探针单独许可 `d3d9.dll!Direct3DCreate9`。验证 stdcall 参数与返回值，保留调用点签名，不把 COM 指针转为托管数组。默认路径仍拒绝此类签名，WP7 未启用。
+- CLR 2.0.50727.9188 的 32 位、64 位宿主分别调用 `Direct3DCreate9(32)`，经 vtable 第 8 槽带适配器编号和输出指针连续调用 `GetAdapterDisplayMode` 256 次，均读到 2880×1800、格式 22。两边第 2 槽 `Release` 返回 0。未引入新原生 DLL，驱动沿用系统 d3d9.dll 和内核提供的符号加载。
+- 旧引擎配置套到该上游版本首先出现 `Not a concrete operation WindEngine.Fonts.FontFace::LoadSvg`。针对该版本选取独立的严格 2D 配置，识别内联数组的简单转发包装，处理 `TriangleVertices.AsSpan` 直接供 `CopyTo` 消费的情况。驱动还遇到 `NativeLibrary.TryLoad`、`ReadOnlySpan<T>.GetPinnableReference`、`Unsafe.SizeOf<T>`、`Buffer.MemoryCopy` 和锁定表面字节视图。仅在选定读回方法内复制锁定字节，`ReadTexture` 正常返回时将临时 RGBA 数据写回原 int 数组。
+- 首次运行两种位数均在 `D3D9GraphicsDriver` 报 `TypeLoadException`，缺少 `get_ComputeDevice`。转换器现在从已降级的引用程序集读取默认接口辅助方法，为直接实现非泛型接口的下游类型补齐转发。该驱动共补了 3 个槽。现代宿主最初未创建 `RenderContext` 而触发空引用，随后两套宿主均显式创建上下文。未改动上游驱动代码。
+
+### 硬件 2D 端到端
+
+- 同一份 `tests/d3d9/RenderHost.cs` 分别面向 .NET 10.0.16 x64 及 Framework 3.5 x86、x64 编译。三个进程均实际记录 `DeviceType=Hal HardwareVertexProcessing=True`。宿主只提供 WinForms 窗口和线程服务。`D3D9GraphicsDriver` 创建设备、交换链和 320×192 渲染目标，`SetImageData` 上传 4×4 四色纹理，`DrawingContext` 缩放绘图，叠加 alpha 128 矩形，再绘制到屏幕并调用 `Present`。
+- 验证从 GPU 渲染目标调用 `GetImageData` 经 `GetRenderTargetData` 取得像素。七个定位点检查纹理、背景和混合，三个进程的 245,760 字节原始帧逐字节一致，SHA256 为 `BD350E8324DBF4291A6C0A08E7A1163888C0B5640281B861656AEBA2F9246ACA`。截图是渲染目标读回，未对物理显示器拍照。没有 CPU 光栅化整帧上传。
+- 降级后的 Direct3D9 引用 mscorlib、System、System.Core、WindEngine、Legacy 和 ILBackport.Desktop。检查启动目录及加载的程序集，无 SharpDX。`out\dx-73854ccf996c4d518793859a3e17a962` 下保留两份探针日志、现代与两种旧宿主的 `abgr.bin`、`readback.png` 和日志。
+- 仅验证本例用到的常规纹理与透明混合。Core 为 165 类型、1376 方法的子集，移除了 2D 字体及文本接口。驱动保留 109 类型、506 方法，其中 `SubmitTriangles`、`DrawMeshCore`、指定重载的 `SetRenderEffectConstants` 和 `SetShaderConstants` 明确抛出 `NotSupportedException`。锁定读回适配支持 RGBA8888、BGRA8888。未验证其他像素格式、丢失设备、3D 或 MSAA。完整引擎及 Flipside 窗口还没有改用这个原生驱动。
+
+### 工程集成与故障回归
+
+- 本地源 `out\feed\ILBackport.Build.0.1.0.nupkg`，本次 SHA256 `476D537DD13D61E89197C3B66134E57A216611D9D6D0E9515417CF01F1A68A09`。在独立 NuGet 缓存中向真实项目副本加入 `PackageReference` 和 `ILBackportTarget`，没有向公共源发布。Core、Flipside.Game 仍为 net10.0，图形库为 net10.0-windows。Flipside 的现代构建器生成 1054 项资源。DLL 转换留在独立目录。关闭转换和开启转换的三个现代 DLL 哈希一致。测试固定源码快照的提交号，避免外层仓库提交导致现代程序集版本变化。
+- 先按原始 ProjectReference 图构建 Core，后端核对本地复制的现代 Core、上游原始 DLL 及降级输出清单。转换器检查输入 IL、配置、工具、目标框架和配套依赖的 SHA256。首次三项转换，重复构建三项缓存命中。设计时跳过。改驱动配置只重跑驱动，改工具运行配置后全部重跑，增删测试游戏类型后分别重新转换游戏。旧产物被篡改且禁用依赖构建时 MSBuild 明确失败，删除旧驱动 DLL 和成功清单。恢复构建后重做两项。缺失输出自动重建。移除互操作许可时因 calli 等未支持指令失败，恢复正确配置后通过。
+- 从包生成的 net35 目录直接编译两种位数的 WinForms 宿主，再次通过同一整帧哈希。另用包输出的 Flipside.Game、Legacy、Levels 编译 CLR 2 游戏宿主，第一关第 180 帧校验 `AFA15D6E`。这次游戏检查是独立的逻辑回归。`test-protocol.ps1` 也通过托管指针、异步、切片、内联数组和默认接口回归。
+- 证据位于 `out\build-4b0ebede252b485185babad27ab823c6`。可查 `first-dx.log`、`cached-dx.log`、`stale.log`、`rejected.log`、`final.log`、`game35.log`、`x86.log`、`x64.log`。本次最终 Core 的 SHA256 前缀为 `49CA0189`，驱动为 `1063B262`，游戏逻辑为 `9CF5230C`。重新转换会生成新 MVID，以本次生成的 `build.json` 为准。
+
 ## 2026-12-14 Flipside 实际窗口三圈单人赛
 
 - 本地 ILBackport `5f44df0` 的宿主与 `0ab25b9` 的输入脚本，Flipside `ece3405`，WindEngine `920d3261`。在 Windows 上用 `.\build.ps1` 重新编译两个项目并转换 .NET 10 产物，再运行 `.\test-play.ps1 -SkipBuild`。游戏项目编译引用 `WindEngine/0.1.0-dev.90`，实际运行引擎为相邻仓库的降级 DLL。后续单独验证的上游 Direct3D9 版本不在本次游戏中。
