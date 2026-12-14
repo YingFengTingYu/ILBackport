@@ -1,5 +1,79 @@
 # WindEngine 与 Flipside 验收记录
 
+## 2026-12-14 编辑器内存、原版单文件归档和异步资源
+
+### 测量与复现
+
+在 Windows x64、.NET Framework 3.5 / CLR 2.0.50727.9188 上，对照 ILBackport `98baceb` 与 WindEngine `1492c99c` 的应用产物和优化后 `92cd218` 与 `df780783` 的产物。各用同一版外置探针。`wind-assets` 七个文件的名称和 SHA256 完全相同。随后在 ILBackport `520c638` 与 WindEngine `920d3261` 上验证完整功能，目录版和归档版首帧分别为 36,148,624 和 36,151,736 字节。下表保留引入归档和异步支持前的成对数据。
+
+```powershell
+.\test-editor.ps1
+.\test-memory.ps1 -Directory out\editor35 -Trials 5 -Window
+.\test-editor.ps1 -SkipBuild -Content
+.\test-memory.ps1 -Directory out\editor-content35
+.\build-standard.ps1 -SkipInput
+.\verify.ps1 -SkipBuild -Standard
+.\test-phone.ps1
+```
+
+- 将 `-Directory` 指向保存的旧版应用目录可用同一探针复测旧产物。已解包换绑的 WP7 目录不传 `-Window`。`time`、`assets`、`sessions` 和 `inventory` 各开独立进程，防止逐项验包、反射、记录多帧和大数组散列影响计时或驻留。
+- `sessions` 每轮打开编辑器，更新并绘制一帧，输入“文”再绘制，检查回退字形，关闭并检查弱引用，共三轮。下表为 `GC.GetTotalMemory(true)` 的托管存活量估计，单位为字节。强制回收只在探针执行。
+
+| 阶段 | CLR 2 原版 | CLR 2 优化后 |
+|---|---:|---:|
+| 进程基线 | 28,608 | 28,568 |
+| 编辑器打开 | 5,407,680 | 3,950,056 |
+| 首帧 | 95,411,344 | 36,148,616 |
+| 编辑后 | 95,413,984 | 36,151,256 |
+| 第三次关闭 | 844,200 | 844,160 |
+
+三次关闭后编辑器弱引用均失效。优化后第二、三次打开的首帧均为 36,149,640 字节。WP7 程序集换绑到桌面 CLR 2，首帧从 95,407,704 降至 36,145,088，编辑后从 95,410,344 降至 36,147,728，第三次关闭前后两版均为 839,848。以上都不能推算真机峰值。
+
+### 91 MiB 的来源
+
+`inventory` 在编辑后从编辑器及资源缓冲池遍历可达对象，按引用去重，只列出至少 64 KiB 的基本类型数组。按 SHA256 和目录比对 `byte[]` 内容。原版共 22 个大数组、94,118,541 字节，优化后 16 个、34,854,897 字节。数组统计只计元素，堆内另有对象头、小数组、字体表、Unicode 数据等。这是已定位部分的下限。
+
+| 主要持有者及内容 | 原版字节 | 优化后字节 |
+|---|---:|---:|
+| 四份活跃字体各一份 | 30,943,948 | 30,943,948 |
+| 字体视图额外持有的六份完整副本 | 31,672,988 | 0 |
+| 七页 `ArrayGraphicsDriver.Surface.Pixels` | 29,360,128 | 1,769,472 |
+| 800 × 480 软件帧缓冲 | 1,536,000 | 1,536,000 |
+| 压缩输入池及两份解码器 literals | 529,229 | 529,229 |
+| 另一份字体缓冲 | 76,248 | 76,248 |
+
+1. 原版 `ResourceManager` 的 `Payload.storage` 保留 CJK 19,484,784、Emoji 10,730,124、Latin 488,584 和 Arabic 240,456 字节。旧平台的 `NativeResidentBuffer.handle` 本身也落在托管数组中。CJK、Emoji 各再复制一次，正文和标签的 Latin、Arabic 各再复制两次。旧宿主按需选择 `FontAssetLoader(preferResidentStorage: true)`，让解压直接写入可由多个 FontFace共享的缓冲区，最后一个租约释放时使旧视图失效。只改这一步首帧降至 63,739,104 字节。
+2. 先前的图集计数 28 MiB 已包含在托管堆，每页实际分配了 `int[1024*1024]`，不能再加一份显存。`CompactGlyphAtlases` 只为已用行和扩容余量分配空间。七页分别分配 96、64、80、64、32、48、48 行，逻辑尺寸和采样位置不变。字形继续增加时数组也会增长。没有采用会改变取样舍入的缩小页方案。
+3. 两项合计首帧存活量下降 59,262,728 字节，即 56.52 MiB，约 62.1%。现代默认路径保留，两个开关只在旧示例启用。当前场景剩余大头为四份活跃字体，合计 29.51 MiB。没有裁字、替换字体、禁用回退或保存预解压文件。
+
+`assets` 独立测试按原始字体租约逐个加载，避免同时持有四份字体。挂载两个目录后 252,416 字节，创建帧缓冲后 1,789,776，初始化 `FontCatalog`、Unicode 及语言表后 2,595,824。CJK 解压后回收前后分别为 40,707,336 和 22,479,248，Emoji 分别为 24,097,848 和 13,724,592。归还所有字体租约后 2,994,216，关闭后 748,568。各阶段是独立进程中各时点总量，不应叠加到首帧。
+
+### 首帧用时与进程开销
+
+`time` 不主动回收，从 `Assets.Create` 前计时到第一次 `Update`、`Draw` 结束。五个独立桌面进程首次打开中位数从 1,507 ms 变为 1,477 ms，范围分别为 1,496–1,581、1,451–1,580 ms。进程内再开一次中位数从 770 ms 变为 695 ms。WP7 桌面换绑三次中位数从 1,556 ms 变为 1,388 ms。结果受系统负载和文件缓存影响，未测冷启动到真实屏幕显示的延迟。
+
+| 不主动回收的测量，中位数 | 原版 MiB | 优化后 MiB |
+|---|---:|---:|
+| 首帧后 `GC.GetTotalMemory(false)` | 111.51 | 46.35 |
+| 首帧后进程专用字节 | 142.42 | 72.44 |
+| 至首帧的进程峰值工作集 | 146.83 | 78.32 |
+| WinForms 实际窗口测试进程峰值工作集 | 233.63 | 163.45 |
+
+第一行包含尚未回收的对象，只是时点采样。最后一行另用 `WindEditor.exe --smoke` 启动三次，每 10 ms 读取进程计数器，覆盖 WinForms、CLR、D3D9 和编辑读回。工作集与专用字节有重叠，无法据此拆出显存或托管堆瞬时峰值。
+
+### 单文件与异步路径
+
+- 用现代 WindPack `content … full` 生成 `Game.content`，SHA256 为 `29B5566870D59044BF0FEA7AFC7958D97AD541C6531F0BE4AE1567A130CBAF19`。逐个核对两份原版目录和三个 bundle，归档格式不含构建用的 `.files`。单文件版 `out\editor-content35\WindEditor.exe` 和 `out\WindEditor-content-wp71.xap` 不带 `wind-assets`。验证追加写入中断后的恢复、损坏摘要、独立游标和流所有权。
+- 桌面默认 `ResourceManager` 打开文件，3.5 的定位读兼容层只对独占的可定位只读流加锁、定位、读取并恢复游标。WP7 示例通过 `TitleContainer.OpenStream` 传入可定位流。现代文件路径继续使用 `RandomAccess`，旧目标不负责发布归档。
+- 独立 `AppLoop` 驱动实际 `ResourceRef<FontStyle>.LoadAsync` 加载 Body 样式及字体依赖。两种包装下均验证了排队和加载中取消、重试、缓存命中及关停，另测跨线程取消等待。示例窗口启动仍为同步。尚未接通旧平台完整 `Application`、通用 TPL、定时和链接取消、完整执行上下文传播或真机后台 I/O。
+
+### 端到端回归
+
+- 目录和单文件两套分别验证 .NET 10、桌面 CLR 2、WP7 IL 桌面换绑。69 项长度及解压后哈希、20 个 Zstd 帧和 3 组指标通过。回退字形 37/770/9544/886 一致。原有五帧 SHA256 仍为 `5804BCA10B62AE72174F0E702D36E914AA67D99058ED85D5A1CC1C3EF114F918`。两版实际 WinForms 入口都通过拖选、输入、删除及编辑前后 D3D9 像素读回。
+- 另外分五帧输入 160 个不同汉字，验证图集增长、清零回收、重新绘制。各阶段跨运行时哈希相同。清空后字形重新排布，同一运行时重建前后有 1,143 个通道字节变化，最大差 2，现代基准也如此。独立 TIFF/PNG 42 例和 CFF2 通过。独立 COLR v1 渐变仍有一个通道字节差 1，不影响主 UI 比对。
+- .NET 10 的 `--asset-lifetime --asset-readback-endian --ui-layout --ui-routing --graphics-2d --app` 共 55 项通过。另测现代归档、资源包、压缩及应用隔离。桌面文本、1,009 张 PNG、五种 TrueType、30 个表面、6 项图集检查、MP3 与 Flipside D3D9 均通过。代表性回放 5,285 行和完赛 3,021 行摘要前缀仍为 `C8B6C3B6`、`9D52670F`，包含 .NET Standard 2.0 回放。
+- 两套编辑器 XAP 均完成 WP7.1 SDK 引用检查、解包和桌面换绑。Flipside WP7 游戏程序集换绑后 15 条赛道共 4,800 帧及捕获画面一致。XNA 宿主、设备流能力、内存上限、输入及显示尚无手机或模拟器实测。
+
 ## 2026-12-14 WindPack 目录与可编辑 UI
 
 在 Windows x64 上使用 WindEngine `1492c99c`、ILBackport `1bf247e`，运行 `.\test-editor.ps1`，另用 `.\build-editor.ps1 -SkipBuild` 和 `.\test-editor.ps1 -SkipBuild` 复测 `b71d235` 增加的内存记录。可直接运行 `out\editor35\WindEditor.exe`，保留旁边完整的 `wind-assets` 目录。
@@ -21,7 +95,7 @@
 - 运行 `.\build-standard.ps1 -SkipInput`、`.\verify.ps1 -SkipBuild -Standard` 与 `.\test-phone.ps1`。文本摘要 `14D93F9D`、1009 张 PNG、五种 TrueType 字体、30 张绘制表面、6 次图集检查、MP3 和 Flipside D3D9 均通过。代表性回放和第一赛道完赛的摘要前缀为 `C8B6C3B6` 与 `9D52670F`。WP7 游戏程序集在桌面换绑后 15 条赛道共 4800 帧及捕获画面一致。本轮 .NET Standard 2.0 只复测游戏，未运行编辑器或重跑 147799 帧全程。
 - 现代 WindEngine.Tests 中 `--asset-lifetime`、`--asset-readback-endian`、`--ui-layout`、`--ui-routing`、`--graphics-2d` 合计通过 42 项。另单独调用编译后测试程序集中的 `AssetStorageTests.Portable`、`ResourcePackageTests.Run`、`PipelineTests.Compression` 和 `ApplicationTests.Isolation`，验证现代单文件归档、资源租约、压缩和异步应用隔离。
 - `Probe.exe --heap` 在单独的桌面进程里测量，避开逐项解压检查和保存帧的影响。打开后执行一帧再强制回收，CLR 2 和手机程序集桌面换绑分别保留 95,411,856 和 95,408,256 字节托管内存，约 91 MiB。编辑一字后均约 91 MiB，图集计数为 28 MiB。此处使用 `GC.GetTotalMemory(true)`，不含显存、运行库及进程其他开销。手机端启动峰值与可运行性未知。
-- 旧目标未移植单文件 `Game.content`、应用循环 `LoadAsync`、SVG 字体或通用 JSON 库。WP7 需显式提供可定位的流。Flipside 仍使用自己的资源适配与内嵌文本表，本次新目录由编辑器验收。
+- 本节记录的是优化前基线，当时旧目标尚未移植单文件 `Game.content`、应用循环 `LoadAsync`、SVG 字体或通用 JSON 库。WP7 需显式提供可定位的流。Flipside 仍使用自己的资源适配与内嵌文本表，本次新目录由编辑器验收。
 
 ## 2026-12-14 早期独立字体 UI 基线
 
