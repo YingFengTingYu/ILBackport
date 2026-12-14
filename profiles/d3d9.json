@@ -1,0 +1,41 @@
+{
+  "Target": "net35",
+  "References": [
+    "WindEngine",
+    "ILBackport.Desktop"
+  ],
+  "DesktopInterop": true,
+  "RedirectCalls": {
+    "System.Void WindEngine.Textures.Decoding.TextureDecoder::DecodePitched(System.String,System.ReadOnlySpan`1<System.Byte>,System.Int32,System.Int32,System.Int32,System.Span`1<System.Byte>)": "System.Void ILBackport.Desktop.Transfers::DecodePitched(System.String,System.ReadOnlySpan`1<System.Byte>,System.Int32,System.Int32,System.Int32,System.Span`1<System.Byte>)"
+  },
+  "Types": {
+    "System.Collections.Generic.IReadOnlyList`1": "System.Collections.Generic.IList`1",
+    "System.Collections.Generic.IReadOnlyCollection`1": "System.Collections.Generic.ICollection`1",
+    "System.Collections.Generic.IReadOnlyDictionary`2": "System.Collections.Generic.IDictionary`2",
+    "ZstdSharp.Decompressor": "ILBackport.Compression.Decompressor",
+    "System.Globalization.CultureNotFoundException": "System.ArgumentException",
+    "Microsoft.Win32.SafeHandles.SafeFileHandle": "ILBackport.PositionedReader",
+    "System.Runtime.InteropServices.NativeLibrary": "ILBackport.Desktop.SystemLibrary"
+  },
+  "SnapshotNativeBytes": [
+    "WindEngine.Graphics.Direct3D9.D3D9GraphicsDriver::ReadTexture",
+    "WindEngine.Graphics.Direct3D9.D3D9GraphicsDriver::ReadLockableTexture"
+  ],
+  "CommitIntBytes": [
+    "WindEngine.Graphics.Direct3D9.D3D9GraphicsDriver::ReadTexture"
+  ],
+  "RejectBodies": {
+    "WindEngine.Graphics.Direct3D9.D3D9GraphicsDriver": [
+      "DrawMeshCore",
+      "SetShaderConstants",
+      "System.Void WindEngine.Graphics.Direct3D9.D3D9GraphicsDriver::SetRenderEffectConstants(WindEngine.Graphics.Rendering.RenderEffectParameterSnapshot&,System.Int32[],System.Boolean)"
+    ],
+    "WindEngine.Graphics.Direct3D9.D3D9RenderDevice": [
+      "SubmitTriangles"
+    ]
+  },
+  "DropAttributes": [
+    "System.Runtime.Versioning.TargetPlatformAttribute",
+    "System.Runtime.Versioning.SupportedOSPlatformAttribute"
+  ]
+}

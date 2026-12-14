@@ -2,6 +2,8 @@ param(
     [ValidateSet('wp7','net35')][string]$Target = 'wp7',
     [string]$WindEngine = "$PSScriptRoot\..\WindEngine",
     [string]$PhoneRefs = "$PSScriptRoot\out\sdk\refs",
+    [string]$Output,
+    [switch]$PngOnly,
     [switch]$All
 )
 # Run after building the compiler, Legacy.dll, and the net10.0 engine.
@@ -18,6 +20,7 @@ try {
         $out = "$PSScriptRoot\out\win35"
     }
     $tool = 'src\bin\Release\net10.0\ILBackport.dll'
+    if ($Output) { $out = (Resolve-Path $Output).Path }
     function Convert-Dependency([string]$InputPath, [string]$Destination, [hashtable]$Profile) {
         $config = Join-Path $Destination ([IO.Path]::GetFileNameWithoutExtension($InputPath) + '.json')
         $Profile | ConvertTo-Json -Depth 6 | Set-Content $config
@@ -72,6 +75,7 @@ try {
     Copy-Item ports/Png/LICENSE.SharpZipLib.txt $out -Force
     Copy-Item "$WindEngine\licenses\components\StbImageSharp\stb-LICENSE.txt" "$out\LICENSE.StbImageSharp.txt" -Force
     Copy-Item "$WindEngine\licenses\components\StbImageSharp\README.md" "$out\StbImageSharp.md" -Force
+    if ($PngOnly) { return }
     $fontKey = $packages.Keys | Where-Object { $_ -like 'StbTrueTypeSharp/*' }
     if (!$fontKey) { throw 'Missing StbTrueTypeSharp input' }
     $fontLib = $packages[$fontKey].runtime.Keys | Select-Object -First 1
