@@ -114,6 +114,10 @@ $stb = "$env:USERPROFILE\.nuget\packages\stbtruetypesharp\1.26.13\lib\net8.0\Stb
 
 也可以将 `out/Flipside-net35.zip` 解压到另一台具备 .NET Framework 3.5 和 Direct3D 9 的 Windows 机器，运行其中的 Flipside.exe。鼠标选菜单和赛道，Enter 选择默认项。玩家一用左右方向键驾驶、上键跳跃，玩家二用 A、D、W。P 或 Esc 暂停和继续，F11 切换全屏。本地开放 15 条赛道，最快单人夺冠时间保存在 `%LOCALAPPDATA%\Flipside35\records.txt`。
 
+在 Windows 交互式桌面运行 `.\test-play.ps1`，可从实际窗口验收第一条赛道。已有本版构建时加 `-SkipBuild`。测试会启动两次 `Flipside.exe`，合计约 85 秒。请保持游戏窗口获得焦点，避免操作键鼠、调整窗口或切换应用。测试按当前帧向该窗口发送 Enter、方向键和 Esc。失焦会触发正常暂停，系统过载也可能错过转向时机。
+
+测试参数 `--window-test` 选择独立的静音存档和日志目录。游戏仍通过 WinForms 消息循环、实际经过时间和原始比赛逻辑更新。测试先赢得三圈单人赛、回标题并关闭窗口，再开进程进入选关页，核对成绩文件、读回数值和时间标签像素。截图、按键、加载的程序集、SHA256 与存档留在 `out\play-<随机编号>`。常规启动继续使用个人存档。
+
 ### Windows Phone 7.1
 
 手机引用目录需包含 WP7.1 的 mscorlib 2.0.5.0、System、System.Core、System.Xml、System.Xml.Linq、System.Windows，以及 Microsoft.Xna.Framework、.Game、.Graphics、.Input.Touch。使用 SDK 的手机引用程序集。若已有英文 Windows Phone SDK 7.1 离线镜像，可用 7-Zip 提取引用，无需运行安装程序。
@@ -133,6 +137,7 @@ $stb = "$env:USERPROFILE\.nuget\packages\stbtruetypesharp\1.26.13\lib\net8.0\Stb
 
 | 命令 | 检查内容 |
 | --- | --- |
+| `.\test-play.ps1` | 实际桌面窗口通过菜单进入第一关，自动驾驶三圈，核对结算、退出和跨进程读档 |
 | `.\verify.ps1 -Standard` | 重建桌面和标准版，检查异步、切片、默认接口、内联数组、MTRand 和视口，调用可用的 PEVerify，读回 D3D9 画面并对照 .NET 10 回放 |
 | `.\verify.ps1 -AllFinishes` | 额外检查 15 份三圈双人输入录像 |
 | `.\test-phone.ps1` | 在完成桌面验证和手机构建后，从 XAP 取出 DLL 和手机资源，换绑到 CLR 2，比较截图及 4800 帧回放 |

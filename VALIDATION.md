@@ -1,5 +1,15 @@
 # WindEngine 与 Flipside 验收记录
 
+## 2026-12-14 Flipside 实际窗口三圈单人赛
+
+- 本地 ILBackport `5f44df0` 的宿主与 `0ab25b9` 的输入脚本，Flipside `ece3405`，WindEngine `920d3261`。在 Windows 上用 `.\build.ps1` 重新编译两个项目并转换 .NET 10 产物，再运行 `.\test-play.ps1 -SkipBuild`。游戏项目编译引用 `WindEngine/0.1.0-dev.90`，实际运行引擎为相邻仓库的降级 DLL。后续单独验证的上游 Direct3D9 版本不在本次游戏中。
+- 实际启动 `out\win35\Flipside.exe --window-test <全新目录>`。CLR 2.0.50727.9188，64 位，.NET Framework 3.5。EXE 及随进程加载的十个本地 DLL 均为 v2.0.50727。包括 Flipside.Game、WindEngine、WindEngine.Platforms.WinForms、Levels、Legacy、SharpDX 2.6.3、SharpDX.Direct3D9 2.6.3、StbImageSharp、ILBackport.Png、ICSharpCode.SharpZipLib。EXE SHA256 为 `34A08A89E9942396DD5F72264DE3E220F463BD76E1EA0B6D4E80B90D3D7EEB48`，游戏 DLL 为 `CDB94AA6622AE836390A4DB81F0ABA8A947BF4989FB241821C4302B20A04D1EC`。
+- 外部进程根据只读事件日志向游戏 HWND 发送 WM_KEYDOWN/WM_KEYUP。三次 Enter 经标题、模式、单人选关进入第一关，右键起步，在第 121 帧跳跃，随后左右转向 15 次。宿主按墙钟更新，`FrameScheduler` 以 25 Hz 执行比赛。驱动未调用游戏对象、调整时钟或写入结果。首轮轮询晚了一帧，未完成。改为窗口通知事件唤醒驱动后，两次独立测试都跑到相同的正常结算。
+- 第 150、762、1358 帧进入前三圈，依次第四、第三、第二。第 1939 帧冲线第一，内部圈数变为 4，UI 显示 3/3。扣除 120 帧起步倒计时，比赛记录 1819 帧，即 **1:12.76**。第 1979 帧弹出 LEVEL COMPLETE，关卡和总分均为 **1354**。从比赛开始到结算约 79.15 秒，包含倒计时和结算延时。
+- Esc 回标题，向窗口发送关闭请求，退出码 0。新进程重开同一目录，全新存档第一次写入的 `profile\records.txt` 共 15 行，首项 1819，其他 14 项为零。文件摘要重开前后一致。选关页第一关下方青色时间像素从 0 增至 1300，人工核对显示 1:12.76。第二次退出码 0。未读取或写入个人纪录，测试静音，未验证实际听感。
+- 比赛的 550×400 画面由 `ArrayGraphicsDriver` 和游戏适配层软件合成，SharpDX 上传整帧后由 D3D9 放大到 1100×800 并呈现。每张 PNG 从 D3D9 后缓冲读回并逐点核对原始 RGB。最终运行证据位于 `out\play-029ec5282f4c4fc1b533b09fccdf00f5`，包括 `race\events.txt`、`race\10-complete.png`、`reload\03-single.png` 和 `sha256.txt`。
+- 覆盖单人第一关、菜单、输入、结算和存档。旧版桌面宿主提供菜单与资源适配，沿用原版降级游戏 DLL 的物理、AI、赛道、计时、排名和绘制命令。未验证完整 Flipside.Client、联机、其他十四关的窗口完赛或手机实跑。
+
 ## 2026-12-14 编辑器内存、原版单文件归档和异步资源
 
 ### 测量与复现
