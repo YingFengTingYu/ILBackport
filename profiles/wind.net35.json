@@ -86,17 +86,13 @@
     "System.Void WindEngine.Fonts.Rasterization.StbOutlines::Detach(StbTrueTypeSharp.StbTrueType/stbtt_fontinfo)": "System.Void ILBackport.Fonts.StbOutlines::Detach(StbTrueTypeSharp.StbTrueType/stbtt_fontinfo)",
     "System.Int32 WindEngine.Fonts.Rasterization.StbOutlines::Box(StbTrueTypeSharp.StbTrueType/stbtt_fontinfo,System.Int32,System.Int32&,System.Int32&,System.Int32&,System.Int32&)": "System.Int32 ILBackport.Fonts.StbOutlines::Box(StbTrueTypeSharp.StbTrueType/stbtt_fontinfo,System.Int32,System.Int32&,System.Int32&,System.Int32&,System.Int32&)",
     "System.Void WindEngine.Fonts.Rasterization.StbOutlines::Measure(StbTrueTypeSharp.StbTrueType/stbtt_fontinfo,System.Int32,System.Single,System.Int32&,System.Int32&,System.Int32&,System.Int32&,System.Int32&,System.Int32&)": "System.Void ILBackport.Fonts.StbOutlines::Measure(StbTrueTypeSharp.StbTrueType/stbtt_fontinfo,System.Int32,System.Single,System.Int32&,System.Int32&,System.Int32&,System.Int32&,System.Int32&,System.Int32&)",
-    "System.Void WindEngine.Fonts.Rasterization.StbOutlines::Rasterize(StbTrueTypeSharp.StbTrueType/stbtt_fontinfo,System.Int32,System.Int32,System.Int32,System.Int32,System.Single,System.Int32,System.Int32,System.Span`1<System.Byte>,StbTrueTypeSharp.StbTrueType/stbtt_vertex[],System.Boolean)": "System.Void ILBackport.Fonts.StbOutlines::Rasterize(StbTrueTypeSharp.StbTrueType/stbtt_fontinfo,System.Int32,System.Int32,System.Int32,System.Int32,System.Single,System.Int32,System.Int32,System.Span`1<System.Byte>,StbTrueTypeSharp.StbTrueType/stbtt_vertex[],System.Boolean)"
+    "System.Void WindEngine.Fonts.Rasterization.StbOutlines::Rasterize(StbTrueTypeSharp.StbTrueType/stbtt_fontinfo,System.Int32,System.Int32,System.Int32,System.Int32,System.Single,System.Int32,System.Int32,System.Span`1<System.Byte>,StbTrueTypeSharp.StbTrueType/stbtt_vertex[],System.Boolean)": "System.Void ILBackport.Fonts.StbOutlines::Rasterize(StbTrueTypeSharp.StbTrueType/stbtt_fontinfo,System.Int32,System.Int32,System.Int32,System.Int32,System.Single,System.Int32,System.Int32,System.Span`1<System.Byte>,StbTrueTypeSharp.StbTrueType/stbtt_vertex[],System.Boolean)",
+    "System.Boolean WindEngine.Fonts.ColorGlyphs.GlyphImages::Dimensions(System.IO.Stream,System.Int32&,System.Int32&)": "System.Boolean ILBackport.Images.Png::Dimensions(System.IO.Stream,System.Int32&,System.Int32&)",
+    "System.Void WindEngine.Fonts.ColorGlyphs.GlyphImages::Inflate(System.ReadOnlyMemory`1<System.Byte>,System.Byte[])": "System.Void ILBackport.Images.Png::Inflate(System.ReadOnlyMemory`1<System.Byte>,System.Byte[])"
   },
   "RejectBodies": {
     "WindEngine.Fonts.FontFace": [
       "LoadSvg"
-    ],
-    "WindEngine.Fonts.ColorGlyphs.FontBitmap": [
-      "FromImage"
-    ],
-    "WindEngine.Fonts.ColorGlyphs.TiffGlyphImage": [
-      "Decompress"
     ]
   }
 }

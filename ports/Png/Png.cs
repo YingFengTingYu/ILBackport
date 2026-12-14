@@ -141,7 +141,54 @@ public sealed class Png
         }
     }
 
-    void Header()
+    public static bool Dimensions(Stream stream, out int width, out int height)
+    {
+        var image = new Png(stream);
+        image.Fill(8, false);
+        if (image.Word(0) != 0x89504e47 || image.Word(4) != 0x0d0a1a0a)
+            throw new NotSupportedException("Only PNG encoded glyph images are available.");
+        image.Fill(4, false);
+        if (image.Word(0) != 13) throw new InvalidDataException("Invalid IHDR size.");
+        image.checksum = uint.MaxValue;
+        image.Fill(4, true);
+        if (image.Word(0) != IHDR) throw new InvalidDataException("Missing IHDR.");
+        image.Header(false);
+        image.Fill(4, false);
+        if (image.Word(0) != ~image.checksum) throw new InvalidDataException("Invalid IHDR checksum.");
+        width = image.width;
+        height = image.height;
+        return true;
+    }
+
+    // TIFF Deflate is zlib-wrapped. Never allow a short or oversized decode
+    // to be treated as a valid strip, even if the caller's buffer filled.
+    public static void Inflate(ReadOnlyMemory<byte> source, byte[] output)
+    {
+        var zlib = new Inflater();
+        zlib.SetInput(source.ToArray());
+        int count = 0;
+        try
+        {
+            while (!zlib.IsFinished)
+            {
+                if (count == output.Length)
+                {
+                    if (zlib.Inflate(new byte[1], 0, 1) != 0) throw new InvalidDataException("Oversized Deflate block.");
+                    break;
+                }
+                int n = zlib.Inflate(output, count, output.Length - count);
+                if (n == 0) break;
+                count += n;
+            }
+        }
+        catch (ICSharpCode.SharpZipLib.SharpZipBaseException)
+        {
+            throw new InvalidDataException("Invalid Deflate block.");
+        }
+        if (!zlib.IsFinished || count != output.Length) throw new InvalidDataException("Incomplete Deflate block.");
+    }
+
+    void Header(bool allocate = true)
     {
         Fill(13, true);
         width = (int)Word(0);
@@ -154,6 +201,7 @@ public sealed class Png
         if (channels == 0 || !(depth == 8 || channels == 1 && depth is 1 or 2 or 4) ||
             block[10] != 0 || block[11] != 0 || block[12] != 0)
             throw new NotSupportedException("Only non-interlaced PNGs with up to eight bits per channel are supported.");
+        if (!allocate) return;
         step = (channels * depth + 7) / 8;
         current = new byte[1 + (width * channels * depth + 7) / 8];
         previous = new byte[current.Length];
