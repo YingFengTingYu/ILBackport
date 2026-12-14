@@ -66,7 +66,7 @@ namespace WindEditor
         static readonly Color Mint = new Color(122, 235, 205);
         static readonly Color Slate = new Color(150, 173, 196);
 
-        public Editor(Func<string, Stream> open, Func<string, FontStyleDefinition> parse)
+        public Editor(Func<string, Stream> open, Func<string, FontStyleDefinition> parse, bool preferResidentStorage = false)
         {
             Resources = open == null ? new ResourceManager() : new ResourceManager(open);
             driver = new ArrayGraphicsDriver(Width, Height);
@@ -74,7 +74,7 @@ namespace WindEditor
             try
             {
                 Resources.Register(new BinaryResourceLoader());
-                Resources.Register(new FontAssetLoader());
+                Resources.Register(new FontAssetLoader(preferResidentStorage));
                 Resources.Register(new FontStyleLoader(parse));
                 Resources.Register(new LocalizationLoader());
                 EnginePackage = Resources.MountAssetCatalog("engine", "engine.catalog");
