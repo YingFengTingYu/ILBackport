@@ -11,13 +11,6 @@
     "WindEngine.IO.NativeResidentBuffer": "handle"
   },
   "OmitMembers": {
-    "WindEngine.Graphics.Drawing.DrawingParameters": [
-      "Font"
-    ],
-    "WindEngine.Graphics.Drawing.DrawingContext": [
-      "get_Text",
-      "get_ColoredText"
-    ],
     "WindEngine.Graphics.Rendering.WindFxDocument": [
       "static:*"
     ],
@@ -36,12 +29,38 @@
       "SampleCount"
     ],
     "WindEngine.Text.Unicode.DictionaryLineBreaks": [
-      "Resolve",
       "System.Void WindEngine.Text.Unicode.DictionaryLineBreaks::.ctor(WindEngine.Resources.EngineResources)"
+    ],
+    "WindEngine.Fonts.OpenType.OpenTypeLanguages": [
+      "Load"
+    ],
+    "WindEngine.Fonts.FontStyleDefinition": [
+      "Parse",
+      "ToJson",
+      "SelectFace"
+    ],
+    "WindEngine.Fonts.Sources.FontFaceStore": [
+      "LoadFace",
+      "LoadResidentFace"
+    ],
+    "WindEngine.Fonts.Font": [
+      "System.Void WindEngine.Fonts.Font::.ctor(WindEngine.Fonts.FontCatalog)"
+    ],
+    "WindEngine.UI.Core.UiServices": [
+      "System.Void WindEngine.UI.Core.UiServices::.ctor(WindEngine.Display.Viewport,WindEngine.App.Storage.IRegistry,WindEngine.Localization,WindEngine.Input.CursorService,WindEngine.Fonts.FontCatalog)",
+      "get_Localization",
+      "<Localization>k__BackingField"
+    ],
+    "WindEngine.Input.CursorService": [
+      "resources",
+      "SetCustom",
+      "System.Void WindEngine.Input.CursorService::.ctor(WindEngine.Resources.ResourceManager,System.Action`1<WindEngine.Input.CursorRequest>)"
     ]
   },
   "DropAttributes": [
-    "System.Text.Json.Serialization.JsonIgnoreAttribute"
+    "System.Text.Json.Serialization.JsonIgnoreAttribute",
+    "System.Text.Json.Serialization.JsonPropertyNameAttribute",
+    "System.Text.Json.Serialization.JsonUnmappedMemberHandlingAttribute"
   ],
   "CopyCasts": [
     "WindEngine.Graphics.Drawing.TexturedGeometry::PrepareTriangles",
@@ -52,7 +71,8 @@
     "NLayer",
     "StbImageSharp",
     "StbTrueTypeSharp",
-    "ILBackport.Png"
+    "ILBackport.Png",
+    "ILBackport.Outlines"
   ],
   "FixedCalls": [
     "System.Void StbTrueTypeSharp.StbTrueType::stbrp_init_target(StbTrueTypeSharp.StbTrueType/stbrp_context*,System.Int32,System.Int32,StbTrueTypeSharp.StbTrueType/stbrp_node*,System.Int32)",
@@ -61,6 +81,22 @@
   "RedirectCalls": {
     "StbImageSharp.ImageResult StbImageSharp.ImageResult::FromStream(System.IO.Stream,StbImageSharp.ColorComponents)": "StbImageSharp.ImageResult ILBackport.Images.Png::FromStream(System.IO.Stream,StbImageSharp.ColorComponents)",
     "StbImageSharp.ImageResult StbImageSharp.ImageResult::FromMemory(System.Byte[],StbImageSharp.ColorComponents)": "StbImageSharp.ImageResult ILBackport.Images.Png::FromMemory(System.Byte[],StbImageSharp.ColorComponents)",
-    "T WindEngine.Text.Unicode.EngineTextResources::ReadStandalone(System.String,System.Func`2<System.ReadOnlyMemory`1<System.Byte>,T>)": "T ILBackport.Library::ReadEmbedded(System.String,System.Func`2<System.ReadOnlyMemory`1<System.Byte>,T>)"
+    "T WindEngine.Text.Unicode.EngineTextResources::ReadStandalone(System.String,System.Func`2<System.ReadOnlyMemory`1<System.Byte>,T>)": "T ILBackport.Library::ReadEmbedded(System.String,System.Func`2<System.ReadOnlyMemory`1<System.Byte>,T>)",
+    "System.Boolean WindEngine.Fonts.Rasterization.StbOutlines::Initialize(StbTrueTypeSharp.StbTrueType/stbtt_fontinfo,System.Span`1<System.Byte>,System.Int32)": "System.Boolean ILBackport.Fonts.StbOutlines::Initialize(StbTrueTypeSharp.StbTrueType/stbtt_fontinfo,System.Span`1<System.Byte>,System.Int32)",
+    "System.Void WindEngine.Fonts.Rasterization.StbOutlines::Detach(StbTrueTypeSharp.StbTrueType/stbtt_fontinfo)": "System.Void ILBackport.Fonts.StbOutlines::Detach(StbTrueTypeSharp.StbTrueType/stbtt_fontinfo)",
+    "System.Int32 WindEngine.Fonts.Rasterization.StbOutlines::Box(StbTrueTypeSharp.StbTrueType/stbtt_fontinfo,System.Int32,System.Int32&,System.Int32&,System.Int32&,System.Int32&)": "System.Int32 ILBackport.Fonts.StbOutlines::Box(StbTrueTypeSharp.StbTrueType/stbtt_fontinfo,System.Int32,System.Int32&,System.Int32&,System.Int32&,System.Int32&)",
+    "System.Void WindEngine.Fonts.Rasterization.StbOutlines::Measure(StbTrueTypeSharp.StbTrueType/stbtt_fontinfo,System.Int32,System.Single,System.Int32&,System.Int32&,System.Int32&,System.Int32&,System.Int32&,System.Int32&)": "System.Void ILBackport.Fonts.StbOutlines::Measure(StbTrueTypeSharp.StbTrueType/stbtt_fontinfo,System.Int32,System.Single,System.Int32&,System.Int32&,System.Int32&,System.Int32&,System.Int32&,System.Int32&)",
+    "System.Void WindEngine.Fonts.Rasterization.StbOutlines::Rasterize(StbTrueTypeSharp.StbTrueType/stbtt_fontinfo,System.Int32,System.Int32,System.Int32,System.Int32,System.Single,System.Int32,System.Int32,System.Span`1<System.Byte>,StbTrueTypeSharp.StbTrueType/stbtt_vertex[],System.Boolean)": "System.Void ILBackport.Fonts.StbOutlines::Rasterize(StbTrueTypeSharp.StbTrueType/stbtt_fontinfo,System.Int32,System.Int32,System.Int32,System.Int32,System.Single,System.Int32,System.Int32,System.Span`1<System.Byte>,StbTrueTypeSharp.StbTrueType/stbtt_vertex[],System.Boolean)"
+  },
+  "RejectBodies": {
+    "WindEngine.Fonts.FontFace": [
+      "LoadSvg"
+    ],
+    "WindEngine.Fonts.ColorGlyphs.FontBitmap": [
+      "FromImage"
+    ],
+    "WindEngine.Fonts.ColorGlyphs.TiffGlyphImage": [
+      "Decompress"
+    ]
   }
 }

@@ -18,7 +18,7 @@ try {
         if ($LASTEXITCODE) { throw "PEVerify failed on Nodes.dll" }
         & $pv.FullName ".\out\protocol\Pointer.dll" /nologo
         if ($LASTEXITCODE) { throw "PEVerify failed on Pointer.dll" }
-        foreach($file in 'Flipside.Game.dll','WindEngine.dll','ICSharpCode.SharpZipLib.dll','StbImageSharp.dll','ILBackport.Png.dll','StbTrueTypeSharp.dll','WindEngine.Fonts.Legacy.dll','Fonts.exe','NLayer.dll','Legacy.dll','Levels.dll','Replay.exe','Flipside.exe','WindEngine.Platforms.WinForms.dll') {
+        foreach($file in 'Flipside.Game.dll','WindEngine.dll','ICSharpCode.SharpZipLib.dll','StbImageSharp.dll','ILBackport.Png.dll','ILBackport.Outlines.dll','StbTrueTypeSharp.dll','WindEngine.Fonts.Legacy.dll','Fonts.exe','NLayer.dll','Legacy.dll','Levels.dll','Replay.exe','Flipside.exe','WindEngine.Platforms.WinForms.dll') {
             & $pv.FullName ".\out\win35\$file" /nologo
             if ($LASTEXITCODE) {throw "PEVerify failed on $file"}
         }

@@ -7,6 +7,7 @@
     <AssemblyPart x:Name="Levels" Source="Levels.dll" />
     <AssemblyPart x:Name="ICSharpCode.SharpZipLib" Source="ICSharpCode.SharpZipLib.dll" />
     <AssemblyPart x:Name="StbImageSharp" Source="StbImageSharp.dll" />
+    <AssemblyPart x:Name="ILBackport.Outlines" Source="ILBackport.Outlines.dll" />
     <AssemblyPart x:Name="ILBackport.Png" Source="ILBackport.Png.dll" />
     <AssemblyPart x:Name="StbTrueTypeSharp" Source="StbTrueTypeSharp.dll" />
     <AssemblyPart x:Name="WindEngine.Fonts.Legacy" Source="WindEngine.Fonts.Legacy.dll" />
