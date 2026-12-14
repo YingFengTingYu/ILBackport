@@ -4,7 +4,8 @@ param(
     [string]$PhoneRefs = "$PSScriptRoot\out\sdk\refs",
     [string]$Output,
     [switch]$PngOnly,
-    [switch]$All
+    [switch]$All,
+    [string]$EngineAssets
 )
 # Run after building the compiler, Legacy.dll, and the net10.0 engine.
 $ErrorActionPreference = 'Stop'
@@ -28,18 +29,21 @@ try {
         if ($LASTEXITCODE) { throw "Conversion failed for $InputPath" }
     }
 
-    dotnet build ports/Zstd -c Release -p:NuGetAudit=false
-    if ($LASTEXITCODE) { throw 'Zstandard decoder build failed' }
-    $zstd = Get-Content "profiles/$Target.json" -Raw | ConvertFrom-Json -AsHashtable
-    $zstd.CompatibleOnly = $false
-    Convert-Dependency "ports/Zstd/bin/Release/net10.0/ILBackport.Zstd.dll" $out $zstd
+    if (!$PngOnly) {
+        dotnet build ports/Zstd -c Release -p:NuGetAudit=false
+        if ($LASTEXITCODE) { throw 'Zstandard decoder build failed' }
+        $zstd = Get-Content "profiles/$Target.json" -Raw | ConvertFrom-Json -AsHashtable
+        $zstd.CompatibleOnly = $false
+        Convert-Dependency "ports/Zstd/bin/Release/net10.0/ILBackport.Zstd.dll" $out $zstd
+    }
 
     # Compile the managed PNG implementation against the modern dependencies.
     # Resolve each real runtime asset from NuGet's result, then lower in dependency order.
     dotnet build ports/Png -c Release
     if ($LASTEXITCODE) { throw 'PNG build failed' }
     $png = Get-Content "ports/Png/obj/project.assets.json" -Raw | ConvertFrom-Json -AsHashtable
-    $assets = Get-Content "$WindEngine\src\WindEngine\obj\project.assets.json" -Raw | ConvertFrom-Json -AsHashtable
+    if (!$EngineAssets) { $EngineAssets = "$WindEngine\src\WindEngine\obj\project.assets.json" }
+    $assets = Get-Content -LiteralPath $EngineAssets -Raw | ConvertFrom-Json -AsHashtable
     $packages = $assets.targets['net10.0']
     $imageKey = $packages.Keys | Where-Object { $_ -like 'StbImageSharp/*' }
     if (!$imageKey -or !$png.targets['net10.0'].ContainsKey($imageKey)) { throw 'PNG and WindEngine must reference the same StbImageSharp version' }
