@@ -18,7 +18,7 @@ public static class RunNodes
             array[3].Value = 41;
             var start = Address.Wrap(array, 8);
             var slice = Address.Add(start, 8);
-            if (Nodes.Local() != 42 || Nodes.Link(slice, -1, 2) != 42 ||
+            if (Nodes.StoreWord() != 7 || Nodes.Local() != 42 || Nodes.Link(slice, -1, 2) != 42 ||
                 array[3].Value != 42 || !Address.Same(array[0].Next, Address.Add(start, 24)))
                 throw new Exception("Pointer writeback");
             Throws<IndexOutOfRangeException>(() => Nodes.Link(slice, 0, 4));

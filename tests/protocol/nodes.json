@@ -1,4 +1,4 @@
 {
-  "Roots": ["Nodes::Local"],
+  "Roots": ["Nodes::Local", "Nodes::StoreWord"],
   "Borrow": { "Nodes::Increment": [0] }
 }

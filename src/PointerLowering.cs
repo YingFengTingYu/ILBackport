@@ -103,6 +103,9 @@ sealed partial class PointerLowering(ModuleDefinition module, Target target)
         // Compute source sizes while fields still have their original pointer types.
         foreach (var t in types.Where(t => t.IsValueType && !t.IsEnum && t.Fields.Any(f => !f.IsStatic)))
             Layout(t);
+        // Prove the lifetime before losing the source pointer element type.
+        foreach (var m in live)
+            if (OnlyStoresWords(m)) wordOutputs.Add(m);
         foreach (var f in fields)
         {
             if (f.FieldType is PointerType { ElementType: PointerType }) throw new InvalidDataException("Pointer-to-pointer field " + f);

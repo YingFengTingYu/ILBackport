@@ -26,5 +26,25 @@ public static unsafe class Nodes
         return Link(cells, 0, 2);
     }
 
+    static void Write(int count, int* words)
+    {
+        for (int i = 0; i < count; i++) words[i] = 7;
+    }
+    public static int StoreWord()
+    {
+        int word = 0;
+        Write(1, &word);
+        return word;
+    }
+
+    static int* saved;
+    static void Leak(int count, int* words) { if (count > 0) saved = words; }
+    public static int LeakWord()
+    {
+        int word = 3;
+        Leak(1, &word);
+        return *saved;
+    }
+
     public static long Escape(Node* pointer) => (long)pointer;
 }

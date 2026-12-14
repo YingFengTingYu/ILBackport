@@ -3,6 +3,55 @@ using Mono.Cecil.Cil;
 
 sealed partial class PointerLowering
 {
+    readonly HashSet<MethodDefinition> wordOutputs = [];
+
+    // A one-element caller temporary is safe only if every use of the last
+    // parameter ends directly in a word store. Reject aliases, forwarding,
+    // reads of the pointer value, and branches while the address is live.
+    static bool OnlyStoresWords(MethodDefinition method)
+    {
+        if (!method.IsStatic || !method.HasBody || method.Parameters.Count < 2 ||
+            method.ReturnType.MetadataType != MetadataType.Void ||
+            method.Parameters[^2].ParameterType.MetadataType != MetadataType.Int32 ||
+            method.Parameters[^1].ParameterType is not PointerType { ElementType.MetadataType: MetadataType.Int32 or MetadataType.UInt32 })
+            return false;
+        var output = method.Parameters[^1];
+        bool found = false;
+        foreach (var i in method.Body.Instructions)
+        {
+            if (i.Operand != output && !(i.OpCode.Code is >= Code.Ldarg_0 and <= Code.Ldarg_3 &&
+                i.OpCode.Code - Code.Ldarg_0 == output.Index)) continue;
+            if (i.OpCode.Code is not (Code.Ldarg or Code.Ldarg_S or >= Code.Ldarg_0 and <= Code.Ldarg_3))
+                return false;
+            found = true;
+            int above = 0;
+            for (var step = i.Next; ; step = step.Next)
+            {
+                if (step == null) return false;
+                if (step.OpCode == OpCodes.Stind_I4 && above == 1) break;
+                if (step.OpCode == OpCodes.Add && above == 1) { above = 0; continue; }
+                if (step.OpCode == OpCodes.Call && step.Operand is MethodReference { HasThis: false } call &&
+                    call.ReturnType.MetadataType is MetadataType.Int32 or MetadataType.UInt32 && above >= call.Parameters.Count)
+                {
+                    above += 1 - call.Parameters.Count;
+                    continue;
+                }
+                if (step.OpCode.FlowControl != FlowControl.Next) return false;
+                int pop = step.OpCode.StackBehaviourPop switch
+                {
+                    StackBehaviour.Pop0 => 0,
+                    StackBehaviour.Pop1 or StackBehaviour.Popi => 1,
+                    StackBehaviour.Pop1_pop1 or StackBehaviour.Popi_popi => 2,
+                    _ => -1
+                };
+                if (pop < 0 || pop > above || step.OpCode.StackBehaviourPush is not (StackBehaviour.Push1 or StackBehaviour.Pushi))
+                    return false;
+                above += 1 - pop;
+            }
+        }
+        return found;
+    }
+
     enum Kind { Value, Address, Reference }
     static Kind Classify(TypeReference t) => t.FullName == "ILBackport.Address" ? Kind.Address :
         t.IsByReference ? Kind.Reference : Kind.Value;
@@ -164,8 +213,7 @@ sealed partial class PointerLowering
                     // A counted output buffer of length one may point to an
                     // independent local instead of an allocated array. Project
                     // the value for this synchronous call and write it back.
-                    if (code == Code.Call && callee is MethodDefinition && !callee.HasThis &&
-                        callee.ReturnType.MetadataType == MetadataType.Void && callee.Parameters.Count >= 2 &&
+                    if (code == Code.Call && callee is MethodDefinition local && wordOutputs.Contains(local) &&
                         Classify(callee.Parameters[^1].ParameterType) == Kind.Address &&
                         callee.Parameters[^2].ParameterType.MetadataType == MetadataType.Int32 &&
                         i.Previous?.OpCode == OpCodes.Conv_U && i.Previous.Previous is
