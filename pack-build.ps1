@@ -1,12 +1,17 @@
-param([string]$WindEngine="$PSScriptRoot\..\WindEngine",[string]$Feed="$PSScriptRoot\out\feed")
+param([string]$Feed="$PSScriptRoot\out\feed")
+$ErrorActionPreference = 'Stop'
 Push-Location $PSScriptRoot
 try {
-    . .\tests\d3d9\common.ps1
-    $here = (New-Item -ItemType Directory -Path "out\pack-$([guid]::NewGuid().ToString('N'))").FullName
-    $src = Export-Engine $WindEngine $here
-    dotnet restore "$src\src\WindEngine" -p:NuGetAudit=false
-    Assert-Exit 'Core support inputs'
-    & .\tests\d3d9\support.ps1 $src "$here\support"
-    dotnet pack build\ILBackport.Build.csproj -c Release "-p:SupportDir=$here\support" -o $Feed
-    Assert-Exit 'ILBackport.Build'
+    $support = (New-Item -ItemType Directory -Path "out\pack-$([guid]::NewGuid().ToString('N'))").FullName
+    $fx = "$env:WINDIR\Microsoft.NET\Framework\v2.0.50727"
+    $ref = "$([Environment]::GetFolderPath('ProgramFilesX86'))\Reference Assemblies\Microsoft\Framework\v3.5"
+    $csc = "$env:ProgramFiles\dotnet\sdk\$(dotnet --version)\Roslyn\bincore\csc.dll"
+    dotnet build src -c Release
+    if ($LASTEXITCODE) { throw 'Could not build the converter' }
+    dotnet $csc /nologo /noconfig /nostdlib /optimize+ /langversion:12 /target:library /unsafe- `
+        "/r:$fx\mscorlib.dll" "/r:$fx\System.dll" "/r:$fx\System.Xml.dll" "/r:$ref\System.Core.dll" `
+        "/r:$ref\System.Xml.Linq.dll" "/out:$support\Legacy.dll" (Get-ChildItem runtime\*.cs).FullName
+    if ($LASTEXITCODE) { throw 'Could not build the CLR 2 runtime' }
+    dotnet pack build\ILBackport.Build.csproj -c Release "-p:SupportDir=$support" -o $Feed
+    if ($LASTEXITCODE) { throw 'Could not pack ILBackport.Build' }
 } finally { Pop-Location }

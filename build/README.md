@@ -1,16 +1,51 @@
-# ILBackport.Build 0.1.0
+# ILBackport.Build
 
-在现代构建机上使用 .NET 10 SDK、Windows CLR 2 和 .NET Framework 3.5 引用程序集。每个需要转换的项目直接引用本地构建包。
+Build a .NET Framework 3.5 copy of a .NET 10 class library. The converter runs after the normal build and rewrites supported IL and framework calls for CLR 2. Your existing .NET 10 output stays in place.
+
+**Preview for Windows.** Install the .NET 10 SDK, enable .NET Framework 3.5, and install the 3.5 reference assemblies on the build machine. The target machine needs .NET Framework 3.5.
+
+## Try it
+
+Run `dotnet new classlib -n Scores -f net10.0`. Add the following inside the `Project` element of `Scores/Scores.csproj`. You can also use an existing `net10.0` or `net10.0-windows` class library.
 
 ```xml
 <PropertyGroup>
   <ILBackportTarget>net35</ILBackportTarget>
 </PropertyGroup>
 <ItemGroup>
-  <PackageReference Include="ILBackport.Build" Version="0.1.0" PrivateAssets="all" />
+  <PackageReference Include="ILBackport.Build" Version="0.1.0-preview.1" PrivateAssets="all" />
 </ItemGroup>
 ```
 
-输出目录为 `bin/Release/ilbackport/<现代 TFM>/net35/<程序集名>/`。宿主直接编译为 3.5，使用此目录中的 DLL。原项目仍以 net10.0 或 net10.0-windows 构建。保留项目引用关系以便先转换依赖，再转换消费方。
+Replace `Scores/Class1.cs` with this code.
 
-内置配置适用 WindEngine e10c376 的 2D 子集、同版 Direct3D9 以及 Flipside.Game ece3405。其他项目默认使用严格转换，`ILBackportProfile` 可以指定自定义 JSON。设计时构建跳过转换。仅在受信任的桌面应用中使用原生互操作选项，详细限制见仓库验收记录。
+```csharp
+public static class Score
+{
+    public static int Limit(int value) => System.Math.Clamp(value, 0, 100);
+}
+```
+
+Run `dotnet build Scores -c Release` from the parent directory. In the project directory you will find these files.
+
+| Path | Contents |
+| --- | --- |
+| `bin/Release/net10.0/Scores.dll` | Original library |
+| `bin/Release/ilbackport/net10.0/net35/Scores/Scores.dll` | Converted library |
+| `bin/Release/ilbackport/net10.0/net35/Scores/Legacy.dll` | Compatibility runtime, including the implementation used by `Math.Clamp` |
+
+Reference the converted `Scores.dll` and `Legacy.dll` in a .NET Framework 3.5 application. Calling `Score.Limit(123)` should return `100`. For deployment, copy the DLLs listed in the `Outputs` section of `build.json` and include the license for the runtime. The build tool runs only on the build machine.
+
+## Dependencies and diagnostics
+
+- For project dependencies, keep the modern `ProjectReference` and opt in each project. List referenced assembly names in the consuming project's JSON profile, for example `{"Target":"net35","References":["Shared"]}`. Set `ILBackportProfile` to the path of that file.
+- To supply an existing CLR 2 helper, list its assembly name in `References` and add an `ILBackportSupport` item pointing to its DLL. External packages require compatible assemblies or explicit adaptations.
+- Set `ILBackportClrDir` and `ILBackportRefDir` if your CLR 2 and .NET Framework 3.5 reference assemblies are outside the default Windows locations.
+- Conversion is opt-in. Leave `ILBackportTarget` unset to skip it. Design-time builds skip conversion. A successful build can reuse outputs after checking input and output hashes.
+- The default profile checks the entire assembly. Unsupported IL, missing target APIs or stale project dependencies fail the build. Check the build log and the `*.dll.report.json` file when available. Use only outputs from a successful build.
+
+This preview supports a subset of modern .NET. Reflection, native layouts and asynchronous behavior need application-level testing on CLR 2. Strong-named inputs are rejected by default.
+
+## License
+
+MIT. The package includes `LICENSE` for ILBackport and `LICENSE.Mono.Cecil.txt` for the bundled build-time copy of Mono.Cecil 0.11.6.

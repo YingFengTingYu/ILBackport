@@ -2,8 +2,16 @@
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <PackageId>ILBackport.Build</PackageId>
-    <Version>0.1.0</Version>
-    <Description>Build-time IL backport for explicitly profiled CLR 2 applications.</Description>
+    <Version>0.1.0-preview.1</Version>
+    <Authors>YingFengTingYu</Authors>
+    <Copyright>Copyright (c) 2026 YingFengTingYu</Copyright>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/YingFengTingYu/ILBackport</PackageProjectUrl>
+    <RepositoryUrl>$(PackageProjectUrl)</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageTags>msbuild;il;cil;backport;net35;dotnet-framework;clr2</PackageTags>
+    <Description>Opt-in MSBuild task for rewriting supported .NET 10 libraries to run on .NET Framework 3.5 (CLR 2). Builds a separate output and checks references against the target framework.</Description>
+    <PackageReleaseNotes>First preview for Windows. Includes strict net35 conversion, JSON profiles, explicit support assemblies, and incremental builds.</PackageReleaseNotes>
     <IncludeBuildOutput>false</IncludeBuildOutput>
     <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
     <NuGetAudit>false</NuGetAudit>
@@ -11,19 +19,15 @@
     <NoWarn>$(NoWarn);NU5100</NoWarn>
   </PropertyGroup>
   <ItemGroup>
-    <None Include="README.md" Pack="true" PackagePath="" />
+    <None Include="../LICENSE;README.md;LICENSE.Mono.Cecil.txt" Pack="true" PackagePath="" />
     <None Include="ILBackport.Build.targets" Pack="true" PackagePath="build/" />
     <None Include="../src/bin/Release/net10.0/ILBackport.dll;../src/bin/Release/net10.0/Mono.Cecil.dll;../src/bin/Release/net10.0/ILBackport.deps.json;../src/bin/Release/net10.0/ILBackport.runtimeconfig.json"
           Pack="true" PackagePath="tools/net10.0/" />
-    <None Include="$(SupportDir)/*.dll;$(SupportDir)/*.txt;$(SupportDir)/StbImageSharp.md" Condition="'$(SupportDir)' != ''"
-          Pack="true" PackagePath="tools/net35/" />
-    <None Include="../profiles/d3d9-core.json" Pack="true" PackagePath="tools/profiles/WindEngine.json" />
-    <None Include="../profiles/d3d9.json" Pack="true" PackagePath="tools/profiles/WindEngine.Graphics.Direct3D9.json" />
-    <None Include="../flipside/net35.json" Pack="true" PackagePath="tools/profiles/Flipside.Game.json" />
+    <None Include="$(SupportDir)/Legacy.dll" Pack="true" PackagePath="tools/net35/" />
     <None Include="default.json" Pack="true" PackagePath="tools/profiles/" />
   </ItemGroup>
   <Target Name="ValidateSupport" BeforeTargets="GenerateNuspec">
-    <Error Condition="!Exists('$(SupportDir)/Legacy.dll') or !Exists('$(SupportDir)/ILBackport.Desktop.dll')"
-           Text="Use pack-build.ps1 to prepare the matching CLR 2 support assemblies." />
+    <Error Condition="'$(SupportDir)' == '' or !Exists('$(SupportDir)/Legacy.dll')"
+           Text="Use pack-build.ps1 to prepare the matching CLR 2 support assembly." />
   </Target>
 </Project>

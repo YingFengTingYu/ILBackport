@@ -1,0 +1,35 @@
+# 从源码运行转换器
+
+从仓库根目录用 PowerShell 7 运行。需要 Windows 和 .NET 10 SDK。`net35` 需要 CLR 2 和 3.5 引用程序集，`wp7` 需要手机 SDK 引用程序集，`netstandard2.0` 使用 NuGet 还原的目标引用。后两个目标目前只在源码工具中提供。
+
+## 单个程序集
+
+```powershell
+.\convert.ps1 .\Example.dll .\out\example35 net35
+.\convert.ps1 .\Example.dll .\out\example71 wp7 -PhoneRefs .\out\sdk\refs
+.\convert.ps1 .\Example.dll .\out\example20 netstandard2.0
+```
+
+命令构建编译器和相应的 `Legacy.dll`。先转换依赖，再通过 `-Reference` 传入已转换的 DLL 或为目标平台编写的适配 DLL。每种目标请使用独立的输出目录，避免覆盖其他目标的运行库。可以用 `-TypeMap @{ 'Source.Type' = 'Target.Type' }` 增补映射，用 `-Include` 指定入口类型并保留其静态依赖闭包，用 `-Exclude` 删除由适配器接管的类型。`-DropResources` 可显式去掉程序集资源。
+
+用 `-RedirectCalls` 将静态调用重定向到 `Legacy.dll` 或 `-Reference` 中的公开静态方法。键和值都是完成类型映射后的 Cecil 方法签名，包含返回类型和参数类型。转换器检查参数和返回值的程序集身份，保留泛型方法的实参，拒绝目标不唯一、签名不匹配、带额外泛型约束或未命中的配置。方法定义和其他重载保持原样。`-OmitMembers` 接受类型名到成员列表的映射。例如，协议测试使用以下配置。
+
+```powershell
+$redirect = @{
+    'System.Int32 Probe::Pick(System.Int32,System.Int32,System.Int32)' = 'System.Int32 ILBackport.Library::Clamp(System.Int32,System.Int32,System.Int32)'
+}
+.\convert.ps1 .\out\protocol\source\Probe.dll .\out\example35 net35 -RedirectCalls $redirect -OmitMembers @{ Probe = @('Excluded') }
+```
+
+默认严格模式会在有不兼容项时返回失败，输出 `*.dll.report.json`，不写本次 DLL。已存在的旧文件不代表本次成功。`-CompatibleOnly` 才会输出通过静态检查及传递依赖检查的类型组。每个顶层类型和它的嵌套类型视为一组，计数包含 `<Module>` 和编译器生成类型。报告列出可保留类型、直接阻塞的成员或指令，以及依赖了阻塞类型的其他类型。静态检查无法覆盖反射查找、运行时布局和程序语义。
+
+若直接调用 `dotnet src/bin/Release/net10.0/ILBackport.dll`，五个参数依次为输入 DLL、已有目标运行库的输出目录、目标核心库目录、扩展引用目录和配置 JSON 或目标名。 `profiles/<目标>.json` 是 `convert.ps1` 的基础配置。`verify` 子命令接受包含目标 DLL 的目录、手机引用目录和不带扩展名的程序集名列表。
+
+## 指针与裁剪
+
+- `BytePointers` 先检查方法的求值栈，再改写确认来自 `&byteArray[index]`、`stackalloc byte[n]` 或 `NativeMemory.Alloc(n)` 的局部字节指针。`BytePointer` 保存数组与偏移，支持部分整数循环、加减、按字节读写和 `finally` 内的释放。允许偏移恰好等于数组长度，解引用需要有效下标。`Free` 释放指令上的引用，存储由 GC 回收。内存会清零。数组长度受 `Int32` 和运行时限制。该模式只处理局部指针。跨方法传递需要下面的独立配置。
+- `ArrayBuffers` 用类型和私有字段指定拥有 `SafeHandle` 的字节 `MemoryManager`。目前只处理部分分配、取视图、取地址和释放形态，遇到不认识的句柄操作会报错。保留锁、代次和失效通知。旧平台没有原生固定内存槽。`Memory` 及其切片在每次取得 `Span` 时检查所属代次，已借出的 `Span` 和数组地址必须在复用前用完。
+- `OmitMembers` 可按名称或完整签名裁剪，`static:*` 选择非构造的静态方法。实例构造函数只允许按完整签名显式删除，且需保留另一个实例构造函数。列出的类型内自动移除依赖这些成员的方法，其他直接调用者标为阻塞。报告的 `OmittedMembers` 包含裁剪项，`Dependencies` 给出类型组之间的边。`CopyCasts` 和 `WriteBackCasts` 只用于核实过的调用方。前者允许拷贝只读输入，后者在紧随其后的同步调用正常返回时写回。临时视图不会持续与源共享存储，调用期间的并发观察和异常退出时的部分写入不受支持。
+- 强名称输入默认拒绝。`-UnsignedCopy` 允许在单独目录生成无签名的本地副本，依赖它的程序集要重新绑定。
+
+跨方法的指针转换需要 `-PointerSubset` 和显式入口。参见 [最小配置](../tests/protocol/nodes.json) 和 [对应的源代码](../tests/protocol/Nodes.cs)。此模式会重写签名，仅适用于可信输入和已知内存布局。运行 `.\test-protocol.ps1` 可检查成功转换以及应被拒绝的操作。
