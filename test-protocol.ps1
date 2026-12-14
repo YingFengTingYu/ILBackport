@@ -16,11 +16,21 @@ try {
     $common=@($csc,'/nologo','/noconfig','/nostdlib','/unsafe-','/optimize+','/langversion:12')
     $classic=$common+@("/r:$fx\mscorlib.dll","/r:$fx\System.dll","/r:$ref\System.Core.dll","/r:$fx\System.Xml.dll","/r:$ref\System.Xml.Linq.dll")
     Invoke-Checked ($common+@("/r:$modern\System.Runtime.dll","/r:$modern\System.Memory.dll",'/target:library',"/out:$path\source\Probe.dll",'tests\protocol\Probe.cs'))
-    Invoke-Checked ($classic+@('/target:library',"/out:$path\Legacy.dll")+(Get-ChildItem runtime\*.cs).FullName)
-    Invoke-Checked @('build','src','-c','Release')
-    Invoke-Checked @('src\bin\Release\net10.0\ILBackport.dll',"$path\source\Probe.dll",$path,$fx,$ref,'net35')
+    $redirect = @{
+        'System.Int32 Probe::Pick(System.Int32,System.Int32,System.Int32)' = 'System.Int32 ILBackport.Library::Clamp(System.Int32,System.Int32,System.Int32)'
+    }
+    .\convert.ps1 "$path\source\Probe.dll" $path net35 -RedirectCalls $redirect -OmitMembers @{ Probe = @('Excluded') }
     # Only the .NET 10 input fixtures use unsafe. The output and runner are verified on CLR 2.
     $compiler='src\bin\Release\net10.0\ILBackport.dll'
+    $bad = Get-Content "$path\Probe.dll.profile.json" -Raw | ConvertFrom-Json -AsHashtable
+    $bad.RedirectCalls['System.Int32 Probe::Pick(System.Int32,System.Int32,System.Int32)'] = 'System.Single ILBackport.Library::Clamp(System.Single,System.Single,System.Single)'
+    $bad | ConvertTo-Json -Depth 8 | Set-Content "$path\bad-redirect.json"
+    $before = (Get-FileHash "$path\Probe.dll").Hash
+    dotnet $compiler "$path\source\Probe.dll" $path $fx $ref "$path\bad-redirect.json" 2> "$path\bad-redirect.log"
+    if ($LASTEXITCODE -ne 1 -or !(Select-String -Path "$path\bad-redirect.log" -SimpleMatch 'Invalid static redirection') -or
+        (Get-FileHash "$path\Probe.dll").Hash -ne $before) {
+        throw 'Expected rejection of an incompatible redirection without overwriting the existing DLL'
+    }
     foreach ($fixture in 'Pointer','Escape') {
         Invoke-Checked ($common+@('/unsafe+',"/r:$modern\System.Runtime.dll","/r:$modern\System.Runtime.InteropServices.dll",'/target:library',"/out:$path\source\$fixture.dll","tests\protocol\$fixture.cs"))
     }

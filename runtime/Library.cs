@@ -96,10 +96,13 @@ namespace ILBackport
     public interface ISpanReader { int Read(Span<byte> buffer); }
     public interface ISpanWriter { void Write(ReadOnlySpan<byte> buffer); }
 
-    public static class Library
+    public static partial class Library
     {
 #if WP7
         public static Sequence<T> ToList<T>(System.Collections.Generic.IEnumerable<T> items) => new Sequence<T>(items);
+#endif
+#if !NETSTANDARD2_0
+        public static IList<T> SegmentAsList<T>(ArraySegment<T> segment) => new SegmentList<T>(segment);
 #endif
         public static string Create(IFormatProvider provider, ref DefaultInterpolatedStringHandler handler) => handler.ToStringAndClear();
         public static void ThrowIfNegativeOrZero<T>(T x, string name) where T : IComparable<T>

@@ -11,6 +11,7 @@ static class MemberSelection
         if (profile.OmitMembers.Count == 0) return [];
         var omitted = new HashSet<MemberReference>();
         var selected = new HashSet<TypeDefinition>();
+        var explicitConstructors = new HashSet<MethodDefinition>();
         foreach (var (name, exclusions) in profile.OmitMembers)
         {
             var t = module.GetType(name) ?? throw new InvalidDataException("Missing type " + name);
@@ -21,7 +22,17 @@ static class MemberSelection
                     (exclusion == "static:*" && m.IsStatic && !m.IsConstructor)).Cast<MemberReference>()
                     .Concat(t.Fields.Where(f => f.Name == exclusion)).ToArray();
                 if (found.Length == 0) throw new InvalidDataException($"Missing {name}::{exclusion}");
-                foreach (var member in found) omitted.Add(member);
+                foreach (var member in found)
+                {
+                    // Only exact, explicit overload exclusions. Never remove
+                    // the sole instance constructor or infer constructor removal
+                    // from another excluded member.
+                    if (member is MethodDefinition { IsConstructor: true, IsStatic: false } ctor &&
+                        exclusion == ctor.FullName && t.Methods.Any(m => m.IsConstructor && !m.IsStatic &&
+                            m != ctor && !exclusions.Contains(m.FullName) && !exclusions.Contains(m.Name)))
+                        explicitConstructors.Add(ctor);
+                    omitted.Add(member);
+                }
             }
         }
         var callers = new Dictionary<MemberReference,List<MethodDefinition>>();
@@ -71,7 +82,7 @@ static class MemberSelection
         var queue = new Queue<MemberReference>(omitted);
         while (queue.TryDequeue(out var member))
         {
-            if (member is MethodDefinition { IsVirtual: true } or MethodDefinition { IsConstructor: true })
+            if (member is MethodDefinition m && (m.IsVirtual || m.IsConstructor && !explicitConstructors.Contains(m)))
                 throw new InvalidDataException("Cannot omit a constructor or virtual slot: " + member);
             if (!callers.TryGetValue(member, out var uses)) continue;
             foreach (var caller in uses)

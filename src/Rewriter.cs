@@ -2,7 +2,7 @@ using Mono.Cecil;
 using Mono.Cecil.Cil;
 
 
-sealed class Rewriter(ModuleDefinition module, Target target, Profile profile)
+sealed partial class Rewriter(ModuleDefinition module, Target target, Profile profile)
 {
     static string Key(TypeReference t) => t switch
     {
@@ -17,8 +17,20 @@ sealed class Rewriter(ModuleDefinition module, Target target, Profile profile)
     {
         var body = owner.Body;
         Changes += BytePointers.Lower(module, target, owner);
+        if (profile.Target != "netstandard2.0") LowerStringLookup(owner);
         foreach (var ins in body.Instructions.ToArray())
         {
+            if (profile.Target != "netstandard2.0" && ins.OpCode == OpCodes.Box &&
+                ins.Operand is GenericInstanceType range && range.ElementType.FullName == "System.ArraySegment`1" &&
+                SegmentConsumer(owner, ins.Next, range.GenericArguments[0]))
+            {
+                var adapter = new GenericInstanceMethod(module.ImportReference(library.Methods.Single(m => m.Name == "SegmentAsList")));
+                adapter.GenericArguments.Add(range.GenericArguments[0]);
+                ins.OpCode = OpCodes.Call;
+                ins.Operand = adapter;
+                Changes++;
+                continue;
+            }
             // Expanded buffers can push existing branch targets beyond sbyte range.
             if (ins.OpCode.OperandType == OperandType.ShortInlineBrTarget)
                 ins.OpCode = LongBranch[ins.OpCode.Code];
@@ -174,9 +186,25 @@ sealed class Rewriter(ModuleDefinition module, Target target, Profile profile)
                     continue;
                 }
             }
+            if (ins.OpCode == OpCodes.Newobj && type == "System.String" && def.Parameters.Count == 1 &&
+                def.Parameters[0].ParameterType.FullName == "System.ReadOnlySpan`1<System.Char>")
+            {
+                ins.OpCode = OpCodes.Call;
+                ins.Operand = module.ImportReference(library.Methods.Single(m => m.Name == "SpanString"));
+                Changes++;
+                continue;
+            }
             string? helper = (type, name) switch
             {
+                ("System.Text.Encoding", "get_ASCII") => "get_Ascii",
                 ("System.Text.Encoding", "GetString") => name,
+                ("System.Char", "IsAsciiDigit" or "IsAsciiLetter" or "IsAsciiLetterOrDigit" or "IsHighSurrogate" or "IsLowSurrogate") => name,
+                ("System.Text.StringBuilder", "Append") when def.Parameters.Count == 1 => name,
+                ("System.Text.StringBuilder", "Equals") => "BuilderEquals",
+                ("System.String", "Concat") => name,
+                ("System.Int32", "TryParse") => name,
+                ("System.Linq.Enumerable", "ToHashSet" or "Order") => name,
+                ("System.Enum", "GetValues") => name,
                 ("System.Threading.Monitor", "Enter") => name,
                 ("System.String" or "System.MemoryExtensions", "EnumerateRunes") => name,
                 ("System.String", "IsNullOrWhiteSpace" or "Contains" or "StartsWith" or "EndsWith" or "Trim" or "TrimEnd" or "TrimStart") => name,
@@ -189,7 +217,7 @@ sealed class Rewriter(ModuleDefinition module, Target target, Profile profile)
                 ("System.ArgumentOutOfRangeException" or "System.ObjectDisposedException" or "System.ArgumentException", _) when name.StartsWith("ThrowIf", StringComparison.Ordinal) => name,
                 ("System.Single" or "System.Double", "IsFinite") => name,
                 ("System.Environment", "get_CurrentManagedThreadId") => name,
-                ("System.Array", "Fill" or "Empty" or "Sort") => name,
+                ("System.Array", "Fill" or "Empty" or "Sort" or "Reverse" or "ConvertAll") => name,
                 ("System.BitConverter", "DoubleToUInt64Bits") => name,
                 ("System.Double", "TryParse") => name,
                 ("System.MemoryExtensions", "AsSpan") when def.Parameters.Count == 2 && def.Parameters[1].ParameterType.FullName == "System.Range" => name,
@@ -226,6 +254,26 @@ sealed class Rewriter(ModuleDefinition module, Target target, Profile profile)
             ins.Operand = call;
             Changes++;
         }
+    }
+
+    // Do not change boxes consumed as object (including subsequent unboxing).
+    static bool SegmentConsumer(MethodDefinition owner, Instruction? next, TypeReference element)
+    {
+        TypeReference? expected = next?.OpCode.Code switch
+        {
+            Code.Ret => owner.ReturnType,
+            Code.Call or Code.Callvirt or Code.Newobj when next.Operand is MethodReference call && call.Parameters.Count > 0
+                => call.Parameters[^1].ParameterType,
+            Code.Stfld or Code.Stsfld when next.Operand is FieldReference f => f.FieldType,
+            Code.Stloc or Code.Stloc_S when next.Operand is VariableDefinition v => v.VariableType,
+            >= Code.Stloc_0 and <= Code.Stloc_3 => owner.Body.Variables[next.OpCode.Code - Code.Stloc_0].VariableType,
+            _ => null
+        };
+        return expected is GenericInstanceType g && g.GenericArguments.Count == 1 &&
+            g.GenericArguments[0].FullName == element.FullName &&
+            g.ElementType.FullName is "System.Collections.Generic.IList`1" or "System.Collections.Generic.ICollection`1"
+                or "System.Collections.Generic.IEnumerable`1" or "System.Collections.Generic.IReadOnlyList`1"
+                or "System.Collections.Generic.IReadOnlyCollection`1";
     }
 
     // Opt-in projections only. For a writable projection the temporary must
@@ -350,7 +398,7 @@ sealed class Rewriter(ModuleDefinition module, Target target, Profile profile)
 
     void LowerStackBuffer(Instruction alloc, MethodDefinition owner)
     {
-        if (alloc.Next.OpCode == OpCodes.Dup && InitializedBuffer(alloc, owner)) { Changes++; return; }
+        if (alloc.Next.OpCode == OpCodes.Dup && (InitializedBuffer(alloc, owner) || PrimitiveBuffer(alloc, owner))) { Changes++; return; }
         // Roslyn emits byte count, conv.u, localloc, element count, newobj Span<T>(void*, int).
         // Require the complete pattern. Unknown pointer flows must fail the build.
         var size = alloc.Previous.Previous;

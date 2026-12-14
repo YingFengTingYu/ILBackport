@@ -18,8 +18,54 @@ try {
         $out = "$PSScriptRoot\out\win35"
     }
     $tool = 'src\bin\Release\net10.0\ILBackport.dll'
+    function Convert-Dependency([string]$InputPath, [string]$Destination, [hashtable]$Profile) {
+        $config = Join-Path $Destination ([IO.Path]::GetFileNameWithoutExtension($InputPath) + '.json')
+        $Profile | ConvertTo-Json -Depth 6 | Set-Content $config
+        dotnet $tool $InputPath $Destination $core $refs $config
+        if ($LASTEXITCODE) { throw "Conversion failed for $InputPath" }
+    }
+
+    # Compile the managed PNG implementation against the modern dependencies.
+    # Resolve each real runtime asset from NuGet's result, then lower in dependency order.
+    dotnet build ports/Png -c Release
+    if ($LASTEXITCODE) { throw 'PNG build failed' }
+    $png = Get-Content "ports/Png/obj/project.assets.json" -Raw | ConvertFrom-Json -AsHashtable
     $assets = Get-Content "$WindEngine\src\WindEngine\obj\project.assets.json" -Raw | ConvertFrom-Json -AsHashtable
     $packages = $assets.targets['net10.0']
+    $imageKey = $packages.Keys | Where-Object { $_ -like 'StbImageSharp/*' }
+    if (!$imageKey -or !$png.targets['net10.0'].ContainsKey($imageKey)) { throw 'PNG and WindEngine must reference the same StbImageSharp version' }
+    foreach ($key in 'SharpZipLib/1.4.2', $imageKey) {
+        $lib = $png.targets['net10.0'][$key].runtime.Keys | Select-Object -First 1
+        $source = $png.packageFolders.Keys | ForEach-Object {
+            Join-Path $_ $png.libraries[$key].path $lib
+        } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+        if (!$source) { throw "Missing package asset $key/$lib" }
+        $profile = Get-Content "profiles/$Target.json" -Raw | ConvertFrom-Json -AsHashtable
+        $profile.CompatibleOnly = $false
+        $profile.UnsignedCopy = $true
+        $profile.OmitMembers = @{}
+        if ($key -eq $imageKey) {
+            $profile.Include = @('StbImageSharp.ImageResult')
+            $profile.OmitMembers['StbImageSharp.ImageResult'] = @('FromResult','FromStream','FromMemory','AnimatedGifFramesFromStream')
+        } else {
+            $profile.Include = @('ICSharpCode.SharpZipLib.Zip.Compression.Inflater')
+            if ($Target -eq 'wp7') {
+                foreach ($name in 'SharpZipBaseException','StreamDecodingException','ValueOutOfRangeException') {
+                    $type = "ICSharpCode.SharpZipLib.$name"
+                    $profile.OmitMembers[$type] = @("System.Void ${type}::.ctor(System.Runtime.Serialization.SerializationInfo,System.Runtime.Serialization.StreamingContext)")
+                }
+            }
+        }
+        Write-Host "$key $lib"
+        Convert-Dependency $source $out $profile
+    }
+    $profile = Get-Content "profiles/$Target.json" -Raw | ConvertFrom-Json -AsHashtable
+    $profile.CompatibleOnly = $false
+    $profile.References = @('ICSharpCode.SharpZipLib','StbImageSharp')
+    Convert-Dependency "ports/Png/bin/Release/net10.0/ILBackport.Png.dll" $out $profile
+    Copy-Item ports/Png/LICENSE.SharpZipLib.txt $out -Force
+    Copy-Item "$WindEngine\licenses\components\StbImageSharp\stb-LICENSE.txt" "$out\LICENSE.StbImageSharp.txt" -Force
+    Copy-Item "$WindEngine\licenses\components\StbImageSharp\README.md" "$out\StbImageSharp.md" -Force
     $partial = "$out\partial"
     if ($All) {
         $null = New-Item -Type Directory -Force $partial
@@ -45,11 +91,8 @@ try {
                 Join-Path $_ $assets.libraries[$key].path $lib
             } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
             if (!$inputFile) { throw "Missing package asset $key/$lib" }
-            $config = Join-Path $dest ([IO.Path]::GetFileNameWithoutExtension($lib) + '.json')
-            $profile | ConvertTo-Json -Depth 6 | Set-Content $config
             Write-Host "$key $lib"
-            dotnet $tool $inputFile $dest $core $refs $config
-            if ($LASTEXITCODE) { throw "Conversion failed for $key" }
+            Convert-Dependency $inputFile $dest $profile
         }
     }
     Copy-Item "$WindEngine\licenses\components\NLayer\LICENSE.NLayer.txt" $out -Force

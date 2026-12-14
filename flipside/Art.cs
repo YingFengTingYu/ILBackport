@@ -1,12 +1,8 @@
 using System;
 using System.Collections.Generic;
-#if !WP7 && !PHONE_RESOURCES
-using System.Drawing;
-using System.Drawing.Imaging;
-#endif
+using WindEngine.Graphics.Imaging;
 using System.Globalization;
 using System.IO;
-using System.Runtime.InteropServices;
 using Flipside.Game;
 
 namespace Flipside.Desktop
@@ -18,15 +14,8 @@ namespace Flipside.Desktop
         public int[] Pixels;
         public Picture(byte[] png)
         {
-            using (var stream = new MemoryStream(png, false))
-            using (var image = new Bitmap(stream))
-            {
-                Width = image.Width; Height = image.Height;
-                Pixels = new int[Width * Height];
-                var b = image.LockBits(new Rectangle(0, 0, Width, Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
-                try { Marshal.Copy(b.Scan0, Pixels, 0, Pixels.Length); }
-                finally { image.UnlockBits(b); }
-            }
+            if (!ImagePixels.TryDecode(png, out Width, out Height, out Pixels, out string error))
+                throw new InvalidDataException(error);
         }
     }
 
@@ -73,10 +62,10 @@ namespace Flipside.Desktop
 #endif
             {
 #if WP7 || PHONE_RESOURCES
-                if (r.ReadString() != "FLIP71/1") throw new IOException();
+                if (r.ReadString() != "FLIP71/2") throw new IOException();
                 var images = new Picture[r.ReadInt32()];
                 var cache = new Picture.Cache();
-                for (int i = 0; i < images.Length; i++) images[i] = new Picture(cache, r.ReadString(), r.ReadInt32(), r.ReadInt32());
+                for (int i = 0; i < images.Length; i++) images[i] = new Picture(cache, r.ReadString(), r.ReadInt32(), r.ReadInt32(), r.ReadInt32());
 #else
                 if (r.ReadString() != "FLIP35/1") throw new IOException();
                 var images = new Picture[r.ReadInt32()];

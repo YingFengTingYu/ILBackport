@@ -11,7 +11,7 @@ static class Assets
         using var writer = new BinaryWriter(File.Create(output));
         string dir = Path.GetDirectoryName(Path.GetFullPath(output))!;
         if (icons != null) PhoneAssets.Icons(icons, dir);
-        writer.Write(icons == null ? "FLIP35/1" : "FLIP71/1");
+        writer.Write(icons == null ? "FLIP35/1" : "FLIP71/2");
         var images = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var sprite in sprites.RootElement.EnumerateObject())
             foreach (var frame in sprite.Value.EnumerateArray())

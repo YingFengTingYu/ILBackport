@@ -180,6 +180,12 @@ namespace System
         }
         public static bool StartsWith<T>(ReadOnlySpan<T> a, ReadOnlySpan<T> b) => a.Length >= b.Length && SequenceEqual(a.Slice(0, b.Length), b);
         public static bool EndsWith<T>(ReadOnlySpan<T> a, ReadOnlySpan<T> b) => a.Length >= b.Length && SequenceEqual(a.Slice(a.Length - b.Length), b);
+        public static bool ContainsAnyInRange<T>(ReadOnlySpan<T> values, T low, T high) where T : IComparable<T>
+        {
+            for (int i = 0; i < values.Length; i++)
+                if (low.CompareTo(values[i]) <= 0 && high.CompareTo(values[i]) >= 0) return true;
+            return false;
+        }
         public static bool Contains<T>(ReadOnlySpan<T> a, T value) => IndexOf(a, value) >= 0;
         public static int IndexOf<T>(ReadOnlySpan<T> a, T value)
         {
@@ -227,6 +233,15 @@ namespace System.Collections.Generic
 {
     public static class CollectionExtensions
     {
+#if !NETSTANDARD2_0
+        public static V GetValueOrDefault<K,V>(IDictionary<K,V> dictionary, K key) =>
+            GetValueOrDefault(dictionary, key, default);
+        public static V GetValueOrDefault<K,V>(IDictionary<K,V> dictionary, K key, V fallback)
+        {
+            if (dictionary == null) throw new ArgumentNullException(nameof(dictionary));
+            return dictionary.TryGetValue(key, out V value) ? value : fallback;
+        }
+#endif
 #if WP7
         public static void AddRange<T>(ILBackport.Sequence<T> target, ReadOnlySpan<T> values)
 #else

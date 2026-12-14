@@ -8,6 +8,8 @@ param(
     [string[]]$Include = @(),
     [string[]]$Exclude = @(),
     [hashtable]$TypeMap = @{},
+    [hashtable]$RedirectCalls = @{},
+    [hashtable]$OmitMembers = @{},
     [switch]$UnsignedCopy,
     [switch]$CompatibleOnly,
     [switch]$DropResources
@@ -48,6 +50,8 @@ $profile.CompatibleOnly = $CompatibleOnly.IsPresent
 $profile.DropResources = $DropResources.IsPresent
 $profile.Include = $Include
 $profile.Exclude = $Exclude
+$profile.RedirectCalls = $RedirectCalls
+$profile.OmitMembers = $OmitMembers
 foreach ($name in $TypeMap.Keys) { $profile.Types[$name] = $TypeMap[$name] }
 $profile.References = @($Reference | ForEach-Object {
     $item = Get-Item -LiteralPath $_

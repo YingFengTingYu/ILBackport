@@ -24,7 +24,8 @@ try {
         Invoke-Checked @('build',"$WindEngine\src\WindEngine",'-c','Release','-f','net10.0','-p:NuGetAudit=false')
     }
     Invoke-Checked @('build','src','-c','Release')
-    Invoke-Checked ($base+@("/out:$out\Legacy.dll")+(Get-ChildItem runtime\*.cs).FullName)
+    $embedded = @(& ./text-assets.ps1 -WindEngine $WindEngine -Output $out)
+    Invoke-Checked ($base+$embedded+@("/out:$out\Legacy.dll")+(Get-ChildItem runtime\*.cs).FullName)
     foreach ($name in 'Microsoft.Xna.Framework','Microsoft.Xna.Framework.Game','Microsoft.Xna.Framework.Input.Touch','Microsoft.Xna.Framework.Graphics','System.Windows') {
         $base += "/r:$wp\$name.dll"
     }
@@ -38,7 +39,7 @@ try {
     Invoke-Checked ($base+@("/out:$out\Flipside.dll","/r:$out\WindEngine.dll","/r:$out\Levels.dll","/r:$out\WindEngine.Platforms.WP7.dll","/r:$out\Flipside.Game.dll",'flipside/Art.cs','flipside/Game.cs','flipside/Phone.cs','flipside/PhonePicture.cs'))
     $stage = "$out\package-$([guid]::NewGuid())"
     $null = New-Item -Type Directory -Path $stage
-    Copy-Item "$out\LICENSE.NLayer.txt",'flipside\wp7\*.xml',"$Flipside\assets\audio","$Flipside\assets\levels" -Destination $stage -Recurse
+    Copy-Item "$out\LICENSE.Unicode.txt","$out\LICENSE.ICU.txt","$out\LICENSE.NLayer.txt","$out\LICENSE.SharpZipLib.txt","$out\StbImageSharp.md","$out\LICENSE.StbImageSharp.txt",'flipside\wp7\*.xml',"$Flipside\assets\audio","$Flipside\assets\levels" -Destination $stage -Recurse
     $manifest = [xml](Get-Content "$stage\AppManifest.xml" -Raw)
     foreach ($part in $manifest.Deployment.'Deployment.Parts'.AssemblyPart) {
         Copy-Item "$out\$($part.Source)" $stage

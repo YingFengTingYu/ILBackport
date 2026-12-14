@@ -1,12 +1,16 @@
-param([string]$WindEngine = "$PSScriptRoot\..\WindEngine", [string]$PhoneRefs = "$PSScriptRoot\out\sdk\refs")
+param([string]$WindEngine = "$PSScriptRoot\..\WindEngine", [string]$Flipside = "$PSScriptRoot\..\Flipside", [string]$PhoneRefs = "$PSScriptRoot\out\sdk\refs")
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 Push-Location $PSScriptRoot
 try {
     # Load our XAP, without modifying either the package or the unbound phone output.
     Add-Type -Path (Resolve-Path src/bin/Release/net10.0/Mono.Cecil.dll)
-    $out = "$PSScriptRoot\out\phone-test"
-    [IO.Compression.ZipFile]::ExtractToDirectory("$PSScriptRoot\out\Flipside-wp71.xap",$out,$true)
+    $out = "$PSScriptRoot\out\phone-test-$([Guid]::NewGuid())"
+    [IO.Compression.ZipFile]::ExtractToDirectory("$PSScriptRoot\out\Flipside-wp71.xap",$out)
+    $packed = @(Get-ChildItem "$out\sprites" -File -Filter '*.png' | Get-FileHash | Select-Object -ExpandProperty Hash | Sort-Object)
+    $source = @(Get-ChildItem "$Flipside\assets\images" -File -Recurse -Filter '*.png' | Get-FileHash | Select-Object -ExpandProperty Hash | Sort-Object)
+    if ($packed.Count -eq 0 -or (Compare-Object $packed $source)) { throw 'Packaged sprites differ from input PNGs' }
+    Write-Host "PASS $($packed.Count) original PNGs in the XAP"
     $fx = "$env:WINDIR\Microsoft.NET\Framework\v2.0.50727"
     $ref = "$([Environment]::GetFolderPath('ProgramFilesX86'))\Reference Assemblies\Microsoft\Framework\v3.5"
     $owners = @{}
@@ -28,7 +32,7 @@ try {
     if ($LASTEXITCODE) { throw "Pointer fixture build failed" }
     dotnet src/bin/Release/net10.0/ILBackport.dll "$out\source\Pointer.dll" $out $PhoneRefs $PhoneRefs wp7
     if ($LASTEXITCODE) { throw "Phone pointer conversion failed" }
-    foreach ($name in 'Legacy','Levels','NLayer','WindEngine','Flipside.Game','Pointer') {
+    foreach ($name in 'Legacy','Levels','NLayer','ICSharpCode.SharpZipLib','StbImageSharp','ILBackport.Png','WindEngine','Flipside.Game','Pointer') {
         $file = "$out\$name.dll"
         $m = [Mono.Cecil.ModuleDefinition]::ReadModule([IO.MemoryStream]::new([IO.File]::ReadAllBytes($file)))
         try {
@@ -46,6 +50,20 @@ try {
             }
             # WP7 has the enumeration form of the DTD setting. CLR 2 only has the boolean form.
             if ($name -eq 'Legacy') {
+                # The phone C# compiler uses the two-argument lock overload,
+                # including in Legacy itself. Desktop CLR 2 lacks it.
+                $enter = $m.GetType('ILBackport.Library').Methods | Where-Object Name -eq Enter
+                foreach ($type in $m.GetTypes()) {
+                    foreach ($method in $type.Methods) {
+                        if (!$method.HasBody) { continue }
+                        foreach ($instruction in $method.Body.Instructions) {
+                            if ($instruction.Operand -is [Mono.Cecil.MethodReference] -and
+                                $instruction.Operand.FullName -eq 'System.Void System.Threading.Monitor::Enter(System.Object,System.Boolean&)') {
+                                $instruction.Operand = $enter
+                            }
+                        }
+                    }
+                }
                 foreach ($method in $m.GetType('ILBackport.Library').Methods) {
                     if ($method.Name -ne 'Load') { continue }
                     foreach ($instruction in $method.Body.Instructions) {
@@ -82,7 +100,7 @@ try {
     $wpf = Join-Path (Split-Path $ref) 'v3.0'
     $base = @($csc,'/nologo','/noconfig','/nostdlib','/unsafe-','/langversion:12','/optimize+','/define:PHONE_RESOURCES')
     $base += @($classic | ForEach-Object { "/r:$_" })
-    foreach ($name in 'Legacy','Levels','NLayer','WindEngine','Flipside.Game','WindEngine.Platforms.WinForms') { $base += "/r:$out\$name.dll" }
+    foreach ($name in 'Legacy','Levels','NLayer','ICSharpCode.SharpZipLib','StbImageSharp','ILBackport.Png','WindEngine','Flipside.Game','WindEngine.Platforms.WinForms') { $base += "/r:$out\$name.dll" }
     dotnet @base /target:exe "/out:$out\RunPointer.exe" "/r:$out\Pointer.dll" tests/protocol/RunPointer.cs
     if ($LASTEXITCODE) { throw "Phone pointer probe build failed" }
     & "$out\RunPointer.exe"
@@ -91,11 +109,11 @@ try {
     if ($LASTEXITCODE) { throw "Replay build failed" }
     dotnet @base "/r:$fx\System.Drawing.dll" "/r:$fx\System.Windows.Forms.dll" "/r:$wpf\WindowsBase.dll" "/r:$wpf\PresentationCore.dll" /target:winexe "/out:$out\PhoneTest.exe" flipside/Art.cs flipside/PhonePicture.cs flipside/Game.cs flipside/Window.cs
     if ($LASTEXITCODE) { throw "Host build failed" }
-    & "$PSScriptRoot\test-engine.ps1" -WindEngine $WindEngine -Output $out
+    & "$PSScriptRoot\test-engine.ps1" -WindEngine $WindEngine -Flipside $Flipside -Output $out
     $pv = Get-ChildItem "$([Environment]::GetFolderPath('ProgramFilesX86'))\Microsoft SDKs\Windows" -Recurse -Filter PEVerify.exe -ErrorAction SilentlyContinue |
         Sort-Object FullName -Descending | Select-Object -First 1
     if ($pv) {
-        foreach ($file in 'Pointer.dll','WindEngine.dll','NLayer.dll','Legacy.dll','Flipside.Game.dll','Levels.dll') {
+        foreach ($file in 'Pointer.dll','WindEngine.dll','ICSharpCode.SharpZipLib.dll','StbImageSharp.dll','ILBackport.Png.dll','NLayer.dll','Legacy.dll','Flipside.Game.dll','Levels.dll') {
             & $pv.FullName "$out\$file" /nologo
             if ($LASTEXITCODE) { throw "PEVerify failed on rebound $file" }
         }

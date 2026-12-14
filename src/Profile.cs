@@ -10,6 +10,7 @@ sealed record Profile
     public string[] FrameworkReferences { get; init; } = [];
     public Dictionary<string,string> Types { get; init; } = [];
     public Dictionary<string,string[]> OmitMembers { get; init; } = [];
+    public Dictionary<string,string> RedirectCalls { get; init; } = [];
     public string[] DropAttributes { get; init; } = [];
     public Dictionary<string,string> ArrayBuffers { get; init; } = [];
     public string[] WriteBackCasts { get; init; } = [];

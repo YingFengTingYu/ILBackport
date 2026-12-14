@@ -1,0 +1,106 @@
+using Mono.Cecil;
+using Mono.Cecil.Cil;
+
+sealed partial class Rewriter
+{
+    // Preserve the set's comparer. Only the string key / character span
+    // specialization has a legacy equivalent.
+    void LowerStringLookup(MethodDefinition owner)
+    {
+        const string lookup = "System.Collections.Generic.HashSet`1/AlternateLookup`1<System.String,System.ReadOnlySpan`1<System.Char>>";
+        var locals = owner.Body.Variables.Where(v => v.VariableType.FullName == lookup).ToArray();
+        if (locals.Length == 0) return;
+        var view = library.Module.GetType("ILBackport.StringLookup");
+        foreach (var v in locals) v.VariableType = module.ImportReference(view);
+        foreach (var i in owner.Body.Instructions)
+        {
+            if (i.Operand is not MethodReference method) continue;
+            if (method is GenericInstanceMethod get && get.Name == "GetAlternateLookup" &&
+                get.DeclaringType.FullName == "System.Collections.Generic.HashSet`1<System.String>" &&
+                get.GenericArguments[0].FullName == "System.ReadOnlySpan`1<System.Char>")
+            {
+                i.OpCode = OpCodes.Call;
+                i.Operand = module.ImportReference(library.Methods.Single(m => m.Name == "Lookup"));
+                Changes++;
+            }
+            else if (method.DeclaringType.FullName == lookup && method.Name == "Contains")
+            {
+                i.Operand = module.ImportReference(view.Methods.Single(m => m.Name == "Contains"));
+                Changes++;
+            }
+        }
+    }
+
+    // Roslyn emits dup / byte offset / add / value / stind for small
+    // primitive initializers. Require contiguous stores and a matching Span.
+    static bool PrimitiveBuffer(Instruction alloc, MethodDefinition owner)
+    {
+        if (alloc.Previous.OpCode != OpCodes.Conv_U || Constant(alloc.Previous.Previous) is not int bytes ||
+            bytes <= 0 || bytes > 4096) return false;
+        var writes = new List<(Instruction Dup, Instruction Store)>();
+        var cursor = alloc.Next;
+        int stride = 0;
+        while (cursor?.OpCode == OpCodes.Dup)
+        {
+            var dup = cursor;
+            cursor = dup.Next;
+            if (writes.Count != 0)
+            {
+                if (Constant(cursor) != stride * writes.Count || cursor.Next.OpCode != OpCodes.Add) return false;
+                cursor = cursor.Next.Next;
+            }
+            if (cursor.OpCode.Code is not (Code.Ldarg or Code.Ldarg_S or >= Code.Ldarg_0 and <= Code.Ldarg_3 or
+                Code.Ldloc or Code.Ldloc_S or >= Code.Ldloc_0 and <= Code.Ldloc_3 or >= Code.Ldc_I4_M1 and <= Code.Ldc_R8 or
+                Code.Ldsfld)) return false;
+            cursor = cursor.Next;
+            while (cursor?.OpCode == OpCodes.Ldfld) cursor = cursor.Next;
+            if (cursor == null || writes.Count != 0 && cursor.OpCode != writes[0].Store.OpCode) return false;
+            stride = cursor.OpCode.Code switch
+            {
+                Code.Stind_I1 => 1, Code.Stind_I2 => 2, Code.Stind_I4 or Code.Stind_R4 => 4,
+                Code.Stind_I8 or Code.Stind_R8 => 8, _ => 0
+            };
+            if (stride == 0) return false;
+            writes.Add((dup, cursor));
+            cursor = cursor.Next;
+        }
+        if (cursor == null || writes.Count * stride != bytes || Constant(cursor) != writes.Count ||
+            cursor.Next is not { OpCode.Code: Code.Newobj, Operand: MethodReference ctor } ||
+            ctor.DeclaringType is not GenericInstanceType span || span.ElementType.FullName != "System.Span`1" ||
+            ctor.Parameters.Count != 2 || !ctor.Parameters[0].ParameterType.IsPointer) return false;
+        var element = span.GenericArguments[0];
+        var store = element.MetadataType switch
+        {
+            MetadataType.Byte or MetadataType.SByte or MetadataType.Boolean => Code.Stind_I1,
+            MetadataType.Int16 or MetadataType.UInt16 or MetadataType.Char => Code.Stind_I2,
+            MetadataType.Int32 or MetadataType.UInt32 => Code.Stind_I4,
+            MetadataType.Int64 or MetadataType.UInt64 => Code.Stind_I8,
+            MetadataType.Single => Code.Stind_R4, MetadataType.Double => Code.Stind_R8, _ => Code.Nop
+        };
+        if (writes[0].Store.OpCode.Code != store) return false;
+        var count = alloc.Previous.Previous;
+        count.OpCode = OpCodes.Ldc_I4;
+        count.Operand = writes.Count;
+        alloc.Previous.OpCode = OpCodes.Nop;
+        alloc.OpCode = OpCodes.Newarr;
+        alloc.Operand = element;
+        var il = owner.Body.GetILProcessor();
+        for (int i = 0; i < writes.Count; i++)
+        {
+            var (dup, write) = writes[i];
+            if (i == 0) il.InsertAfter(dup, Instruction.Create(OpCodes.Ldc_I4_0));
+            else
+            {
+                dup.Next.OpCode = OpCodes.Ldc_I4;
+                dup.Next.Operand = i;
+                dup.Next.Next.OpCode = OpCodes.Nop;
+            }
+            write.OpCode = OpCodes.Stelem_Any;
+            write.Operand = element;
+        }
+        cursor.OpCode = OpCodes.Nop;
+        cursor.Operand = null;
+        cursor.Next.Operand = InlineArrays.ArrayConstructor(span);
+        return true;
+    }
+}

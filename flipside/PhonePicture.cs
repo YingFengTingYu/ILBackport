@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Collections.Generic;
+using WindEngine.Graphics.Imaging;
 
 namespace Flipside.Desktop
 {
@@ -23,7 +24,7 @@ namespace Flipside.Desktop
                         used -= old.pixels.Length;
                         old.pixels = null;
                     }
-                    picture.pixels = Decode(picture.path, length);
+                    picture.pixels = picture.Decode();
                     used += length;
                 }
                 else active.Remove(picture.node);
@@ -35,20 +36,22 @@ namespace Flipside.Desktop
         public readonly int Width, Height;
         readonly Cache cache;
         readonly string path;
+        readonly int byteCount;
         readonly LinkedListNode<Picture> node;
         int[] pixels;
         public int[] Pixels => cache.Fetch(this);
 
-        public Picture(Cache cache, string path, int width, int height)
+        public Picture(Cache cache, string path, int width, int height, int byteCount)
         {
             this.cache = cache;
             this.path = path;
+            this.byteCount = byteCount;
             Width = width;
             Height = height;
             node = new LinkedListNode<Picture>(this);
         }
 
-        static int[] Decode(string path, int length)
+        int[] Decode()
         {
 #if WP7
             using (var stream = Microsoft.Xna.Framework.TitleContainer.OpenStream(path))
@@ -57,15 +60,12 @@ namespace Flipside.Desktop
 #endif
             using (var file = new BinaryReader(stream))
             {
-                int[] values = new int[length];
-                int index = 0;
-                while (index < length)
-                {
-                    int count = file.ReadInt32(), color = file.ReadInt32();
-                    if (count <= 0 || count > length - index) throw new IOException(path);
-                    while (count-- != 0) values[index++] = color;
-                }
-                return values;
+                byte[] png = file.ReadBytes(byteCount);
+                if (png.Length != byteCount) throw new EndOfStreamException();
+                if (!ImagePixels.TryDecode(png, out int w, out int h, out int[] pixels, out string error))
+                    throw new IOException(path + " " + error);
+                if (w != Width || h != Height) throw new IOException(path);
+                return pixels;
             }
         }
     }

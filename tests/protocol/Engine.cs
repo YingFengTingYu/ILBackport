@@ -1,4 +1,7 @@
 using System;
+using System.IO;
+using System.Reflection;
+using WindEngine.Graphics.Imaging;
 using WindEngine;
 using WindEngine.Display;
 using WindEngine.Graphics.Drawing;
@@ -153,8 +156,177 @@ public static class EngineTest
         }
     }
 
-    public static void Main(string[] args)
+    const BindingFlags All = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
+
+    static Type EngineType(string name) => typeof(MTRand).Assembly.GetType("WindEngine." + name, true);
+    static object Invoke(Type type, object target, string name, params object[] args) =>
+        type.GetMethod(name, All).Invoke(target, args);
+    static uint Text()
     {
+        // Exercise the internal engine implementation on both CLR versions.
+        var breaks = EngineType("Text.Unicode.UnicodeBreaks");
+        var data = EngineType("Text.Unicode.UnicodeTextData");
+        var dictionaryType = EngineType("Text.Unicode.DictionaryLineBreaks");
+        var dictionary = dictionaryType.GetProperty("Standalone", All).GetValue(null, null);
+        const string sample = "风e\u0301🚀👩\u200d💻🇨🇳";
+        var starts = (int[])Invoke(breaks, null, "Starts", sample);
+        if (starts.Length != 5 || starts[1] != 1 || starts[2] != 3 || starts[3] != 5 || starts[4] != 10)
+            throw new Exception("Grapheme offsets");
+        if ((string)Invoke(data, null, "Canonical", "e\u0301", true) != "é" ||
+            (string)Invoke(data, null, "Canonical", "é", false) != "e\u0301" ||
+            (int)Invoke(data, null, "Mirror", (int)'(') != (int)')') throw new Exception("Unicode tables");
+
+        uint result = 2166136261;
+        foreach (var input in new[] { "你好 world\r\n", "ภาษาไทยเป็นภาษา", "မြန်မာဘာသာ", sample })
+        foreach (var name in new[] { "Opportunities", "WordBoundaries" })
+        {
+            var flags = (bool[])Invoke(dictionaryType, dictionary, name, input);
+            if (flags.Length != input.Length + 1) throw new Exception("Word boundaries");
+            foreach (bool flag in flags) result = unchecked((result ^ (flag ? 1u : 0u)) * 16777619);
+        }
+
+        var bidi = EngineType("Text.Bidi.BidiParagraph");
+        int[] mixed = { 'A', ' ', 'א', 'ב', 'ג', ' ', '1', '2' };
+        var paragraph = Invoke(bidi, null, "Resolve", mixed, -1);
+        int[] order = (int[])bidi.GetProperty("VisualOrder", All).GetValue(paragraph, null);
+        if (order.Length != mixed.Length || Array.IndexOf(order, 2) < Array.IndexOf(order, 4)) throw new Exception("Bidi order");
+        foreach (int index in order) result = unchecked((result ^ (uint)index) * 16777619);
+
+        var inputType = EngineType("Input.Utf16TextInput");
+        var buffer = Activator.CreateInstance(inputType);
+        if (Invoke(inputType, buffer, "Append", '\ud83d') != null || (string)Invoke(inputType, buffer, "Append", '\ude80') != "🚀")
+            throw new Exception("UTF-16 surrogate handling");
+        var editorType = EngineType("UI.TextEditing.TextEditorState");
+        var editor = Activator.CreateInstance(editorType, true);
+        string Read() => (string)editorType.GetProperty("Text", All).GetValue(editor, null);
+        Invoke(editorType, editor, "Insert", sample);
+        Invoke(editorType, editor, "Delete", -1, null);
+        if (Read() != sample.Substring(0, 10) || !(bool)Invoke(editorType, editor, "Undo") || Read() != sample ||
+            !(bool)Invoke(editorType, editor, "Redo") || Read() != sample.Substring(0, 10)) throw new Exception("Editor history");
+        Invoke(editorType, editor, "SetPasswordChar", '*');
+        var displayType = EngineType("UI.TextEditing.TextDisplay");
+        var display = Activator.CreateInstance(displayType, true);
+        Invoke(displayType, display, "Update", editor);
+        if ((string)displayType.GetProperty("Text", All).GetValue(display, null) != "****" ||
+            (bool)Invoke(displayType, display, "MaskGraphemesJoin")) throw new Exception("Password graphemes");
+        return result;
+    }
+
+    static void Invalid(byte[] input)
+    {
+        if (ImagePixels.TryDecode(input, out int w, out int h, out int[] pixels, out string message) ||
+            w != 0 || h != 0 || pixels != null || string.IsNullOrEmpty(message)) throw new Exception("Corrupt PNG accepted");
+    }
+
+    // Small stored-deflate fixtures cover layouts absent from the game assets.
+    static void CheckRow(string encoded, params uint[] expected)
+    {
+        byte[] source = Convert.FromBase64String(encoded);
+        if (!ImagePixels.TryDecode(source, out int width, out int height, out int[] pixels, out string error)
+            || height != 1 || width != expected.Length) throw new Exception("PNG fixture dimensions " + error);
+        for (int i = 0; i < width; i++)
+            if ((uint)pixels[i] != expected[i]) throw new Exception("PNG fixture pixel " + i + " " + pixels[i].ToString("X8"));
+    }
+
+    static void PngLayouts()
+    {
+        // 1-bit gray with trailing padding, 4-bit gray with a transparent key.
+        CheckRow("iVBORw0KGgoAAAANSUhEUgAAAAMAAAABAQAAAAAzmykZAAAADUlEQVR4AQECAP3/AKAAogChAYxszAAAAABJRU5ErkJggg==",
+            0xffffffff, 0xff000000, 0xffffffff);
+        CheckRow("iVBORw0KGgoAAAANSUhEUgAAAAIAAAABBAAAAAAUuc1XAAAAAnRSTlMAA++anIIAAAANSURBVHgBAQIA/f8APwBBAEAuc2AaAAAAAElFTkSuQmCC",
+            0x00333333, 0xffffffff);
+        // 2-bit indexed with partial palette alpha.
+        CheckRow("iVBORw0KGgoAAAANSUhEUgAAAAMAAAABAgMAAABmjvwnAAAACVBMVEUBAgMEBQYHCAklhVbwAAAAAnRSTlMAgJsrThgAAAANSURBVHgBAQIA/f8AGAAaABkvzLsPAAAAAElFTkSuQmCC",
+            0x00010203, 0x80040506, 0xff070809);
+        // RGB color key, followed by gray + alpha with the zlib header and trailer split across IDATs.
+        CheckRow("iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAABnRSTlMABwAIAAmrSTKdAAAAEklEQVR4AQEHAPj/AAcICQcICgCsADLqYb+mAAAAAElFTkSuQmCC",
+            0x00070809, 0xff07080a);
+        CheckRow("iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAQAAABeK7cBAAAAAUlEQVR4duaE5gAAAAxJREFUAQEFAPr/ABEg/0ACV373ngAAAANJREFU5wFxa374bAAAAABJRU5ErkJggg==",
+            0x20111111, 0x40ffffff);
+    }
+
+    static string Images(string root)
+    {
+        PngLayouts();
+        string[] paths = Directory.GetFiles(root, "*.png", SearchOption.AllDirectories);
+        Array.Sort(paths, StringComparer.Ordinal);
+        bool cursorChecked = false;
+        using var sha = System.Security.Cryptography.SHA256.Create();
+        foreach (string path in paths)
+        {
+            byte[] png = File.ReadAllBytes(path);
+            using var owner = new WindEngine.IO.NativeResidentBuffer(png.Length + 7);
+            var slice = owner.Memory.Slice(3, png.Length);
+            new Span<byte>(png).CopyTo(slice.Span);
+            if (!ImagePixels.TryDecode(slice, out int width, out int height, out int[] pixels, out string error))
+                throw new Exception(path + " " + error);
+            var bytes = new byte[8 + pixels.Length * 4];
+            System.Buffer.BlockCopy(BitConverter.GetBytes(width), 0, bytes, 0, 4);
+            System.Buffer.BlockCopy(BitConverter.GetBytes(height), 0, bytes, 4, 4);
+            System.Buffer.BlockCopy(pixels, 0, bytes, 8, bytes.Length - 8);
+            sha.TransformBlock(bytes, 0, bytes.Length, bytes, 0);
+            if (!cursorChecked && width < 64 && height < 64 && Array.Exists(pixels, value => value < 0))
+            {
+                using var driver = new ArrayGraphicsDriver(width, height);
+                using var cursor = new SoftwareCursor(driver.Context);
+                cursor.Set(new WindEngine.Input.CursorRequest(WindEngine.Input.MouseCursorType.Normal, slice, width, height, 0, 0));
+                cursor.Draw(System.Numerics.Vector2.Zero);
+                for (int i = 0; i < pixels.Length; i++)
+                {
+                    int c = pixels[i], alpha = (int)((uint)c >> 24);
+                    int expected = alpha << 24 | ((c >> 16 & 255) * alpha / 255) << 16 |
+                        ((c >> 8 & 255) * alpha / 255) << 8 | (c & 255) * alpha / 255;
+                    if (driver.Pixels[i] != expected) throw new Exception("Cursor mismatch " + path + " at " + i);
+                }
+                if (Environment.Version.Major == 2)
+                {
+                    Invalid(new byte[0]);
+                    Invalid(new byte[12]);
+                    byte[] truncated = new byte[png.Length - 5];
+                    Array.Copy(png, truncated, truncated.Length);
+                    Invalid(truncated);
+                    // Mutate the zlib checksum, leaving the PNG structure intact.
+                    int last = -1;
+                    for (int pos = 8; pos + 12 <= png.Length;)
+                    {
+                        int length = png[pos] << 24 | png[pos + 1] << 16 | png[pos + 2] << 8 | png[pos + 3];
+                        if (length > 0 && png[pos + 4] == 'I' && png[pos + 5] == 'D' &&
+                            png[pos + 6] == 'A' && png[pos + 7] == 'T') last = pos + length + 7;
+                        pos += length + 12;
+                    }
+                    if (last < 0) throw new Exception("Missing PNG data");
+                    png[last] ^= 1;
+                    Invalid(png);
+                    png[last] ^= 1;
+                    png[29] ^= 1; // IHDR CRC
+                    Invalid(png);
+                }
+                cursorChecked = true;
+            }
+        }
+        if (!cursorChecked) throw new Exception("No suitable cursor fixture");
+        sha.TransformFinalBlock(new byte[0], 0, 0);
+        return paths.Length + " PNGs " + BitConverter.ToString(sha.Hash).Replace("-", "");
+    }
+
+    public static int Main(string[] args)
+    {
+        try { Run(args); return 0; }
+        catch (Exception ex)
+        {
+            for (var error = ex; error != null; error = error.InnerException)
+            {
+                Console.Error.WriteLine(error.GetType().FullName);
+                try { Console.Error.WriteLine(error.Message); } catch { }
+                try { Console.Error.WriteLine(error.StackTrace); } catch { }
+            }
+            return 1;
+        }
+    }
+
+    static void Run(string[] args)
+    {
+        uint text = Text();
         Buffers();
         Camera();
         var engine = typeof(MTRand).Assembly;
@@ -179,6 +351,6 @@ public static class EngineTest
         var view = Viewport.Create(800, 480, 550, 400, new ScreenScaleOptions(ScreenScaleMode.Fit));
         if (!view.TryPixelsToLogical(400, 240, out var p) || p.X != 275 || p.Y != 200 ||
             view.TryPixelsToLogical(45, 180, out _)) throw new Exception("Viewport mismatch");
-        Console.WriteLine("MTRand " + digest.ToString("X8") + " and viewport OK, render " + Draw().ToString("X8") + ", buffer and camera OK, MP3 " + Audio(args[0]));
+        Console.WriteLine("Text " + text.ToString("X8") + ", MTRand " + digest.ToString("X8") + " and viewport OK, render " + Draw().ToString("X8") + ", buffer and camera OK, MP3 " + Audio(args[0]) + ", " + Images(args[1]));
     }
 }

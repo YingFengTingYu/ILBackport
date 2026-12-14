@@ -14,6 +14,13 @@ public struct Inline<T> { private T first; }
 
 public static class Probe
 {
+    // Redirect exactly one overload. The caller must use the replacement
+    // while direct calls to the original method retain its implementation.
+    public static int Pick(int x, int low, int high) => x;
+    public static int Pick(int x) => x + 1;
+    public static int Redirected() => Pick(9, 0, 4) + Pick(1);
+    public static int Excluded() => 1;
+
     public static async Task<int> SumAsync(Task<int> first, Task<int> second)
     {
         int sum = await first;
@@ -26,6 +33,10 @@ public static class Probe
         await Task.Yield();
         throw new FormatException("after yield");
     }
+
+    public static System.Collections.Generic.IList<int> Boxed(int[] source) => new ArraySegment<int>(source, 1, 2);
+
+    public static object AsObject(int[] source) => new ArraySegment<int>(source, 1, 2);
 
     public static int Lowered(int index)
     {

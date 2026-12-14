@@ -48,6 +48,45 @@ namespace ILBackport
             foreach (T item in source) Add(item);
         }
         public int IndexOf(T item) => Array.IndexOf(items, item, 0, Count);
+        public int IndexOf(T item, int index, int count)
+        {
+            if ((uint)index > (uint)Count || (uint)count > (uint)(Count - index)) throw new ArgumentOutOfRangeException();
+            for (int i = index; i < index + count; i++) if (EqualityComparer<T>.Default.Equals(items[i], item)) return i;
+            return -1;
+        }
+        public int FindIndex(Predicate<T> match) => FindIndex(0, Count, match);
+        public int FindIndex(int index, Predicate<T> match) => FindIndex(index, Count - index, match);
+        public int FindIndex(int index, int count, Predicate<T> match)
+        {
+            if (match == null) throw new ArgumentNullException(nameof(match));
+            if ((uint)index > (uint)Count || (uint)count > (uint)(Count - index)) throw new ArgumentOutOfRangeException();
+            for (int i = index; i < index + count; i++) if (match(items[i])) return i;
+            return -1;
+        }
+        public int FindLastIndex(Predicate<T> match)
+        {
+            if (match == null) throw new ArgumentNullException(nameof(match));
+            for (int i = Count - 1; i >= 0; i--) if (match(items[i])) return i;
+            return -1;
+        }
+        public T Find(Predicate<T> match)
+        {
+            int i = FindIndex(match);
+            return i < 0 ? default : items[i];
+        }
+        public bool Exists(Predicate<T> match) => FindIndex(match) >= 0;
+        public int RemoveAll(Predicate<T> match)
+        {
+            if (match == null) throw new ArgumentNullException(nameof(match));
+            int end = 0;
+            for (int i = 0; i < Count; i++)
+                if (!match(items[i])) items[end++] = items[i];
+            int removed = Count - end;
+            if (removed != 0) Resize(end);
+            return removed;
+        }
+        public System.Collections.ObjectModel.ReadOnlyCollection<T> AsReadOnly() =>
+            new System.Collections.ObjectModel.ReadOnlyCollection<T>(this);
         public bool Contains(T item) => IndexOf(item) >= 0;
         public void InsertRange(int index, IEnumerable<T> source)
         {

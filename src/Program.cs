@@ -161,6 +161,15 @@ foreach (var type in module.GetTypes())
             method.Overrides.Remove(slot);
     }
 }
+try
+{
+    CallRedirects.Apply(module, target, profile);
+}
+catch (InvalidDataException error)
+{
+    Console.Error.WriteLine(error.Message);
+    return 1;
+}
 // An unsupported type could still have its source scope. Only accept references
 // that resolve in the selected target, including calls on paths not executed in a smoke run.
 var dest = Path.Combine(output, Path.GetFileName(file));

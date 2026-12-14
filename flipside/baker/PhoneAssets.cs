@@ -1,6 +1,6 @@
 using System.Drawing;
 using System.Drawing.Imaging;
-using System.Runtime.InteropServices;
+using System.Buffers.Binary;
 
 static class PhoneAssets
 {
@@ -21,23 +21,14 @@ static class PhoneAssets
 
     public static void Write(BinaryWriter metadata, string dir, string path, int id)
     {
-        using var image = new Bitmap(path);
-        int[] pixels = new int[image.Width * image.Height];
-        var bits = image.LockBits(new Rectangle(0, 0, image.Width, image.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
-        try { Marshal.Copy(bits.Scan0, pixels, 0, pixels.Length); }
-        finally { image.UnlockBits(bits); }
-        string name = $"sprites/{id:D4}.bin";
+        var png = File.ReadAllBytes(path);
+        if (png.Length < 33 || !png.AsSpan(1, 3).SequenceEqual("PNG"u8) ||
+            !png.AsSpan(12, 4).SequenceEqual("IHDR"u8)) throw new InvalidDataException(path);
+        string name = $"sprites/{id:D4}.png";
         metadata.Write(name);
-        metadata.Write(image.Width);
-        metadata.Write(image.Height);
-        using var file = new BinaryWriter(File.Create(Path.Combine(dir, name)));
-        // Pair each run length with a straight-alpha ARGB value.
-        for (int i = 0; i < pixels.Length;)
-        {
-            int start = i++;
-            while (i < pixels.Length && pixels[i] == pixels[start]) i++;
-            file.Write(i - start);
-            file.Write(pixels[start]);
-        }
+        metadata.Write(BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(16)));
+        metadata.Write(BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(20)));
+        metadata.Write(png.Length);
+        File.WriteAllBytes(Path.Combine(dir, name), png);
     }
 }

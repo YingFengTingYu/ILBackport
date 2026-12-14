@@ -22,9 +22,6 @@
       "static:*"
     ],
     "WindEngine.Graphics.Rendering.RenderEffectDefinition": [],
-    "WindEngine.Graphics.Imaging.ImagePixels": [
-      "TryDecode"
-    ],
     "WindEngine.Graphics.Rendering.RenderConstantCache": [
       "System.Boolean WindEngine.Graphics.Rendering.RenderConstantCache::Update(T&)"
     ],
@@ -37,6 +34,10 @@
     ],
     "WindEngine.Graphics.Rendering.IMultisampleRenderTargetDriver": [
       "SampleCount"
+    ],
+    "WindEngine.Text.Unicode.DictionaryLineBreaks": [
+      "Resolve",
+      "System.Void WindEngine.Text.Unicode.DictionaryLineBreaks::.ctor(WindEngine.Resources.EngineResources)"
     ]
   },
   "DropAttributes": [
@@ -48,6 +49,13 @@
     "WindEngine.Graphics.Geometry.PerspectiveCamera3D::IsFinite"
   ],
   "References": [
-    "NLayer"
-  ]
+    "NLayer",
+    "StbImageSharp",
+    "ILBackport.Png"
+  ],
+  "RedirectCalls": {
+    "StbImageSharp.ImageResult StbImageSharp.ImageResult::FromStream(System.IO.Stream,StbImageSharp.ColorComponents)": "StbImageSharp.ImageResult ILBackport.Images.Png::FromStream(System.IO.Stream,StbImageSharp.ColorComponents)",
+    "StbImageSharp.ImageResult StbImageSharp.ImageResult::FromMemory(System.Byte[],StbImageSharp.ColorComponents)": "StbImageSharp.ImageResult ILBackport.Images.Png::FromMemory(System.Byte[],StbImageSharp.ColorComponents)",
+    "T WindEngine.Text.Unicode.EngineTextResources::ReadStandalone(System.String,System.Func`2<System.ReadOnlyMemory`1<System.Byte>,T>)": "T ILBackport.Library::ReadEmbedded(System.String,System.Func`2<System.ReadOnlyMemory`1<System.Byte>,T>)"
+  }
 }

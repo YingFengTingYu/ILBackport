@@ -71,13 +71,14 @@ namespace System.Text
 #if NETSTANDARD2_0
     public ref struct SpanRuneEnumerator
 #else
-    public struct SpanRuneEnumerator
+    public struct SpanRuneEnumerator : IDisposable
 #endif
     {
         ReadOnlySpan<char> remaining;
         public Rune Current { get; private set; }
         public SpanRuneEnumerator(ReadOnlySpan<char> value) { remaining = value; Current = default; }
         public SpanRuneEnumerator GetEnumerator() => this;
+        public void Dispose() { }
         public bool MoveNext()
         {
             if (remaining.IsEmpty) return false;
@@ -87,13 +88,14 @@ namespace System.Text
             return true;
         }
     }
-    public struct StringRuneEnumerator
+    public struct StringRuneEnumerator : IDisposable
     {
         readonly char[] input;
         int index;
         public Rune Current { get; private set; }
         public StringRuneEnumerator(string value) { input = value.ToCharArray(); index = 0; Current = default; }
         public StringRuneEnumerator GetEnumerator() => this;
+        public void Dispose() { }
         public bool MoveNext()
         {
             if (index == input.Length) return false;

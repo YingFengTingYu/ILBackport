@@ -14,6 +14,15 @@
 
 命令构建编译器和相应的 `Legacy.dll`。先转换依赖，再通过 `-Reference` 传入已转换的 DLL 或为目标平台编写的适配 DLL。每种目标请使用独立的输出目录，避免覆盖其他目标的运行库。可以用 `-TypeMap @{ 'Source.Type' = 'Target.Type' }` 增补映射，用 `-Include` 指定入口类型并保留其静态依赖闭包，用 `-Exclude` 删除由适配器接管的类型。`-DropResources` 可显式去掉程序集资源。
 
+用 `-RedirectCalls` 将静态调用重定向到 `Legacy.dll` 或 `-Reference` 中的公开静态方法。键和值都是完成类型映射后的 Cecil 方法签名，包含返回类型和参数类型。转换器检查参数和返回值的程序集身份，保留泛型方法的实参，拒绝目标不唯一、签名不匹配、带额外泛型约束或未命中的配置。方法定义和其他重载保持原样。`-OmitMembers` 接受类型名到成员列表的映射。例如，协议测试使用以下配置。
+
+```powershell
+$redirect = @{
+    'System.Int32 Probe::Pick(System.Int32,System.Int32,System.Int32)' = 'System.Int32 ILBackport.Library::Clamp(System.Int32,System.Int32,System.Int32)'
+}
+.\convert.ps1 .\out\protocol\source\Probe.dll .\out\example35 net35 -RedirectCalls $redirect -OmitMembers @{ Probe = @('Excluded') }
+```
+
 默认严格模式会在有不兼容项时返回失败，输出 `*.dll.report.json`，不写本次 DLL。已存在的旧文件不代表本次成功。`-CompatibleOnly` 才会输出通过静态检查及传递依赖检查的类型组。每个顶层类型和它的嵌套类型视为一组，计数包含 `<Module>` 和编译器生成类型。报告列出可保留类型、直接阻塞的成员或指令，以及依赖了阻塞类型的其他类型。静态检查无法覆盖反射查找、运行时布局和程序语义。
 
 ```powershell
@@ -29,14 +38,20 @@ $engine = '..\WindEngine\src\WindEngine\bin\Release\net10.0\WindEngine.dll'
 
 - `BytePointers` 先检查方法的求值栈，再改写确认来自 `&byteArray[index]`、`stackalloc byte[n]` 或 `NativeMemory.Alloc(n)` 的局部字节指针。`BytePointer` 保存数组与偏移，支持部分整数循环、加减、按字节读写和 `finally` 内的释放。允许偏移恰好等于数组长度，解引用需要有效下标。`Free` 释放指令上的引用，存储由 GC 回收。内存会清零。数组长度受 `Int32` 和运行时限制。地址转整数、任意类型重解释、指针跨方法传递及复杂控制流仍会阻断转换。
 - `ArrayBuffers` 用类型和私有字段指定拥有 `SafeHandle` 的字节 `MemoryManager`。目前匹配 `NativeResidentBuffer` 使用的分配、取视图、取地址和释放形态，遇到不认识的句柄操作会报错。保留锁、代次和失效通知。旧平台没有原生固定内存槽。`Memory` 及其切片在每次取得 `Span` 时检查所属代次，已借出的 `Span` 和数组地址必须在复用前用完。
-- `OmitMembers` 可按名称或完整签名裁剪，`static:*` 选择非构造的静态方法。列出的类型内自动移除依赖这些成员的方法，其他直接调用者标为阻塞。报告的 `OmittedMembers` 包含裁剪项，`Dependencies` 给出类型组之间的边。`CopyCasts` 和 `WriteBackCasts` 只用于核实过的调用方。前者允许拷贝只读输入，后者在紧随其后的同步调用正常返回时写回。临时视图不会持续与源共享存储，调用期间的并发观察和异常退出时的部分写入不受支持。
-- 强名称输入默认拒绝。`-UnsignedCopy` 允许在单独目录生成无签名的本地副本，依赖它的程序集要重新绑定。桌面和手机构建均从 WindEngine 的 `project.assets.json` 取实际依赖，用同一个编译器严格转换 NLayer，再转换引用它的引擎。NLayer 许可随包附带。运行以下命令可另外转换其余依赖的兼容子集。它们单独输出到 `partial`，不参与游戏打包。
+- `OmitMembers` 可按名称或完整签名裁剪，`static:*` 选择非构造的静态方法。实例构造函数只允许按完整签名显式删除，且需保留另一个实例构造函数。列出的类型内自动移除依赖这些成员的方法，其他直接调用者标为阻塞。报告的 `OmittedMembers` 包含裁剪项，`Dependencies` 给出类型组之间的边。`CopyCasts` 和 `WriteBackCasts` 只用于核实过的调用方。前者允许拷贝只读输入，后者在紧随其后的同步调用正常返回时写回。临时视图不会持续与源共享存储，调用期间的并发观察和异常退出时的部分写入不受支持。
+- 强名称输入默认拒绝。`-UnsignedCopy` 允许在单独目录生成无签名的本地副本，依赖它的程序集要重新绑定。桌面和手机构建使用同一个编译器转换 NLayer、SharpZipLib 的 Inflater 依赖闭包、StbImageSharp 的结果类型以及项目中的 `ports/Png`，再转换引用它们的引擎。相关许可随包附带。运行以下命令可另外转换未经专门裁剪的其余依赖的兼容子集。它们单独输出到 `partial`，不参与游戏打包。
 
 ```powershell
 # 先执行相应的 build.ps1 或 build-wp7.ps1
 .\build-dependencies.ps1 -Target net35 -All
 .\build-dependencies.ps1 -Target wp7 -All
 ```
+
+## 图片与文字
+
+- 桌面和手机的引擎配置保留了 `ImagePixels.TryDecode` 和软件光标。原始 PNG 随游戏打包，解码时将 StbImageSharp 的两个工厂调用重定向到 `ILBackport.Images.Png`。该实现按行解压，支持非交错的 8 位 RGBA、RGB、灰度加 Alpha，以及 1、2、4、8 位的灰度和索引色。输出为 RGBA，限制为 16 Mi 像素，每块最多 64 MiB。未移植 Stb 的指针解码器，暂不支持 JPEG、GIF、16 位通道或交错 PNG。
+- Flipside 的 `empty.png` 有过期的 IDAT CRC。为兼容原始资源，解码器允许 IDAT 的 CRC 不匹配，仍校验 zlib 数据流的 Adler-32、其他块的 CRC 及行数。请勿用它判断 PNG 文件是否完全符合规范。
+- `text-assets.ps1` 仅在两个旧平台的引擎构建中将 Unicode 18 表和 ICU 泰语、缅甸语词典嵌入 `Legacy.dll`。引擎的独立资源读取调用转到 `ReadEmbedded<T>`。可以运行分段、规范化、双向文字和部分编辑逻辑，字体和文本绘制仍有缺口。普通 `convert.ps1` 不会携带这些资源。
 
 ## 构建与运行 Flipside
 
@@ -62,7 +77,7 @@ $engine = '..\WindEngine\src\WindEngine\bin\Release\net10.0\WindEngine.dll'
 .\build-wp7.ps1 -PhoneRefs .\out\sdk\refs
 ```
 
-输出为 `out/Flipside-wp71.xap`，XNA 入口为 `Flipside.Desktop.Phone`。触摸菜单，比赛时左右各三分之一控制方向，中间三分之一跳跃。分屏时上下半区分别控制两个玩家。系统返回键用于暂停、返回或从标题页退出。音乐和音效使用 XNA SoundEffect，记录使用独立存储。手机端图片按需展开，缓存上限 18 MiB。设备启动、触控、音频、内存和性能仍待真机或模拟器验证。
+输出为 `out/Flipside-wp71.xap`，XNA 入口为 `Flipside.Desktop.Phone`。触摸菜单，比赛时左右各三分之一控制方向，中间三分之一跳跃。分屏时上下半区分别控制两个玩家。系统返回键用于暂停、返回或从标题页退出。音乐和音效使用 XNA SoundEffect，记录使用独立存储。手机端直接按需解码 PNG，缓存上限 18 MiB。设备启动、触控、音频、内存和性能仍待真机或模拟器验证。
 
 ### .NET Standard 2.0
 
@@ -76,15 +91,15 @@ $engine = '..\WindEngine\src\WindEngine\bin\Release\net10.0\WindEngine.dll'
 | `.\verify.ps1 -AllFinishes` | 额外检查 15 份三圈双人输入录像 |
 | `.\test-phone.ps1` | 在完成桌面验证和手机构建后，从 XAP 取出 DLL 和手机资源，换绑到 CLR 2，比较截图及 4800 帧回放 |
 | `.\test-protocol.ps1` | 将独立的 .NET 10 测试程序集严格降级到 CLR 2 并执行 |
-| `.\test-engine.ps1` | 对比 .NET 10 和降级引擎的输入、视口、随机数、数组缓冲区、光栅化、相机和 MP3 混音 |
+| `.\test-engine.ps1` | 对比 .NET 10 和降级引擎的输入、视口、随机数、数组缓冲区、光栅化、相机、MP3 混音、1009 张 PNG 像素、软件光标和文字处理 |
 
 [测试环境、结果和限制](VALIDATION.md)
 
 ## 已覆盖的范围
 
-- 旧平台的 Span 以 ArraySegment 保存视图和偏移，保留按引用写回。桌面 3.5 的 List 视图需要完全信任。WP7 将 List 映射到自有的托管序列，避开对私有字段的反射。标准版使用 System.Memory。
+- 旧平台的 Span 以 ArraySegment 保存视图和偏移，保留按引用写回。识别到装箱后直接作为集合传递的 ArraySegment 时，用共享原数组的 IList 视图保持偏移和写回。桌面 3.5 的 List 视图需要完全信任。WP7 将 List 映射到自有的托管序列，避开对私有字段的反射。标准版使用 System.Memory。
 - 转换器重定向部分 BCL API，处理识别出的 stackalloc、静态字节数据和 init 访问器。内联数组使用独立字段与调用点索引分派，保留结构体值复制。简单默认接口方法迁移到静态辅助方法，本程序集内缺少实现的类型获得转发方法。跨程序集实现、复杂泛型约束和不能安全改写的 Span 别名仍有限制。
 - 兼容库及两个后端均用 `/unsafe-` 编译。异步支持 Task、Task<T>、TaskCompletionSource<T>、Yield、部分 ValueTask 和对应等待协议。取消、调度、ExecutionContext 和完整 TPL 语义仍不齐全。数值库只为已覆盖的运算提供实现，Wide 限于非负的 256 位以内中间值。
 - `WindEngine/src/platforms` 中的 WinForms 和 WP7 宿主使用引擎的 `IGraphicsDriverHost`、`IInputSource`、视口和帧调度器。Flipside.Game.dll 提供物理、AI、比赛、摄像机和绘制命令。`flipside/` 实现资源、菜单、存档、声音和软件混合。GPU 负责最终纹理或表面的缩放与显示。
 - 桌面和手机使用引擎的 `ArrayGraphicsDriver` 管理帧缓冲区，并执行清屏和普通等大精灵绘制。驱动通过 `DrawingContext`、`RenderDevice` 和 `TriangleBatchRenderDevice` 支持二维绘图和离屏目标。旋转、缩放、特殊混合和游戏字形继续用 Flipside 适配代码。三维数学与网格接口可以转换，数组驱动只绘制二维图元。
-- 完整 WindEngine 还不能严格转换。应用和 UI、字体、原生解码、着色器文件装载等仍有缺口。引擎配置移除了部分成员，包括文本接口、通用结构体常量更新、流的异步入口和 WindFX 序列化。样例未移植 Flipside.Client 的全部效果、联机和解锁流程。WP7 目前完成了交叉构建和桌面对照测试。
+- 完整 WindEngine 还不能严格转换。应用和 UI、字体、原生解码、着色器文件装载等仍有缺口。引擎配置移除了部分成员，包括文本绘制接口、通用结构体常量更新、流的异步入口和 WindFX 序列化。样例未移植 Flipside.Client 的全部效果、联机和解锁流程。WP7 目前完成了交叉构建和桌面对照测试。
