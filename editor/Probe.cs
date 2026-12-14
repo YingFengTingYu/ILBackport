@@ -31,6 +31,46 @@ static class Probe
         output.Write(bytes);
     }
 
+    static void GrowAndTrim(Editor editor)
+    {
+        editor.Press(KeyCode.Escape);
+        editor.Click(70, 124);
+        long initial = editor.AtlasBytes;
+        byte[] pixels = new byte[editor.Pixels.Length * 4];
+        using (var sha = System.Security.Cryptography.SHA256.Create())
+        {
+            for (int row = 0; row < 5; row++)
+            {
+                editor.Select(0, editor.Text.Length);
+                for (int i = 0; i < 32; i++) editor.Type((char)(0x4e00 + 32 * row + i));
+                Require(editor.Text.Length == 32, "CJK insertion");
+                editor.Update(TimeSpan.FromMilliseconds(16));
+                editor.Draw();
+                Buffer.BlockCopy(editor.Pixels, 0, pixels, 0, pixels.Length);
+                Console.WriteLine("CJK " + row + " " + BitConverter.ToString(sha.ComputeHash(pixels)));
+            }
+        }
+        if (initial < 4 * 1024 * 1024) Require(editor.AtlasBytes > initial, "Atlas rows did not grow");
+        editor.Fonts.AtlasBudgetBytes = 0;
+        editor.Fonts.TrimAtlasCache();
+        Require(editor.AtlasBytes == 0, "Atlas retirement");
+        editor.Draw();
+        Require(editor.AtlasBytes > 0, "Atlas reconstruction");
+        byte[] repainted = new byte[pixels.Length];
+        Buffer.BlockCopy(editor.Pixels, 0, repainted, 0, repainted.Length);
+        // Retirement repacks the page even on .NET 10. Compare at the same
+        // point in that sequence on each runtime, including the rebuilt frame.
+        int changed = 0, max = 0;
+        for (int i = 0; i < pixels.Length; i++)
+        {
+            int delta = Math.Abs(pixels[i] - repainted[i]);
+            if (delta != 0) changed++;
+            max = Math.Max(max, delta);
+        }
+        using (var sha = System.Security.Cryptography.SHA256.Create())
+            Console.WriteLine("rebuilt changes={0} max={1} hash={2}", changed, max, BitConverter.ToString(sha.ComputeHash(repainted)));
+    }
+
     // Run in a separate process so that checking every asset and keeping a
     // frame history cannot affect the resident-heap sample. Desktop only,
     // including desktop execution of the rebound assemblies.
@@ -98,6 +138,7 @@ static class Probe
                 Require(changed > 500, "Context menu not rendered");
                 ResourceAudit.Check(editor);
                 Console.WriteLine("Glyphs Latin/Arabic/CJK/Emoji " + editor.CheckFallbacks());
+                GrowAndTrim(editor);
             }
             return 0;
         }

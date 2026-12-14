@@ -62,7 +62,13 @@ try {
             $actual = @(& .\Probe.exe frames.bin)
             if ($LASTEXITCODE -or $actual[0] -notlike 'CLR 2.*') { throw "Probe failed in $folder" }
             $actual
-            if (($baseline[1..($baseline.Count-1)] -join '|') -cne ($actual[1..($actual.Count-1)] -join '|')) { throw 'Layout or editing mismatch' }
+            # The software cache policy differs. Exclude only its capacity
+            # from this comparison. Pixel bytes and all layout data stay exact.
+            $expectedState = ($baseline[1..($baseline.Count-1)] -join '|') -creplace ' atlas=\d+ ', ' '
+            $actualState = ($actual[1..($actual.Count-1)] -join '|') -creplace ' atlas=\d+ ', ' '
+            if ($expectedState -cne $actualState) { throw 'Layout or editing mismatch' }
+            $frames = @($actual | Where-Object { $_ -cmatch '^caret=.* atlas=(\d+) ' -and [long]$Matches[1] -le 4MB })
+            if ($frames.Count -ne 5) { throw 'Expected five compact atlas frames within 4 MiB' }
             if ((Get-FileHash frames.bin).Hash -ne $hash) { throw "Pixel mismatch in $folder" }
             Write-Host "Desktop CLR heap sample in $folder"
             & .\Probe.exe --heap

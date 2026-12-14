@@ -95,6 +95,13 @@ static class MemoryProbe
             editor.Draw();
             long draw = watch.ElapsedMilliseconds;
             Console.WriteLine("time pass={0} open_ms={1} draw_ms={2} total_ms={3}", pass, open, draw-open, draw);
+            if (pass == 1)
+            {
+                long managed = GC.GetTotalMemory(false);
+                using (var process = desktop::System.Diagnostics.Process.GetCurrentProcess())
+                    Console.WriteLine("sample managed={0} private={1} peak_working_set={2}", managed,
+                        process.PrivateMemorySize64, process.PeakWorkingSet64);
+            }
         }
     }
 
@@ -214,6 +221,7 @@ sealed class ArrayInventory : IEqualityComparer<object>
                 }
             }
         }
+        if (surfaces != editor.AtlasBytes) throw new Exception("Atlas bytes do not match the array inventory");
         Console.WriteLine("unique large arrays={0} bytes={1} surfaces={2} atlas={3}", count, sum, surfaces, editor.AtlasBytes);
     }
 }

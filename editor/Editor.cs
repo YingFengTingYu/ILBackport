@@ -61,20 +61,21 @@ namespace WindEditor
         public int Caret => input.CursorIndex;
         public int Anchor => input.SelectionStart;
         public long AtlasBytes => fonts.AtlasBytes;
+        public FontCatalog Fonts => fonts;
         public int Changes { get; private set; }
         public const int X = 36, Y = 100, W = 728, H = 204;
         static readonly Color Mint = new Color(122, 235, 205);
         static readonly Color Slate = new Color(150, 173, 196);
 
-        public Editor(Func<string, Stream> open, Func<string, FontStyleDefinition> parse, bool preferResidentStorage = false)
+        public Editor(Func<string, Stream> open, Func<string, FontStyleDefinition> parse, bool lowMemory = false)
         {
             Resources = open == null ? new ResourceManager() : new ResourceManager(open);
-            driver = new ArrayGraphicsDriver(Width, Height);
+            driver = new ArrayGraphicsDriver(Width, Height) { CompactGlyphAtlases = lowMemory };
             graphics = driver.Context.CreateGraphics();
             try
             {
                 Resources.Register(new BinaryResourceLoader());
-                Resources.Register(new FontAssetLoader(preferResidentStorage));
+                Resources.Register(new FontAssetLoader(lowMemory));
                 Resources.Register(new FontStyleLoader(parse));
                 Resources.Register(new LocalizationLoader());
                 EnginePackage = Resources.MountAssetCatalog("engine", "engine.catalog");
