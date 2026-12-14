@@ -10,7 +10,7 @@ namespace ILBackport
     {
         sealed class Block
         {
-            internal int Length, Width;
+            internal int Start, Length, Width;
             internal Array Items;
             internal bool Released, Borrowed;
         }
@@ -29,6 +29,13 @@ namespace ILBackport
             if (width <= 0) throw new ArgumentOutOfRangeException(nameof(width));
             return new Address(new Block { Items = items, Width = width,
                 Length = checked(items.Length * width), Borrowed = true }, 0);
+        }
+        public static Address Bytes(Span<byte> view)
+        {
+            var data = view.Data;
+            if (data.Array == null) return default;
+            return new Address(new Block { Items = data.Array, Width = 1, Start = data.Offset,
+                Length = checked(data.Offset + data.Count), Borrowed = true }, data.Offset);
         }
         public static Address Single<T>(T item, int width) => Wrap(new T[] { item }, width);
         public static T Read<T>(Address p, int width) => At<T>(p, width);
@@ -62,7 +69,7 @@ namespace ILBackport
             var b = p.block;
             if (b == null) throw new NullReferenceException();
             if (b.Released) throw new ObjectDisposedException("address");
-            if (bytes < 0 || p.offset < 0 || p.offset > b.Length - bytes)
+            if (bytes < 0 || p.offset < b.Start || p.offset > b.Length - bytes)
                 throw new IndexOutOfRangeException();
             return b;
         }

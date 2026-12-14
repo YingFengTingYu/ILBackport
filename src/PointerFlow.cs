@@ -161,12 +161,35 @@ sealed partial class PointerLowering
                 case Code.Call: case Code.Callvirt: case Code.Newobj:
                 {
                     var callee = (MethodReference)i.Operand;
+                    // A counted output buffer of length one may point to an
+                    // independent local instead of an allocated array. Project
+                    // the value for this synchronous call and write it back.
+                    if (code == Code.Call && callee is MethodDefinition && !callee.HasThis &&
+                        callee.ReturnType.MetadataType == MetadataType.Void && callee.Parameters.Count >= 2 &&
+                        Classify(callee.Parameters[^1].ParameterType) == Kind.Address &&
+                        callee.Parameters[^2].ParameterType.MetadataType == MetadataType.Int32 &&
+                        i.Previous?.OpCode == OpCodes.Conv_U && i.Previous.Previous is
+                            { OpCode.Code: Code.Ldloca or Code.Ldloca_S, Operand: VariableDefinition output } argRef &&
+                        argRef.Previous?.OpCode == OpCodes.Ldc_I4_1 &&
+                        output.VariableType.MetadataType is MetadataType.UInt32 or MetadataType.Int32)
+                    {
+                        Require(Kind.Reference);
+                        stack.Push(Kind.Address);
+                        var cell = new VariableDefinition(Address);
+                        body.Variables.Add(cell);
+                        Emit(Instruction.Create(OpCodes.Ldind_I4), Instruction.Create(OpCodes.Ldc_I4_4),
+                            Instruction.Create(OpCodes.Call, Generic("Single", ts.Int32)), Instruction.Create(OpCodes.Dup),
+                            Instruction.Create(OpCodes.Stloc, cell), original, Instruction.Create(OpCodes.Ldloc, cell),
+                            Instruction.Create(OpCodes.Ldc_I4_4), Instruction.Create(OpCodes.Call, Generic("Read", ts.Int32)),
+                            Instruction.Create(OpCodes.Stloc, output));
+                    }
                     foreach (var arg in callee.Parameters.Reverse()) Require(Classify(arg.ParameterType));
                     if (code != Code.Newobj && callee.HasThis && Pop() == Kind.Address) throw Error("Address receiver");
                     if (code == Code.Newobj) stack.Push(Kind.Value);
                     else if (callee.ReturnType.MetadataType != MetadataType.Void) stack.Push(Classify(callee.ReturnType));
                     break;
                 }
+                case Code.Throw: Require(Kind.Value); continue;
                 case Code.Ret:
                     if (method.ReturnType.MetadataType != MetadataType.Void) Require(Classify(method.ReturnType));
                     if (stack.Count != 0) throw Error("Nonempty return stack");

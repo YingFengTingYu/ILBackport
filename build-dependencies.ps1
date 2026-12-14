@@ -79,6 +79,11 @@ try {
     $profile.PointerSubset = Get-Content profiles/truetype.json -Raw | ConvertFrom-Json -AsHashtable
     Write-Host "$fontKey $fontLib"
     Convert-Dependency $fontSource $out $profile
+    $csc = "$env:ProgramFiles\dotnet\sdk\$(dotnet --version)\Roslyn\bincore\csc.dll"
+    dotnet $csc /nologo /noconfig /nostdlib /unsafe- /optimize+ /target:library "/out:$out\ILBackport.Outlines.dll" `
+        "/r:$core\mscorlib.dll" "/r:$core\System.dll" "/r:$refs\System.Core.dll" "/r:$out\Legacy.dll" `
+        "/r:$out\StbTrueTypeSharp.dll" ports\Outlines\StbOutlines.cs
+    if ($LASTEXITCODE) { throw 'Could not compile the outline adapter' }
     Copy-Item "$WindEngine\licenses\components\StbTrueTypeSharp\stb-LICENSE.txt" "$out\LICENSE.StbTrueTypeSharp.txt" -Force
     Copy-Item "$WindEngine\licenses\components\StbTrueTypeSharp\README.md" "$out\StbTrueTypeSharp.md" -Force
     $partial = "$out\partial"
