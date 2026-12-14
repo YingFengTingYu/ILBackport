@@ -51,6 +51,38 @@ try {
     Write-Host "PASS .NET 10 / CLR 2 / WP7 IL rebound to CLR 2, editor SHA256 $hash"
     $process = Start-Process -FilePath "$desktop\WindEditor.exe" -WorkingDirectory $desktop -ArgumentList '--smoke' -PassThru -WindowStyle Hidden
     if (!$process.WaitForExit(60000)) { $process.Kill(); throw 'Window test timed out' }
-    if ($process.ExitCode) { Get-Content "$desktop\error.txt"; throw 'Window verification failed' }
+    if ($process.ExitCode) { Get-Content "$desktop\WindEditor-error.txt"; throw 'Window verification failed' }
     Get-Content "$desktop\window.txt"
+
+    $modern = (Get-ChildItem "$env:ProgramFiles\dotnet\packs\Microsoft.NETCore.App.Ref\10.*\ref\net10.0" -Directory | Select-Object -Last 1).FullName
+    foreach ($file in 'TiffStrikes','TiffFaxStrikes') {
+        [IO.Compression.ZipFile]::ExtractToDirectory("$WindEngine\tests\WindEngine.Tests\Fixtures\text\$file.zip","$current\$file",$true)
+    }
+    foreach ($folder in $current,$desktop,$phone) {
+        $flags = @($csc,'/nologo','/noconfig','/nostdlib','/unsafe-','/optimize+','/langversion:12',"/r:$folder\WindEngine.dll")
+        $argsForTest = @("$folder\strikes.bin","$current\TiffStrikes","$current\TiffFaxStrikes","$WindEngine\tests\WindEngine.Tests\Fixtures\text")
+        if ($folder -eq $current) {
+            dotnet @flags "/r:$modern\System.Runtime.dll" "/r:$modern\System.Console.dll" "/r:$modern\System.Collections.dll" "/out:$folder\WindEngine.Tests.dll" tests/protocol/Strikes.cs
+            if ($LASTEXITCODE) { throw 'Modern strike test failed to compile' }
+            dotnet exec --runtimeconfig "$current\Probe.runtimeconfig.json" "$folder\WindEngine.Tests.dll" @argsForTest
+        } else {
+            dotnet @flags /define:LEGACY "/r:$fx\mscorlib.dll" "/r:$fx\System.dll" "/r:$ref\System.Core.dll" "/r:$folder\Legacy.dll" "/out:$folder\WindEngine.Tests.exe" tests/protocol/Strikes.cs
+            if ($LASTEXITCODE) { throw 'Legacy strike test failed to compile' }
+            & "$folder\WindEngine.Tests.exe" @argsForTest
+        }
+        if ($LASTEXITCODE -or (Get-FileHash "$current\strikes.bin").Hash -ne (Get-FileHash "$folder\strikes.bin").Hash) { throw "Bitmap or CFF2 mismatch in $folder" }
+        if ($folder -eq $current) { continue }
+        # The final COLR gradients involve floating point color conversion. Allow
+        # a single rounding step on at most one channel in this 160 x 80 image.
+        $expected = [IO.File]::ReadAllBytes("$current\strikes.bin.colr")
+        $rendered = [IO.File]::ReadAllBytes("$folder\strikes.bin.colr")
+        if ($expected.Length -ne 160*80*4 -or $rendered.Length -ne $expected.Length) { throw 'Wrong COLR frame size' }
+        $changes = 0
+        for ($i=0; $i -lt $expected.Length; $i++) {
+            if ($expected[$i] -eq $rendered[$i]) { continue }
+            $changes++
+            if ($changes -gt 1 -or [math]::Abs([int]$expected[$i]-[int]$rendered[$i]) -gt 1) { throw "COLR difference at $i in $folder" }
+            Write-Host "COLR byte $i of $($expected.Length) differs by one ($($expected[$i]) vs $($rendered[$i]))"
+        }
+    }
 } finally { Pop-Location }
