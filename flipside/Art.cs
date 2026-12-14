@@ -49,11 +49,13 @@ namespace Flipside.Desktop
             Sx = r.ReadSingle() * Scale; Sy = r.ReadSingle() * Scale;
         }
     }
-    sealed class Art
+    sealed class Art : IDisposable
     {
         public const int Width = 550, Height = 400;
         public int[] Pixels => pixels;
-        readonly int[] pixels = new int[Width * Height];
+        readonly WindEngine.Graphics.Rendering.ArrayGraphicsDriver driver =
+            new WindEngine.Graphics.Rendering.ArrayGraphicsDriver(Width, Height);
+        readonly int[] pixels;
         readonly Dictionary<string, Frame[]> sprites = new Dictionary<string, Frame[]>(StringComparer.Ordinal);
         public readonly Dictionary<string, Item[]> Menus = new Dictionary<string, Item[]>();
         readonly List<Frame> letters = new List<Frame>();
@@ -61,6 +63,7 @@ namespace Flipside.Desktop
 
         public Art()
         {
+            pixels = driver.Pixels;
 #if PHONE_RESOURCES
             using (var r = new BinaryReader(File.OpenRead("Flipside.content")))
 #elif WP7
@@ -98,7 +101,8 @@ namespace Flipside.Desktop
                 }
             }
         }
-        public void Clear() { Array.Clear(pixels, 0, pixels.Length); }
+        public void Clear() { driver.RenderDevice.Clear(WindEngine.Graphics.Drawing.Color.Black); }
+        public void Dispose() { driver.Dispose(); }
         public Frame Get(string key, int frame = 0)
         {
             if (string.IsNullOrEmpty(key)) return null;
@@ -142,6 +146,14 @@ namespace Flipside.Desktop
                 int left = (int)Math.Floor(x + f.X + 0.5f), upper = (int)Math.Floor(y + f.Y + 0.5f);
                 int x0 = Math.Max(0, left), x1 = Math.Min(Width, left + w);
                 if (x0 >= x1) return;
+                if (mode == 0 && white == 0)
+                {
+                    int first = Math.Max(top, upper), endRow = Math.Min(bottom, upper + h);
+                    if (first < endRow)
+                        driver.BlitArgb(source, w, new WindEngine.Rect(0, first - upper, w, endRow - first),
+                            left, first, Math.Min(opacity, 255));
+                    return;
+                }
                 for (int row = Math.Max(top, upper), last = Math.Min(bottom, upper + h); row < last; row++)
                 {
                     int dest = row * Width + x0, src = (row - upper) * w + x0 - left;

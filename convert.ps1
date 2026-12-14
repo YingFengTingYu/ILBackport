@@ -8,6 +8,7 @@ param(
     [string[]]$Include = @(),
     [string[]]$Exclude = @(),
     [hashtable]$TypeMap = @{},
+    [switch]$UnsignedCopy,
     [switch]$CompatibleOnly,
     [switch]$DropResources
 )
@@ -42,6 +43,7 @@ if ($Target -eq 'netstandard2.0') {
 }
 Invoke-BackportDotnet ($flags + (Get-ChildItem "$PSScriptRoot\runtime\*.cs").FullName)
 $profile = Get-Content -LiteralPath "$PSScriptRoot\profiles\$Target.json" -Raw | ConvertFrom-Json -AsHashtable
+$profile.UnsignedCopy = $UnsignedCopy.IsPresent
 $profile.CompatibleOnly = $CompatibleOnly.IsPresent
 $profile.DropResources = $DropResources.IsPresent
 $profile.Include = $Include

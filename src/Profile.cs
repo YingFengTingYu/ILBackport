@@ -9,6 +9,12 @@ sealed record Profile
     public string[] References { get; init; } = [];
     public string[] FrameworkReferences { get; init; } = [];
     public Dictionary<string,string> Types { get; init; } = [];
+    public Dictionary<string,string[]> OmitMembers { get; init; } = [];
+    public string[] DropAttributes { get; init; } = [];
+    public Dictionary<string,string> ArrayBuffers { get; init; } = [];
+    public string[] WriteBackCasts { get; init; } = [];
+    public string[] CopyCasts { get; init; } = [];
+    public bool UnsignedCopy { get; init; }
     public bool CompatibleOnly { get; init; }
     public bool DropResources { get; init; }
     public static Profile Load(string value) => value switch

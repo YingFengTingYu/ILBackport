@@ -93,6 +93,9 @@ namespace System.Runtime.CompilerServices
 }
 namespace ILBackport
 {
+    public interface ISpanReader { int Read(Span<byte> buffer); }
+    public interface ISpanWriter { void Write(ReadOnlySpan<byte> buffer); }
+
     public static class Library
     {
 #if WP7
@@ -168,14 +171,78 @@ namespace ILBackport
             if (pinned) throw new NotSupportedException("Pinned arrays are unavailable.");
             return new T[n];
         }
+        public static bool IsNullOrWhiteSpace(string s)
+        {
+            if (s != null) foreach (char ch in s) if (!char.IsWhiteSpace(ch)) return false;
+            return true;
+        }
         public static bool Contains(string s, char c) => s.IndexOf(c) >= 0;
         public static bool Contains(string s, string c, StringComparison comparison) => s.IndexOf(c, comparison) >= 0;
         public static bool StartsWith(string s, char c) => s.Length != 0 && s[0] == c;
         public static bool EndsWith(string s, char c) => s.Length != 0 && s[s.Length - 1] == c;
+#if !NETSTANDARD2_0
+        public static ReadOnlySpan<float> MatrixValues(System.Numerics.Matrix4x4 matrix) => matrix.Elements();
+        public static ReadOnlySpan<byte> FloatBytes(ReadOnlySpan<float> source)
+        {
+            var bytes = new byte[checked(source.Length * 4)];
+            if (bytes.Length > 0) Buffer.BlockCopy(source.Data.Array, checked(source.Data.Offset * 4), bytes, 0, bytes.Length);
+            return bytes;
+        }
+        public static Span<byte> ToBytes(Span<float> source)
+        {
+            var bytes = new byte[checked(source.Length * 4)];
+            WriteBytes(bytes, source);
+            return bytes;
+        }
+        public static Span<float> ToFloats(Span<byte> source)
+        {
+            var values = new float[source.Length / 4];
+            WriteFloats(values, source);
+            return values;
+        }
+        public static void WriteFloats(Span<float> dest, Span<byte> source)
+        {
+            if (dest.Length == 0) return;
+            Buffer.BlockCopy(source.Data.Array, source.Data.Offset, dest.Data.Array, checked(dest.Data.Offset * 4), checked(dest.Length * 4));
+        }
+        public static void WriteBytes(Span<byte> dest, Span<float> source)
+        {
+            if (source.Length == 0) return;
+            Buffer.BlockCopy(source.Data.Array, checked(source.Data.Offset * 4), dest.Data.Array, dest.Data.Offset, checked(source.Length * 4));
+        }
+#endif
+        public static void Enter(object gate, ref bool taken)
+        {
+            if (taken) throw new ArgumentException(nameof(taken));
+            System.Threading.Monitor.Enter(gate);
+            taken = true;
+        }
+        public static void DelayAndWait(int milliseconds) => System.Threading.Thread.Sleep(milliseconds);
+        public static string Trim(string s, char c) => s.Trim(new[] { c });
         public static string TrimEnd(string s, char c) => s.TrimEnd(new[] { c });
         public static string TrimStart(string s, char c) => s.TrimStart(new[] { c });
+        public static void ValidateBufferArguments(byte[] buffer, int offset, int count)
+        {
+            if (buffer == null) throw new ArgumentNullException(nameof(buffer));
+            if (offset < 0) throw new ArgumentOutOfRangeException(nameof(offset));
+            if (count < 0 || count > buffer.Length - offset) throw new ArgumentOutOfRangeException(nameof(count));
+        }
+        public static void ValidateCopyToArguments(Stream destination, int bufferSize)
+        {
+            if (destination == null) throw new ArgumentNullException(nameof(destination));
+            if (bufferSize < 1) throw new ArgumentOutOfRangeException(nameof(bufferSize));
+            if (!destination.CanWrite) throw new NotSupportedException();
+        }
+        public static void CopyTo(Stream source, Stream destination, int bufferSize)
+        {
+            ValidateCopyToArguments(destination, bufferSize);
+            byte[] buffer = new byte[bufferSize];
+            int n;
+            while ((n = source.Read(buffer, 0, buffer.Length)) != 0) destination.Write(buffer, 0, n);
+        }
         public static void Write(Stream s, ReadOnlySpan<byte> bytes)
         {
+            if (s is ISpanWriter writer) { writer.Write(bytes); return; }
 #if NETSTANDARD2_0
             var b = bytes.ToArray();
             s.Write(b, 0, b.Length);
@@ -185,6 +252,7 @@ namespace ILBackport
         }
         public static int Read(Stream s, Span<byte> bytes)
         {
+            if (s is ISpanReader reader) return reader.Read(bytes);
 #if NETSTANDARD2_0
             var b = new byte[bytes.Length];
             int n = s.Read(b, 0, b.Length);

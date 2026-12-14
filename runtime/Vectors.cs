@@ -95,6 +95,12 @@ namespace System.Numerics
         public static Vector3 Clamp(Vector3 a, Vector3 low, Vector3 high) => Min(Max(a, low), high);
         public static Vector3 Abs(Vector3 a) => new Vector3(Math.Abs(a.X), Math.Abs(a.Y), Math.Abs(a.Z));
         public static Vector3 Lerp(Vector3 a, Vector3 b, float t) => a * (1 - t) + b * t;
+        public static Vector3 TransformNormal(Vector3 v, Matrix4x4 m) => new Vector3(
+            v.X * m.M11 + v.Y * m.M21 + v.Z * m.M31,
+            v.X * m.M12 + v.Y * m.M22 + v.Z * m.M32,
+            v.X * m.M13 + v.Y * m.M23 + v.Z * m.M33);
+        public static Vector3 Transform(Vector3 v, Matrix4x4 m) =>
+            TransformNormal(v, m) + new Vector3(m.M41, m.M42, m.M43);
         public static Vector3 Normalize(Vector3 a) => a / a.Length();
         public float LengthSquared() => Dot(this, this);
         public float Length() => (float)Math.Sqrt(LengthSquared());

@@ -2,7 +2,7 @@ using Mono.Cecil;
 using Mono.Cecil.Cil;
 
 
-sealed class Rewriter(ModuleDefinition module, Target target)
+sealed class Rewriter(ModuleDefinition module, Target target, Profile profile)
 {
     static string Key(TypeReference t) => t switch
     {
@@ -16,6 +16,7 @@ sealed class Rewriter(ModuleDefinition module, Target target)
     public void Rewrite(MethodDefinition owner)
     {
         var body = owner.Body;
+        Changes += BytePointers.Lower(module, target, owner);
         foreach (var ins in body.Instructions.ToArray())
         {
             // Expanded buffers can push existing branch targets beyond sbyte range.
@@ -48,6 +49,27 @@ sealed class Rewriter(ModuleDefinition module, Target target)
                 catch (NotSupportedException) { continue; } // Report all remaining localloc sites during validation.
             }
             if (ins.Operand is not MethodReference method) continue;
+            // A single-element readonly params temporary consumed immediately.
+            if (ins.OpCode == OpCodes.Newobj && method.DeclaringType is GenericInstanceType single &&
+                single.ElementType.FullName == "System.ReadOnlySpan`1" && method.Parameters.Count == 1 &&
+                method.Parameters[0].ParameterType.IsByReference &&
+                ins.Previous.OpCode.Code is Code.Ldloca or Code.Ldloca_S &&
+                ins.Next.OpCode.Code is Code.Call or Code.Callvirt &&
+                ins.Next.Operand is MethodReference { ReturnType.MetadataType: MetadataType.Void } targetCall &&
+                targetCall.Parameters.Count > 0 && targetCall.Parameters[^1].ParameterType.FullName == single.FullName)
+            {
+                var il = body.GetILProcessor();
+                var localLoad = ins.Previous;
+                il.InsertBefore(localLoad, Instruction.Create(OpCodes.Ldc_I4_1));
+                il.InsertBefore(localLoad, Instruction.Create(OpCodes.Newarr, single.GenericArguments[0]));
+                il.InsertBefore(localLoad, Instruction.Create(OpCodes.Dup));
+                il.InsertBefore(localLoad, Instruction.Create(OpCodes.Ldc_I4_0));
+                localLoad.OpCode = OpCodes.Ldloc;
+                il.InsertBefore(ins, Instruction.Create(OpCodes.Stelem_Any, single.GenericArguments[0]));
+                ins.Operand = InlineArrays.ArrayConstructor(single);
+                Changes++;
+                continue;
+            }
             var def = method.GetElementMethod();
             string type = def.DeclaringType.FullName;
             string name = def.Name;
@@ -115,12 +137,50 @@ sealed class Rewriter(ModuleDefinition module, Target target)
                 Changes++;
                 continue;
             }
+            if (method.FullName == "System.Threading.Tasks.Task System.Threading.Tasks.Task::Delay(System.Int32)" &&
+                ins.Next is { OpCode.Code: Code.Callvirt, Operand: MethodReference { FullName: "System.Void System.Threading.Tasks.Task::Wait()" } } wait &&
+                target.Owners["System.Threading.Tasks.Task"].Name == "Legacy" &&
+                !body.Instructions.Any(b => b.Operand == wait || b.Operand is Instruction[] labels && labels.Contains(wait)) &&
+                !body.ExceptionHandlers.Any(h => h.HandlerStart == wait || h.TryStart == wait || h.FilterStart == wait))
+            {
+                ins.Operand = module.ImportReference(library.Methods.Single(m => m.Name == "DelayAndWait"));
+                wait.OpCode = OpCodes.Nop;
+                wait.Operand = null;
+                Changes++;
+                continue;
+            }
+            if (method is GenericInstanceMethod bytes && type == "System.Runtime.InteropServices.MemoryMarshal" &&
+                name is "Cast" or "AsBytes" && target.Owners["System.Span`1"].Name == "Legacy")
+            {
+                string key = owner.DeclaringType.FullName + "::" + owner.Name;
+                bool write = profile.WriteBackCasts.Contains(key);
+                if (write || profile.CopyCasts.Contains(key))
+                {
+                    if (!write && name == "Cast" && bytes.GenericArguments[0].FullName == "System.Numerics.Matrix4x4" &&
+                        bytes.GenericArguments[1].MetadataType == MetadataType.Single &&
+                        ins.Previous is { OpCode.Code: Code.Newobj, Operand: MethodReference singleMatrix } loadMatrix &&
+                        singleMatrix.DeclaringType.FullName == "System.ReadOnlySpan`1<System.Numerics.Matrix4x4>" &&
+                        singleMatrix.Parameters.Count == 1 && singleMatrix.Parameters[0].ParameterType.IsByReference)
+                    {
+                        loadMatrix.OpCode = OpCodes.Ldobj;
+                        loadMatrix.Operand = bytes.GenericArguments[0];
+                        ins.Operand = module.ImportReference(library.Methods.Single(m => m.Name == "MatrixValues"));
+                    }
+                    else if (!write && name == "AsBytes" && bytes.GenericArguments[0].MetadataType == MetadataType.Single &&
+                        bytes.Parameters[0].ParameterType.GetElementType().FullName == "System.ReadOnlySpan`1")
+                        ins.Operand = module.ImportReference(library.Methods.Single(m => m.Name == "FloatBytes"));
+                    else LowerFloatBuffer(owner, ins, bytes, write);
+                    Changes++;
+                    continue;
+                }
+            }
             string? helper = (type, name) switch
             {
                 ("System.Text.Encoding", "GetString") => name,
+                ("System.Threading.Monitor", "Enter") => name,
                 ("System.String" or "System.MemoryExtensions", "EnumerateRunes") => name,
-                ("System.String", "Contains" or "StartsWith" or "EndsWith" or "TrimEnd" or "TrimStart") => name,
-                ("System.IO.Stream", "Write" or "Read" or "ReadExactly") => name,
+                ("System.String", "IsNullOrWhiteSpace" or "Contains" or "StartsWith" or "EndsWith" or "Trim" or "TrimEnd" or "TrimStart") => name,
+                ("System.IO.Stream", "Write" or "Read" or "ReadExactly" or "ValidateBufferArguments" or "ValidateCopyToArguments" or "CopyTo") => name,
                 ("System.GC", "AllocateUninitializedArray") when ins.Previous.OpCode == OpCodes.Ldc_I4_0 => name,
                 ("System.Linq.Enumerable", "ToList") => name,
                 ("System.Single", "Lerp") => name,
@@ -168,6 +228,45 @@ sealed class Rewriter(ModuleDefinition module, Target target)
         }
     }
 
+    // Opt-in projections only. For a writable projection the temporary must
+    // be the last argument of a synchronous, non-escaping consumer.
+    void LowerFloatBuffer(MethodDefinition owner, Instruction i, GenericInstanceMethod spec, bool write)
+    {
+        bool floats = spec.Name == "AsBytes";
+        if (spec.Parameters.Count != 1 || spec.Parameters[0].ParameterType.GetElementType().FullName != "System.Span`1" ||
+            spec.ReturnType.GetElementType().FullName != "System.Span`1" ||
+            !(floats ? spec.GenericArguments[0].MetadataType == MetadataType.Single :
+                spec.GenericArguments[0].MetadataType == MetadataType.Byte && spec.GenericArguments[1].MetadataType == MetadataType.Single))
+            throw new InvalidDataException("Unsupported span projection " + spec);
+        var conversion = module.ImportReference(library.Methods.Single(m => m.Name == (floats ? "ToBytes" : "ToFloats")));
+        i.Operand = conversion;
+        if (!write) return;
+        var consume = i.Next;
+        if (consume.OpCode.Code is not (Code.Call or Code.Callvirt) || consume.Operand is not MethodReference next ||
+            next.Parameters.Count == 0 || next.Parameters[^1].ParameterType.FullName != conversion.ReturnType.FullName ||
+            next.ReturnType.MetadataType is not (MetadataType.Void or MetadataType.Int32) ||
+            owner.Body.Instructions.Any(b => b.Operand == consume || b.Operand is Instruction[] labels && labels.Contains(consume)))
+            throw new InvalidDataException("Expected immediate span consumer after " + spec);
+        var original = new VariableDefinition(conversion.Parameters[0].ParameterType);
+        var temporary = new VariableDefinition(conversion.ReturnType);
+        owner.Body.InitLocals = true;
+        owner.Body.Variables.Add(original);
+        owner.Body.Variables.Add(temporary);
+        var il = owner.Body.GetILProcessor();
+        var save = Instruction.Create(OpCodes.Stloc, original);
+        var project = Instruction.Create(OpCodes.Call, conversion);
+        i.OpCode = OpCodes.Dup;
+        i.Operand = null;
+        il.InsertAfter(i, save);
+        il.InsertAfter(save, project);
+        il.InsertBefore(consume, Instruction.Create(OpCodes.Dup));
+        il.InsertBefore(consume, Instruction.Create(OpCodes.Stloc, temporary));
+        var commit = module.ImportReference(library.Methods.Single(m => m.Name == (floats ? "WriteFloats" : "WriteBytes")));
+        il.InsertAfter(consume, Instruction.Create(OpCodes.Call, commit));
+        il.InsertAfter(consume, Instruction.Create(OpCodes.Ldloc, temporary));
+        il.InsertAfter(consume, Instruction.Create(OpCodes.Ldloc, original));
+    }
+
     static readonly Dictionary<Code, OpCode> LongBranch = typeof(OpCodes).GetFields()
         .Select(f => (OpCode)f.GetValue(null)!).Where(op => op.OperandType == OperandType.InlineBrTarget)
         .ToDictionary(op => Enum.Parse<Code>(op.Code + "_S"));
@@ -186,8 +285,72 @@ sealed class Rewriter(ModuleDefinition module, Target target)
                 Code.Ldarg or Code.Ldarg_S or >= Code.Ldarg_0 and <= Code.Ldarg_3;
     }
 
+    // Roslyn's initialized stackalloc writes each value to base + i * sizeof(T).
+    // Match the entire initializer before changing anything. The rewritten
+    // stack holds T[]/index instead of a native address.
+    static bool InitializedBuffer(Instruction alloc, MethodDefinition owner)
+    {
+        var size = alloc.Previous.Previous;
+        if (alloc.Previous.OpCode != OpCodes.Mul_Ovf_Un || size.OpCode != OpCodes.Sizeof ||
+            size.Operand is not TypeReference element || size.Previous.OpCode != OpCodes.Conv_U ||
+            Constant(size.Previous.Previous) is not int n || n is < 1 or > 1024) return false;
+        var cursor = alloc.Next;
+        var writes = new List<(Instruction Dup, Instruction End, Instruction Store)>();
+        bool SizeOf(Instruction i) => i?.OpCode == OpCodes.Sizeof && i.Operand is TypeReference t && t.FullName == element.FullName;
+        for (int index = 0; index < n; index++)
+        {
+            if (cursor?.OpCode != OpCodes.Dup) return false;
+            var dup = cursor;
+            cursor = cursor.Next;
+            if (index > 0)
+            {
+                if (index == 1)
+                {
+                    if (!SizeOf(cursor)) return false;
+                    cursor = cursor.Next;
+                }
+                else
+                {
+                    if (Constant(cursor) != index || cursor.Next.OpCode != OpCodes.Conv_I || !SizeOf(cursor.Next.Next) ||
+                        cursor.Next.Next.Next.OpCode != OpCodes.Mul) return false;
+                    cursor = cursor.Next.Next.Next.Next;
+                }
+                if (cursor.OpCode != OpCodes.Add) return false;
+                cursor = cursor.Next;
+            }
+            var end = cursor;
+            while (cursor != null && cursor.OpCode != OpCodes.Stobj)
+            {
+                if (cursor.OpCode.FlowControl != FlowControl.Next && cursor.OpCode != OpCodes.Newobj) return false;
+                cursor = cursor.Next;
+            }
+            if (cursor?.Operand is not TypeReference value || value.FullName != element.FullName) return false;
+            writes.Add((dup, end, cursor));
+            cursor = cursor.Next;
+        }
+        if (Constant(cursor) != n || cursor.Next.OpCode != OpCodes.Newobj || cursor.Next.Operand is not MethodReference ctor ||
+            ctor.DeclaringType is not GenericInstanceType span || span.ElementType.FullName != "System.Span`1" ||
+            span.GenericArguments[0].FullName != element.FullName || ctor.Parameters.Count != 2 || !ctor.Parameters[0].ParameterType.IsPointer)
+            return false;
+        static void Erase(Instruction i) { i.OpCode = OpCodes.Nop; i.Operand = null; }
+        foreach (var i in new[] { size.Previous, size, alloc.Previous, cursor }) Erase(i);
+        alloc.OpCode = OpCodes.Newarr;
+        alloc.Operand = element;
+        var il = owner.Body.GetILProcessor();
+        for (int i = 0; i < writes.Count; i++)
+        {
+            var (dup, end, store) = writes[i];
+            for (var old = dup.Next; old != end; old = old.Next) Erase(old);
+            il.InsertAfter(dup, Instruction.Create(OpCodes.Ldc_I4, i));
+            store.OpCode = OpCodes.Stelem_Any;
+        }
+        cursor.Next.Operand = InlineArrays.ArrayConstructor(span);
+        return true;
+    }
+
     void LowerStackBuffer(Instruction alloc, MethodDefinition owner)
     {
+        if (alloc.Next.OpCode == OpCodes.Dup && InitializedBuffer(alloc, owner)) { Changes++; return; }
         // Roslyn emits byte count, conv.u, localloc, element count, newobj Span<T>(void*, int).
         // Require the complete pattern. Unknown pointer flows must fail the build.
         var size = alloc.Previous.Previous;

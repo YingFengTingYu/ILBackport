@@ -105,7 +105,160 @@ static class InlineArrays
         static TypeReference addrType(MethodDefinition m, Instruction i) => m.Body.Variables[Local(i)].VariableType;
     }
 
-    public static Dictionary<TypeDefinition, string> Lower(ModuleDefinition module)
+    // .NET 10 uses framework-owned InlineArrayN<T> for collection expressions.
+    // Emit the same generic layout locally and bind the existing TypeRef to it.
+    static void FrameworkBuffers(ModuleDefinition module, Dictionary<TypeDefinition, FieldDefinition[]> buffers)
+    {
+        foreach (var tr in module.GetTypeReferences().Where(t => t.Namespace == "System.Runtime.CompilerServices" &&
+            t.Name.StartsWith("InlineArray", StringComparison.Ordinal) && t.Name.EndsWith("`1", StringComparison.Ordinal)))
+        {
+            if (!int.TryParse(tr.Name[11..^2], out int n) || n is < 1 or > 128) continue;
+            var valueType = new TypeReference("System", "ValueType", module, module.TypeSystem.Object.Scope);
+            var local = new TypeDefinition(tr.Namespace, tr.Name, TypeAttributes.NotPublic | TypeAttributes.SequentialLayout | TypeAttributes.Sealed, valueType);
+            module.Types.Add(local);
+            var parameter = new GenericParameter("T", local);
+            local.GenericParameters.Add(parameter);
+            local.Fields.Add(new FieldDefinition("Item0", FieldAttributes.Assembly, parameter));
+            tr.Scope = module;
+            buffers[local] = Expand(local, n);
+        }
+    }
+
+    internal static MethodReference ArrayConstructor(GenericInstanceType view)
+    {
+        var ctor = new MethodReference(".ctor", view.Module.TypeSystem.Void, view) { HasThis = true };
+        ctor.Parameters.Add(new ParameterDefinition(new ArrayType(view.ElementType.GenericParameters[0])));
+        return ctor;
+    }
+
+    // CopyTo is a bounded write. Materialize the destination, keeping its
+    // existing suffix, perform the checked copy, then commit into the original
+    // struct. A call which lets a writable span escape is still rejected.
+    static bool FoldCopy(MethodDefinition method, Instruction create, GenericInstanceMethod spec,
+        FieldDefinition[] fields)
+    {
+        var owner = spec.GenericArguments[0];
+        var element = spec.GenericArguments[1];
+        if (Rewriter.Constant(create.Previous) != fields.Length) return false;
+        var next = create.Next;
+        bool write = spec.Name == "InlineArrayAsSpan" && next.OpCode == OpCodes.Call &&
+            next.Operand is MethodReference { Name: "CopyTo", HasThis: true } copy && copy.Parameters.Count == 1 &&
+            copy.DeclaringType.GetElementType().FullName is "System.ReadOnlySpan`1" or "System.Span`1" &&
+            copy.Parameters[0].ParameterType.GetElementType().FullName == "System.Span`1";
+        bool read = spec.Name == "InlineArrayAsReadOnlySpan" &&
+            create.Previous.Previous.OpCode.Code is Code.Ldloca or Code.Ldloca_S &&
+            next.OpCode.Code is Code.Call or Code.Callvirt &&
+            next.Operand is MethodReference consumer && consumer.Parameters.Count > 0 &&
+            consumer.Parameters[^1].ParameterType.GetElementType().FullName == "System.ReadOnlySpan`1" &&
+            consumer.ReturnType.MetadataType == MetadataType.Void;
+        if (!write && !read) return false;
+        var span = new GenericInstanceType(spec.ElementMethod.ReturnType.GetElementType());
+        span.GenericArguments.Add(element);
+        var addr = new VariableDefinition(new ByReferenceType(owner));
+        var data = new VariableDefinition(new ArrayType(element));
+        method.Body.Variables.Add(addr);
+        method.Body.Variables.Add(data);
+        var il = method.Body.GetILProcessor();
+        create.Previous.OpCode = OpCodes.Stloc;
+        create.Previous.Operand = addr;
+        create.OpCode = OpCodes.Ldc_I4;
+        create.Operand = fields.Length;
+        il.InsertBefore(next, Instruction.Create(OpCodes.Newarr, element));
+        il.InsertBefore(next, Instruction.Create(OpCodes.Stloc, data));
+        FieldReference Field(int n) => new FieldReference(fields[n].Name, fields[n].FieldType, owner);
+        for (int i = 0; i < fields.Length; i++)
+        {
+            il.InsertBefore(next, Instruction.Create(OpCodes.Ldloc, data));
+            il.InsertBefore(next, Instruction.Create(OpCodes.Ldc_I4, i));
+            il.InsertBefore(next, Instruction.Create(OpCodes.Ldloc, addr));
+            il.InsertBefore(next, Instruction.Create(OpCodes.Ldfld, Field(i)));
+            il.InsertBefore(next, Instruction.Create(OpCodes.Stelem_Any, element));
+        }
+        il.InsertBefore(next, Instruction.Create(OpCodes.Ldloc, data));
+        il.InsertBefore(next, Instruction.Create(OpCodes.Newobj, ArrayConstructor(span)));
+        if (write)
+        {
+            var cursor = next;
+            void Emit(Instruction i) { il.InsertAfter(cursor, i); cursor = i; }
+            for (int i = 0; i < fields.Length; i++)
+            {
+                Emit(Instruction.Create(OpCodes.Ldloc, addr));
+                Emit(Instruction.Create(OpCodes.Ldloc, data));
+                Emit(Instruction.Create(OpCodes.Ldc_I4, i));
+                Emit(Instruction.Create(OpCodes.Ldelem_Any, element));
+                Emit(Instruction.Create(OpCodes.Stfld, Field(i)));
+            }
+        }
+        return true;
+    }
+
+    // Opt-in only. The caller guarantees that the returned groups are read
+    // as input and that no writes through the cast view have to be observed.
+    static void Pack(MethodDefinition method, Instruction call, GenericInstanceMethod cast, FieldDefinition[] fields)
+    {
+        var destination = cast.GenericArguments[1];
+        var source = cast.GenericArguments[0];
+        if (fields.Any(f => f.FieldType.FullName != source.FullName) ||
+            cast.ElementMethod.ReturnType.GetElementType().FullName != "System.Span`1" ||
+            cast.ElementMethod.Parameters[0].ParameterType.GetElementType().FullName != "System.Span`1")
+            throw new InvalidDataException("Not a homogeneous span projection: " + cast);
+        var view = cast.ElementMethod.ReturnType.GetElementType();
+        var input = new GenericInstanceType(view);
+        var output = new GenericInstanceType(view);
+        input.GenericArguments.Add(source);
+        output.GenericArguments.Add(destination);
+        var int32 = method.Module.TypeSystem.Int32;
+        var get = new MethodReference("get_Item", new ByReferenceType(view.GenericParameters[0]), input) { HasThis = true };
+        get.Parameters.Add(new ParameterDefinition(int32));
+        var il = method.Body.GetILProcessor();
+        var src = new VariableDefinition(input);
+        var array = new VariableDefinition(new ArrayType(destination));
+        var index = new VariableDefinition(int32);
+        foreach (var local in new[] { src, array, index }) method.Body.Variables.Add(local);
+        call.OpCode = OpCodes.Stloc;
+        call.Operand = src;
+        var cursor = call;
+        void Emit(Instruction instruction) { il.InsertAfter(cursor, instruction); cursor = instruction; }
+        Emit(Instruction.Create(OpCodes.Ldloca, src));
+        Emit(Instruction.Create(OpCodes.Call, new MethodReference("get_Length", int32, input) { HasThis = true }));
+        Emit(Instruction.Create(OpCodes.Ldc_I4, fields.Length));
+        Emit(Instruction.Create(OpCodes.Div));
+        Emit(Instruction.Create(OpCodes.Newarr, destination));
+        Emit(Instruction.Create(OpCodes.Stloc, array));
+        Emit(Instruction.Create(OpCodes.Ldc_I4_0));
+        Emit(Instruction.Create(OpCodes.Stloc, index));
+        var check = Instruction.Create(OpCodes.Ldloc, index);
+        var body = Instruction.Create(OpCodes.Ldloc, array);
+        Emit(Instruction.Create(OpCodes.Br, check));
+        for (int k = 0; k < fields.Length; k++)
+        {
+            Emit(k == 0 ? body : Instruction.Create(OpCodes.Ldloc, array));
+            Emit(Instruction.Create(OpCodes.Ldloc, index));
+            Emit(Instruction.Create(OpCodes.Ldelema, destination));
+            Emit(Instruction.Create(OpCodes.Ldloca, src));
+            Emit(Instruction.Create(OpCodes.Ldloc, index));
+            Emit(Instruction.Create(OpCodes.Ldc_I4, fields.Length));
+            Emit(Instruction.Create(OpCodes.Mul));
+            Emit(Instruction.Create(OpCodes.Ldc_I4, k));
+            Emit(Instruction.Create(OpCodes.Add));
+            Emit(Instruction.Create(OpCodes.Call, get));
+            Emit(Instruction.Create(OpCodes.Ldobj, source));
+            Emit(Instruction.Create(OpCodes.Stfld, fields[k]));
+        }
+        Emit(Instruction.Create(OpCodes.Ldloc, index));
+        Emit(Instruction.Create(OpCodes.Ldc_I4_1));
+        Emit(Instruction.Create(OpCodes.Add));
+        Emit(Instruction.Create(OpCodes.Stloc, index));
+        Emit(check);
+        Emit(Instruction.Create(OpCodes.Ldloc, array));
+        Emit(Instruction.Create(OpCodes.Ldlen));
+        Emit(Instruction.Create(OpCodes.Conv_I4));
+        Emit(Instruction.Create(OpCodes.Blt, body));
+        Emit(Instruction.Create(OpCodes.Ldloc, array));
+        Emit(Instruction.Create(OpCodes.Newobj, ArrayConstructor(output)));
+    }
+
+    public static Dictionary<TypeDefinition, string> Lower(ModuleDefinition module, Profile profile)
     {
         var buffers = new Dictionary<TypeDefinition, FieldDefinition[]>();
         var blocked = new Dictionary<TypeDefinition, string>();
@@ -118,6 +271,7 @@ static class InlineArrays
             buffers[type] = Expand(type, length);
             type.CustomAttributes.Remove(attr);
         }
+        FrameworkBuffers(module, buffers);
         var details = module.GetType("<PrivateImplementationDetails>");
         if (details == null) return blocked;
         var helpers = details.Methods.Where(m => m.Name.StartsWith("InlineArray", StringComparison.Ordinal)).ToArray();
@@ -125,10 +279,20 @@ static class InlineArrays
         foreach (var method in type.Methods.Where(m => m.HasBody))
         foreach (var i in method.Body.Instructions.ToArray())
         {
-            if (i.Operand is not GenericInstanceMethod spec || !helpers.Contains(spec.ElementMethod)) continue;
+            if (i.Operand is not GenericInstanceMethod spec) continue;
+            if (spec.Name == "Cast" && spec.DeclaringType.FullName == "System.Runtime.InteropServices.MemoryMarshal" &&
+                profile.CopyCasts.Contains(type.FullName + "::" + method.Name) &&
+                spec.GenericArguments[1] is TypeDefinition dst && buffers.TryGetValue(dst, out var fields))
+            {
+                Pack(method, i, spec, fields);
+                continue;
+            }
+            if (!helpers.Contains(spec.ElementMethod)) continue;
             var actual = spec.GenericArguments[0];
             var call = i;
-            if (actual.GetElementType() is not TypeDefinition t || !buffers.TryGetValue(t, out var buffer) ||
+            var t = actual.GetElementType() as TypeDefinition ?? module.GetType(actual.GetElementType().FullName);
+            if (t != null && buffers.TryGetValue(t, out var layout) && spec.Name.Contains("Span") && FoldCopy(method, i, spec, layout)) continue;
+            if (t == null || !buffers.TryGetValue(t, out var buffer) ||
                 (spec.Name.Contains("Span") && !FoldIndex(method, i, buffer.Length, out call)))
             {
                 blocked[type] = "Unsupported " + spec.Name + " in " + method.Name + " IL_" + i.Offset.ToString("X4");

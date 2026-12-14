@@ -23,7 +23,20 @@ $engine = '..\WindEngine\src\WindEngine\bin\Release\net10.0\WindEngine.dll'
 .\convert.ps1 $engine .\out\clock net35 -Include WindEngine.App.FrameScheduler -DropResources
 ```
 
-若直接调用 `dotnet src/bin/Release/net10.0/ILBackport.dll`，五个参数依次为输入 DLL、已有目标运行库的输出目录、目标核心库目录、扩展引用目录和配置 JSON 或目标名。`profiles/` 是引擎样例所用的兼容子集配置。`flipside/*.json` 单独指定游戏资源适配与数值映射。`verify` 子命令接受包含目标 DLL 的目录、手机引用目录和不带扩展名的程序集名列表。
+若直接调用 `dotnet src/bin/Release/net10.0/ILBackport.dll`，五个参数依次为输入 DLL、已有目标运行库的输出目录、目标核心库目录、扩展引用目录和配置 JSON 或目标名。`profiles/wind.*.json` 是引擎专用的兼容子集配置。普通 `convert.ps1` 使用 `profiles/<目标>.json`，不会自动应用引擎的成员裁剪或缓冲区替换。`flipside/*.json` 单独指定游戏资源适配与数值映射。`verify` 子命令接受包含目标 DLL 的目录、手机引用目录和不带扩展名的程序集名列表。
+
+## 数组、指针与依赖
+
+- `BytePointers` 先检查方法的求值栈，再改写确认来自 `&byteArray[index]`、`stackalloc byte[n]` 或 `NativeMemory.Alloc(n)` 的局部字节指针。`BytePointer` 保存数组与偏移，支持部分整数循环、加减、按字节读写和 `finally` 内的释放。允许偏移恰好等于数组长度，解引用需要有效下标。`Free` 释放指令上的引用，存储由 GC 回收。内存会清零。数组长度受 `Int32` 和运行时限制。地址转整数、任意类型重解释、指针跨方法传递及复杂控制流仍会阻断转换。
+- `ArrayBuffers` 用类型和私有字段指定拥有 `SafeHandle` 的字节 `MemoryManager`。目前匹配 `NativeResidentBuffer` 使用的分配、取视图、取地址和释放形态，遇到不认识的句柄操作会报错。保留锁、代次和失效通知。旧平台没有原生固定内存槽。`Memory` 及其切片在每次取得 `Span` 时检查所属代次，已借出的 `Span` 和数组地址必须在复用前用完。
+- `OmitMembers` 可按名称或完整签名裁剪，`static:*` 选择非构造的静态方法。列出的类型内自动移除依赖这些成员的方法，其他直接调用者标为阻塞。报告的 `OmittedMembers` 包含裁剪项，`Dependencies` 给出类型组之间的边。`CopyCasts` 和 `WriteBackCasts` 只用于核实过的调用方。前者允许拷贝只读输入，后者在紧随其后的同步调用正常返回时写回。临时视图不会持续与源共享存储，调用期间的并发观察和异常退出时的部分写入不受支持。
+- 强名称输入默认拒绝。`-UnsignedCopy` 允许在单独目录生成无签名的本地副本，依赖它的程序集要重新绑定。桌面和手机构建均从 WindEngine 的 `project.assets.json` 取实际依赖，用同一个编译器严格转换 NLayer，再转换引用它的引擎。NLayer 许可随包附带。运行以下命令可另外转换其余依赖的兼容子集。它们单独输出到 `partial`，不参与游戏打包。
+
+```powershell
+# 先执行相应的 build.ps1 或 build-wp7.ps1
+.\build-dependencies.ps1 -Target net35 -All
+.\build-dependencies.ps1 -Target wp7 -All
+```
 
 ## 构建与运行 Flipside
 
@@ -63,7 +76,7 @@ $engine = '..\WindEngine\src\WindEngine\bin\Release\net10.0\WindEngine.dll'
 | `.\verify.ps1 -AllFinishes` | 额外检查 15 份三圈双人输入录像 |
 | `.\test-phone.ps1` | 在完成桌面验证和手机构建后，从 XAP 取出 DLL 和手机资源，换绑到 CLR 2，比较截图及 4800 帧回放 |
 | `.\test-protocol.ps1` | 将独立的 .NET 10 测试程序集严格降级到 CLR 2 并执行 |
-| `.\test-engine.ps1` | 对比 .NET 10 和降级引擎的输入接口、视口、随机数及状态复制 |
+| `.\test-engine.ps1` | 对比 .NET 10 和降级引擎的输入、视口、随机数、数组缓冲区、光栅化、相机和 MP3 混音 |
 
 [测试环境、结果和限制](VALIDATION.md)
 
@@ -73,4 +86,5 @@ $engine = '..\WindEngine\src\WindEngine\bin\Release\net10.0\WindEngine.dll'
 - 转换器重定向部分 BCL API，处理识别出的 stackalloc、静态字节数据和 init 访问器。内联数组使用独立字段与调用点索引分派，保留结构体值复制。简单默认接口方法迁移到静态辅助方法，本程序集内缺少实现的类型获得转发方法。跨程序集实现、复杂泛型约束和不能安全改写的 Span 别名仍有限制。
 - 兼容库及两个后端均用 `/unsafe-` 编译。异步支持 Task、Task<T>、TaskCompletionSource<T>、Yield、部分 ValueTask 和对应等待协议。取消、调度、ExecutionContext 和完整 TPL 语义仍不齐全。数值库只为已覆盖的运算提供实现，Wide 限于非负的 256 位以内中间值。
 - `WindEngine/src/platforms` 中的 WinForms 和 WP7 宿主使用引擎的 `IGraphicsDriverHost`、`IInputSource`、视口和帧调度器。Flipside.Game.dll 提供物理、AI、比赛、摄像机和绘制命令。`flipside/` 实现资源、菜单、存档、声音和软件混合。GPU 负责最终纹理或表面的缩放与显示。
-- 当前尚无法严格转换完整 WindEngine。引擎样例明确启用兼容子集。`Application`、完整 `IGraphicsDriver`、部分 UI、字体、着色器和原生缓冲区等仍受现代 API、第三方依赖或指针操作限制。样例未移植原 Flipside.Client 的全部效果、联机和解锁流程。工具拒绝直接改写需要重签的强名称输入。
+- 桌面和手机使用引擎的 `ArrayGraphicsDriver` 管理帧缓冲区，并执行清屏和普通等大精灵绘制。驱动通过 `DrawingContext`、`RenderDevice` 和 `TriangleBatchRenderDevice` 支持二维绘图和离屏目标。旋转、缩放、特殊混合和游戏字形继续用 Flipside 适配代码。三维数学与网格接口可以转换，数组驱动只绘制二维图元。
+- 完整 WindEngine 还不能严格转换。应用和 UI、字体、原生解码、着色器文件装载等仍有缺口。引擎配置移除了部分成员，包括文本接口、通用结构体常量更新、流的异步入口和 WindFX 序列化。样例未移植 Flipside.Client 的全部效果、联机和解锁流程。WP7 目前完成了交叉构建和桌面对照测试。

@@ -25,7 +25,14 @@ sealed class Compatibility(ModuleDefinition module, Target target, HashSet<TypeR
             errors.Add("Unsafe type " + t.FullName);
             return;
         }
-        if (t is GenericInstanceType g) foreach (var arg in g.GenericArguments) Use(arg);
+        if (t is GenericInstanceType g)
+        {
+            if (g.ElementType.FullName == AssociationKeys.Table && g.ElementType.Scope.Name == "Legacy" &&
+                (g.GenericArguments[0] is not TypeDefinition key ||
+                 !key.Interfaces.Any(i => i.InterfaceType.FullName == "ILBackport.IAssociationKey")))
+                errors.Add("Unsupported weak key " + g.GenericArguments[0]);
+            foreach (var arg in g.GenericArguments) Use(arg);
+        }
         if (t is IModifierType mod) Use(mod.ModifierType);
         if (t is TypeSpecification spec) { Use(spec.ElementType); return; }
         if (t.Scope == module)
@@ -108,7 +115,7 @@ sealed class Compatibility(ModuleDefinition module, Target target, HashSet<TypeR
         foreach (var nested in type.NestedTypes) Visit(nested);
     }
 
-    public static bool Check(ModuleDefinition module, Target target, string report, Profile profile, HashSet<TypeReference> mapped, Dictionary<TypeDefinition, string> unsupported)
+    public static bool Check(ModuleDefinition module, Target target, string report, Profile profile, HashSet<TypeReference> mapped, Dictionary<TypeDefinition, string> unsupported, string[] removed)
     {
         var reasons = new SortedDictionary<string, string[]>();
         var edges = new Dictionary<string, HashSet<string>>();
@@ -151,7 +158,8 @@ sealed class Compatibility(ModuleDefinition module, Target target, HashSet<TypeR
         } while (before != reasons.Count);
         var kept = edges.Keys.Except(reasons.Keys).Order().ToArray();
         File.WriteAllText(report, JsonSerializer.Serialize(new { Total = edges.Count, Direct = direct,
-            Transitive = reasons.Count - direct, Compatible = kept, Blocked = reasons }, new JsonSerializerOptions { WriteIndented = true }));
+            Transitive = reasons.Count - direct, Compatible = kept, Blocked = reasons, OmittedMembers = removed,
+            Dependencies = edges.ToDictionary(e => e.Key, e => e.Value.Where(v => v != e.Key).Order().ToArray()) }, new JsonSerializerOptions { WriteIndented = true }));
         if (reasons.Count == 0) return true;
         Console.Error.WriteLine($"Compatible families {kept.Length}/{edges.Count}. {direct} blocked directly. Details in {report}");
         if (!profile.CompatibleOnly || profile.Include.Any(reasons.ContainsKey) || reasons.ContainsKey("<Module>") || kept.Length <= 1 ||

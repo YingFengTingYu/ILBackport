@@ -1,0 +1,109 @@
+using Mono.Cecil;
+
+// Only drop virtual overrides for APIs that do not exist on the target.
+// Exclusions are explicit in the port's profile. Close over callers only in
+// those named types. Other callers must be reported as unsupported, never
+// left in the output with dangling method/field references.
+static class MemberSelection
+{
+    public static string[] Apply(ModuleDefinition module, Profile profile, Target target, Dictionary<TypeDefinition, string> blocked)
+    {
+        if (profile.OmitMembers.Count == 0) return [];
+        var omitted = new HashSet<MemberReference>();
+        var selected = new HashSet<TypeDefinition>();
+        foreach (var (name, exclusions) in profile.OmitMembers)
+        {
+            var t = module.GetType(name) ?? throw new InvalidDataException("Missing type " + name);
+            selected.Add(t);
+            foreach (var exclusion in exclusions)
+            {
+                var found = t.Methods.Where(m => exclusion == m.Name || exclusion == m.FullName ||
+                    (exclusion == "static:*" && m.IsStatic && !m.IsConstructor)).Cast<MemberReference>()
+                    .Concat(t.Fields.Where(f => f.Name == exclusion)).ToArray();
+                if (found.Length == 0) throw new InvalidDataException($"Missing {name}::{exclusion}");
+                foreach (var member in found) omitted.Add(member);
+            }
+        }
+        var callers = new Dictionary<MemberReference,List<MethodDefinition>>();
+        foreach (var method in module.GetTypes().SelectMany(t => t.Methods).Where(m => m.HasBody))
+        foreach (var i in method.Body.Instructions)
+        {
+            if (i.Operand is not MemberReference r || r is TypeReference || r.DeclaringType.Scope != module ||
+                r.DeclaringType.GetElementType() is not TypeDefinition owner || !selected.Contains(owner)) continue;
+            MemberReference? def = r switch
+            {
+                MethodDefinition or FieldDefinition => r,
+                MethodReference mr => mr.Resolve(),
+                FieldReference fr => fr.Resolve(),
+                _ => null
+            };
+            if (def == null) throw new InvalidDataException("Cannot identify member " + r);
+            if (!callers.TryGetValue(def, out var uses)) callers[def] = uses = [];
+            uses.Add(method);
+        }
+        var stream = target.Assemblies[target.Owners["System.IO.Stream"].Name].MainModule.GetType("System.IO.Stream");
+        foreach (var type in selected.Where(t => t.IsSealed && t.BaseType?.FullName == "System.IO.Stream"))
+        foreach (var method in type.Methods.Where(m => m.IsVirtual && !m.IsNewSlot && !m.HasOverrides))
+            if (!stream.Methods.Any(m => m.Name == method.Name &&
+                m.Parameters.Select(p => p.ParameterType.FullName).SequenceEqual(method.Parameters.Select(p => p.ParameterType.FullName))))
+            {
+                // Preserve virtual dispatch when Read(byte[],...) forwards
+                // to Read(Span<byte>) or the corresponding Write overload.
+                string? contract = method.Name switch
+                {
+                    "Read" when method.Parameters.Count == 1 && method.Parameters[0].ParameterType.FullName == "System.Span`1<System.Byte>" => "ILBackport.ISpanReader",
+                    "Write" when method.Parameters.Count == 1 && method.Parameters[0].ParameterType.FullName == "System.ReadOnlySpan`1<System.Byte>" => "ILBackport.ISpanWriter",
+                    _ => null
+                };
+                if (contract != null)
+                {
+                    var api = target.Assemblies["Legacy"].MainModule.GetType(contract);
+                    type.Interfaces.Add(new InterfaceImplementation(module.ImportReference(api)));
+                    method.IsNewSlot = true;
+                    method.IsFinal = true;
+                }
+                else
+                {
+                    method.IsVirtual = false;
+                    method.IsFinal = false;
+                }
+            }
+        var queue = new Queue<MemberReference>(omitted);
+        while (queue.TryDequeue(out var member))
+        {
+            if (member is MethodDefinition { IsVirtual: true } or MethodDefinition { IsConstructor: true })
+                throw new InvalidDataException("Cannot omit a constructor or virtual slot: " + member);
+            if (!callers.TryGetValue(member, out var uses)) continue;
+            foreach (var caller in uses)
+            {
+                if (!selected.Contains(caller.DeclaringType))
+                    blocked[caller.DeclaringType] = "Uses omitted member " + member;
+                else if (omitted.Add(caller)) queue.Enqueue(caller);
+            }
+        }
+        string[] removed = omitted.Select(m => m.FullName).Order().ToArray();
+        foreach (var type in selected)
+        {
+            foreach (var prop in type.Properties.ToArray())
+            {
+                if (prop.GetMethod != null && omitted.Contains(prop.GetMethod)) prop.GetMethod = null;
+                if (prop.SetMethod != null && omitted.Contains(prop.SetMethod)) prop.SetMethod = null;
+                if (prop.GetMethod == null && prop.SetMethod == null) type.Properties.Remove(prop);
+            }
+            foreach (var e in type.Events)
+                if (omitted.Contains(e.AddMethod) || omitted.Contains(e.RemoveMethod))
+                    throw new InvalidDataException("Cannot remove an event accessor: " + e);
+            foreach (var m in type.Methods.Where(omitted.Contains).ToArray())
+            {
+                type.Methods.Remove(m);
+                m.DeclaringType = type;
+            }
+            foreach (var f in type.Fields.Where(omitted.Contains).ToArray())
+            {
+                type.Fields.Remove(f);
+                f.DeclaringType = type;
+            }
+        }
+        return removed;
+    }
+}

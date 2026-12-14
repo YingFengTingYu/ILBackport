@@ -90,35 +90,50 @@ namespace System
     public struct Memory<T>
     {
         readonly Span<T> data;
-        public Memory(T[] a) { data = new Span<T>(a); }
-        public Memory(T[] a, int start, int count) { data = new Span<T>(a, start, count); }
-        Memory(Span<T> view) { data = view; }
+        internal readonly Buffers.MemoryManager<T> Manager;
+        internal readonly int Start;
+        public int Length { get; }
+        public bool IsEmpty => Length == 0;
+        public Memory(T[] a) : this(new Span<T>(a)) { }
+        public Memory(T[] a, int start, int count) : this(new Span<T>(a, start, count)) { }
+        Memory(Span<T> view) { data = view; Length = view.Length; }
+        internal Memory(Buffers.MemoryManager<T> manager, int start, int count)
+        {
+            Manager = manager;
+            Start = start;
+            Length = count;
+        }
         public static Memory<T> Empty => default;
-        public int Length => data.Length;
-        public bool IsEmpty => data.IsEmpty;
-        public Span<T> Span => data;
-        public Memory<T> Slice(int start) => new Memory<T>(data.Slice(start));
-        public Memory<T> Slice(int start, int count) => new Memory<T>(data.Slice(start, count));
+        // Defer access to the manager until Span is requested. A pooled owner
+        // can revoke a whole generation, including slices taken before reuse.
+        public Span<T> Span => Manager == null ? data : Manager.GetSpan().Slice(Start, Length);
+        public Memory<T> Slice(int start) => Slice(start, Length - start);
+        public Memory<T> Slice(int start, int count)
+        {
+            if ((uint)start > (uint)Length || (uint)count > (uint)(Length - start)) throw new ArgumentOutOfRangeException();
+            return Manager == null ? new Memory<T>(data.Slice(start, count)) : new Memory<T>(Manager, Start + start, count);
+        }
         public static implicit operator Memory<T>(T[] a) => new Memory<T>(a);
-        public static implicit operator ReadOnlyMemory<T>(Memory<T> m) => new ReadOnlyMemory<T>(m.data);
-        public void CopyTo(Memory<T> target) => data.CopyTo(target.Span);
-        public T[] ToArray() => data.ToArray();
+        public static implicit operator ReadOnlyMemory<T>(Memory<T> m) => new ReadOnlyMemory<T>(m);
+        public void CopyTo(Memory<T> target) => Span.CopyTo(target.Span);
+        public T[] ToArray() => Span.ToArray();
     }
     public struct ReadOnlyMemory<T>
     {
-        readonly Span<T> data;
-        public ReadOnlyMemory(T[] a) { data = new Span<T>(a); }
-        public ReadOnlyMemory(T[] a, int start, int count) { data = new Span<T>(a, start, count); }
-        internal ReadOnlyMemory(Span<T> view) { data = view; }
+        // CLR 2 forbids ldflda on initonly even for a value-type getter.
+        internal Memory<T> Data;
+        public ReadOnlyMemory(T[] a) { Data = new Memory<T>(a); }
+        public ReadOnlyMemory(T[] a, int start, int count) { Data = new Memory<T>(a, start, count); }
+        internal ReadOnlyMemory(Memory<T> view) { Data = view; }
         public static ReadOnlyMemory<T> Empty => default;
-        public int Length => data.Length;
-        public bool IsEmpty => data.IsEmpty;
-        public ReadOnlySpan<T> Span => data;
-        public ReadOnlyMemory<T> Slice(int start) => new ReadOnlyMemory<T>(data.Slice(start));
-        public ReadOnlyMemory<T> Slice(int start, int count) => new ReadOnlyMemory<T>(data.Slice(start, count));
+        public int Length => Data.Length;
+        public bool IsEmpty => Data.IsEmpty;
+        public ReadOnlySpan<T> Span => Data.Span;
+        public ReadOnlyMemory<T> Slice(int start) => Data.Slice(start);
+        public ReadOnlyMemory<T> Slice(int start, int count) => Data.Slice(start, count);
         public static implicit operator ReadOnlyMemory<T>(T[] a) => new ReadOnlyMemory<T>(a);
-        public void CopyTo(Memory<T> target) => data.CopyTo(target.Span);
-        public T[] ToArray() => data.ToArray();
+        public void CopyTo(Memory<T> target) => Data.CopyTo(target);
+        public T[] ToArray() => Data.ToArray();
     }
     public static class MemoryExtensions
     {

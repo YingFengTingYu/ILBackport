@@ -45,12 +45,21 @@ target.Load(refs, profile.FrameworkReferences);
 if ((target.Assemblies.GetValueOrDefault("mscorlib")?.Name.Version == new Version(2, 0, 5, 0)) != (profile.Target == "wp7"))
     throw new InvalidDataException("Wrong mscorlib for " + profile.Target);
 using var module = ModuleDefinition.ReadModule(file, new ReaderParameters { AssemblyResolver = target });
-if (module.Assembly.Name.HasPublicKey) throw new NotSupportedException("Strong-named input requires re-signing.");
+if (module.Assembly.Name.HasPublicKey)
+{
+    if (!profile.UnsignedCopy || Path.GetFullPath(file).Equals(Path.GetFullPath(Path.Combine(output, Path.GetFileName(file))), StringComparison.OrdinalIgnoreCase))
+        throw new NotSupportedException("Strong-named input requires re-signing or an explicit, separate UnsignedCopy.");
+    Console.WriteLine($"Producing an unsigned port of {module.Assembly.Name.FullName}");
+    module.Assembly.Name.PublicKey = [];
+    module.Assembly.Name.PublicKeyToken = [];
+    module.Assembly.Name.HasPublicKey = false;
+    module.Attributes &= ~ModuleAttributes.StrongNameSigned;
+}
 var types = module.GetTypeReferences().ToList();
 var mapped = types.Where(t => profile.Types.ContainsKey(t.FullName)).ToHashSet();
 var originals = module.AssemblyReferences.ToArray();
 var core = module.AssemblyReferences.Single(a => a.Name is "System.Runtime" or "mscorlib" or "netstandard");
-var redirect = new Rewriter(module, target);
+var redirect = new Rewriter(module, target, profile);
 var roots = module.Types.Where(t => t.Name == "<Module>" ||
     !profile.Exclude.Contains(t.FullName)).ToArray();
 foreach (var name in profile.Include.Concat(profile.Exclude))
@@ -70,12 +79,12 @@ foreach (var t in module.GetTypes())
 }
 foreach (var type in module.Types.Except(roots).ToArray()) module.Types.Remove(type);
 if (profile.DropResources) module.Resources.Clear();
-static void Filter(ICustomAttributeProvider provider)
+void Filter(ICustomAttributeProvider provider)
 {
     foreach (var a in provider.CustomAttributes.ToArray())
-        if (a.AttributeType.Name is "RefSafetyRulesAttribute" or "IsReadOnlyAttribute" or "NullableAttribute"
+        if (profile.DropAttributes.Contains(a.AttributeType.FullName) || a.AttributeType.Name is "RefSafetyRulesAttribute" or "IsReadOnlyAttribute" or "NullableAttribute"
             or "NullableContextAttribute" or "TupleElementNamesAttribute" or "TargetFrameworkAttribute"
-            or "DebuggableAttribute" or "CompilationRelaxationsAttribute" or "RuntimeCompatibilityAttribute"
+            or "AssemblyMetadataAttribute" or "SkipLocalsInitAttribute" or "DebuggableAttribute" or "CompilationRelaxationsAttribute" or "RuntimeCompatibilityAttribute"
             or "IteratorStateMachineAttribute" or "CompilerFeatureRequiredAttribute" or "RequiredMemberAttribute"
             or "SetsRequiredMembersAttribute" or "IsUnmanagedAttribute" or "NativeIntegerAttribute"
             or "ScopedRefAttribute" or "InterpolatedStringHandlerArgumentAttribute"
@@ -87,7 +96,10 @@ static void Filter(ICustomAttributeProvider provider)
 var coreName = standard ? "netstandard" : "mscorlib";
 var mscorlib = target.Assemblies[coreName].Name;
 core.Name = mscorlib.Name; core.Version = mscorlib.Version; core.PublicKeyToken = mscorlib.PublicKeyToken;
-var unsupported = InlineArrays.Lower(module);
+var unsupported = InlineArrays.Lower(module, profile);
+var removed = ArrayBuffers.Lower(module, target, profile, unsupported)
+    .Concat(MemberSelection.Apply(module, profile, target, unsupported)).Order().ToArray();
+AssociationKeys.Lower(module, target);
 int defaults = DefaultInterfaces.Lower(module);
 Filter(module.Assembly);
 Filter(module);
@@ -152,7 +164,7 @@ foreach (var type in module.GetTypes())
 // An unsupported type could still have its source scope. Only accept references
 // that resolve in the selected target, including calls on paths not executed in a smoke run.
 var dest = Path.Combine(output, Path.GetFileName(file));
-if (!Compatibility.Check(module, target, dest + ".report.json", profile, mapped, unsupported)) return 1;
+if (!Compatibility.Check(module, target, dest + ".report.json", profile, mapped, unsupported, removed)) return 1;
 using var buffer = new MemoryStream();
 module.Write(buffer);
 buffer.Position = 0;

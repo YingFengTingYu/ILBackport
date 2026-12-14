@@ -1,4 +1,4 @@
-param([string]$WindEngine = "$PSScriptRoot\..\WindEngine")
+param([string]$WindEngine = "$PSScriptRoot\..\WindEngine", [string]$PhoneRefs = "$PSScriptRoot\out\sdk\refs")
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 Push-Location $PSScriptRoot
@@ -19,7 +19,16 @@ try {
         foreach ($t in $m.Types) { if ($t.IsPublic) { $owners[$t.FullName] = $id.Name } }
         $m.Dispose()
     }
-    foreach ($name in 'Legacy','Levels','WindEngine','Flipside.Game') {
+    # Keep the synthetic pointer fixture out of the XAP. Lower it against the same
+    # Legacy.dll before changing any framework scopes.
+    $csc = "$env:ProgramFiles\dotnet\sdk\$(dotnet --version)\Roslyn\bincore\csc.dll"
+    $modern = (Get-ChildItem "$env:ProgramFiles\dotnet\packs\Microsoft.NETCore.App.Ref\10.*\ref\net10.0" -Directory | Select-Object -Last 1).FullName
+    $null = New-Item -ItemType Directory -Force "$out\source"
+    dotnet $csc /nologo /noconfig /nostdlib /unsafe+ /optimize+ /target:library "/r:$modern\System.Runtime.dll" "/r:$modern\System.Runtime.InteropServices.dll" "/out:$out\source\Pointer.dll" tests/protocol/Pointer.cs
+    if ($LASTEXITCODE) { throw "Pointer fixture build failed" }
+    dotnet src/bin/Release/net10.0/ILBackport.dll "$out\source\Pointer.dll" $out $PhoneRefs $PhoneRefs wp7
+    if ($LASTEXITCODE) { throw "Phone pointer conversion failed" }
+    foreach ($name in 'Legacy','Levels','NLayer','WindEngine','Flipside.Game','Pointer') {
         $file = "$out\$name.dll"
         $m = [Mono.Cecil.ModuleDefinition]::ReadModule([IO.MemoryStream]::new([IO.File]::ReadAllBytes($file)))
         try {
@@ -70,11 +79,14 @@ try {
         } finally { $m.Dispose() }
     }
     & "$WindEngine\src\platforms\Build-Legacy.ps1" -Platform WinForms -Output $out
-    $csc = "$env:ProgramFiles\dotnet\sdk\$(dotnet --version)\Roslyn\bincore\csc.dll"
     $wpf = Join-Path (Split-Path $ref) 'v3.0'
     $base = @($csc,'/nologo','/noconfig','/nostdlib','/unsafe-','/langversion:12','/optimize+','/define:PHONE_RESOURCES')
     $base += @($classic | ForEach-Object { "/r:$_" })
-    foreach ($name in 'Legacy','Levels','WindEngine','Flipside.Game','WindEngine.Platforms.WinForms') { $base += "/r:$out\$name.dll" }
+    foreach ($name in 'Legacy','Levels','NLayer','WindEngine','Flipside.Game','WindEngine.Platforms.WinForms') { $base += "/r:$out\$name.dll" }
+    dotnet @base /target:exe "/out:$out\RunPointer.exe" "/r:$out\Pointer.dll" tests/protocol/RunPointer.cs
+    if ($LASTEXITCODE) { throw "Phone pointer probe build failed" }
+    & "$out\RunPointer.exe"
+    if ($LASTEXITCODE) { throw "Phone pointer probe failed" }
     dotnet @base /target:exe "/out:$out\Replay.exe" tests/Replay.cs
     if ($LASTEXITCODE) { throw "Replay build failed" }
     dotnet @base "/r:$fx\System.Drawing.dll" "/r:$fx\System.Windows.Forms.dll" "/r:$wpf\WindowsBase.dll" "/r:$wpf\PresentationCore.dll" /target:winexe "/out:$out\PhoneTest.exe" flipside/Art.cs flipside/PhonePicture.cs flipside/Game.cs flipside/Window.cs
@@ -83,7 +95,7 @@ try {
     $pv = Get-ChildItem "$([Environment]::GetFolderPath('ProgramFilesX86'))\Microsoft SDKs\Windows" -Recurse -Filter PEVerify.exe -ErrorAction SilentlyContinue |
         Sort-Object FullName -Descending | Select-Object -First 1
     if ($pv) {
-        foreach ($file in 'WindEngine.dll','Legacy.dll','Flipside.Game.dll','Levels.dll') {
+        foreach ($file in 'Pointer.dll','WindEngine.dll','NLayer.dll','Legacy.dll','Flipside.Game.dll','Levels.dll') {
             & $pv.FullName "$out\$file" /nologo
             if ($LASTEXITCODE) { throw "PEVerify failed on rebound $file" }
         }

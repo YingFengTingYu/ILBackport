@@ -61,6 +61,7 @@ namespace Flipside.Desktop
             if (music != null) music.Close();
             foreach (var e in effects.Values) e.Close();
             session.Dispose();
+            art.Dispose();
         }
         MediaPlayer OpenSound(string path)
         {

@@ -1,4 +1,29 @@
 #if !NETSTANDARD2_0
+namespace System
+{
+    public struct Half
+    {
+        readonly ushort bits;
+        internal Half(ushort bits) { this.bits = bits; }
+
+        public static explicit operator float(Half value)
+        {
+            int bits = value.bits;
+            int sign = (bits & 0x8000) << 16;
+            int exponent = bits >> 10 & 31;
+            int fraction = bits & 1023;
+            if (exponent == 0 && fraction != 0)
+            {
+                exponent = 1;
+                while ((fraction & 1024) == 0) { fraction <<= 1; exponent--; }
+                fraction &= 1023;
+                exponent += 112;
+            }
+            else if (exponent != 0) exponent = exponent == 31 ? 255 : exponent + 112;
+            return BitConverter.ToSingle(BitConverter.GetBytes(sign | (exponent << 23) | (fraction << 13)), 0);
+        }
+    }
+}
 namespace System.Buffers.Binary
 {
     public static class BinaryPrimitives
@@ -33,6 +58,7 @@ namespace System.Buffers.Binary
             for (int i = 0; i < 2; i++) { y = (y << 8) | (x & 255); x >>= 8; }
             return (Int16)y;
         }
+        public static Half ReadHalfLittleEndian(ReadOnlySpan<byte> bytes) => new Half(ReadUInt16LittleEndian(bytes));
         public static UInt16 ReadUInt16LittleEndian(ReadOnlySpan<byte> bytes) => (UInt16)Read(bytes, 2, false);
         public static void WriteUInt16LittleEndian(Span<byte> bytes, UInt16 value) => Write(bytes, (ulong)value, 2, false);
         public static UInt16 ReadUInt16BigEndian(ReadOnlySpan<byte> bytes) => (UInt16)Read(bytes, 2, true);

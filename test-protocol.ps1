@@ -19,6 +19,19 @@ try {
     Invoke-Checked ($classic+@('/target:library',"/out:$path\Legacy.dll")+(Get-ChildItem runtime\*.cs).FullName)
     Invoke-Checked @('build','src','-c','Release')
     Invoke-Checked @('src\bin\Release\net10.0\ILBackport.dll',"$path\source\Probe.dll",$path,$fx,$ref,'net35')
+    # Only the .NET 10 input fixtures use unsafe. The output and runner are verified on CLR 2.
+    $compiler='src\bin\Release\net10.0\ILBackport.dll'
+    foreach ($fixture in 'Pointer','Escape') {
+        Invoke-Checked ($common+@('/unsafe+',"/r:$modern\System.Runtime.dll","/r:$modern\System.Runtime.InteropServices.dll",'/target:library',"/out:$path\source\$fixture.dll","tests\protocol\$fixture.cs"))
+    }
+    Invoke-Checked @($compiler,"$path\source\Pointer.dll",$path,$fx,$ref,'net35')
+    Invoke-Checked ($classic+@('/target:exe',"/out:$path\RunPointer.exe","/r:$path\Pointer.dll","/r:$path\Legacy.dll",'tests\protocol\RunPointer.cs'))
+    & "$path\RunPointer.exe"
+    if ($LASTEXITCODE) { throw 'Pointer test failed' }
+    dotnet $compiler "$path\source\Escape.dll" $path $fx $ref net35 2> "$path\escape.log"
+    if ($LASTEXITCODE -ne 1 -or !(Select-String -Path "$path\Escape.dll.report.json" -SimpleMatch 'Unsafe type')) {
+        throw 'Expected rejection of a raw address escape'
+    }
     Invoke-Checked ($classic+@('/target:exe',"/out:$path\Run.exe","/r:$path\Probe.dll","/r:$path\Legacy.dll",'tests\protocol\Run.cs'))
     & "$path\Run.exe"
     if ($LASTEXITCODE) { throw 'Protocol test failed' }

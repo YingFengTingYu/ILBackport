@@ -12,14 +12,21 @@ try {
     $reference = "$PSScriptRoot\out\engine"
     $null = New-Item -ItemType Directory -Force $reference
     Copy-Item "$WindEngine\src\WindEngine\bin\Release\net10.0\WindEngine.dll" $reference -Force
+    $audio = "$WindEngine\tests\WindEngine.Tests\Fixtures\audio\mp3-mono-tone.mp3"
+    $assets = Get-Content "$WindEngine\src\WindEngine\obj\project.assets.json" -Raw | ConvertFrom-Json -AsHashtable
+    $key = $assets.targets['net10.0'].Keys | Where-Object { $_ -like 'NLayer/*' }
+    $lib = $assets.targets['net10.0'][$key].runtime.Keys | Select-Object -First 1
+    $source = $assets.packageFolders.Keys | ForEach-Object { Join-Path $_ $assets.libraries[$key].path $lib } |
+        Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+    Copy-Item $source $reference -Force
     dotnet @common "/r:$reference\WindEngine.dll" "/r:$modern\System.Runtime.dll" "/r:$modern\System.Console.dll" "/r:$modern\System.Numerics.Vectors.dll" "/out:$reference\Engine.dll"
     if ($LASTEXITCODE) { throw 'Modern engine probe compilation failed' }
     '{"runtimeOptions":{"tfm":"net10.0","framework":{"name":"Microsoft.NETCore.App","version":"10.0.0"}}}' | Set-Content "$reference\Engine.runtimeconfig.json"
     dotnet @common "/r:$fx\mscorlib.dll" "/r:$fx\System.dll" "/r:$ref\System.Core.dll" "/r:$Output\WindEngine.dll" "/r:$Output\Legacy.dll" "/out:$Output\Engine.exe"
     if ($LASTEXITCODE) { throw 'Classic engine probe compilation failed' }
-    $expected = dotnet "$reference\Engine.dll"
+    $expected = dotnet "$reference\Engine.dll" $audio
     if ($LASTEXITCODE) { throw 'Modern engine probe failed' }
-    $actual = & "$Output\Engine.exe"
+    $actual = & "$Output\Engine.exe" $audio
     if ($LASTEXITCODE -or !$actual -or $actual -ne $expected) { throw "Engine mismatch $actual vs $expected" }
     Write-Host "PASS $actual"
 } finally { Pop-Location }

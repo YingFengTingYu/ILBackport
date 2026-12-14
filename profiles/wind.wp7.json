@@ -1,0 +1,53 @@
+{
+  "Target": "wp7",
+  "CompatibleOnly": true,
+  "DropResources": true,
+  "Types": {
+    "System.Collections.Generic.IReadOnlyList`1": "System.Collections.Generic.IList`1",
+    "System.Collections.Generic.IReadOnlyCollection`1": "System.Collections.Generic.ICollection`1",
+    "System.Collections.Generic.IReadOnlyDictionary`2": "System.Collections.Generic.IDictionary`2"
+  },
+  "ArrayBuffers": {
+    "WindEngine.IO.NativeResidentBuffer": "handle"
+  },
+  "OmitMembers": {
+    "WindEngine.Graphics.Drawing.DrawingParameters": [
+      "Font"
+    ],
+    "WindEngine.Graphics.Drawing.DrawingContext": [
+      "get_Text",
+      "get_ColoredText"
+    ],
+    "WindEngine.Graphics.Rendering.WindFxDocument": [
+      "static:*"
+    ],
+    "WindEngine.Graphics.Rendering.RenderEffectDefinition": [],
+    "WindEngine.Graphics.Imaging.ImagePixels": [
+      "TryDecode"
+    ],
+    "WindEngine.Graphics.Rendering.RenderConstantCache": [
+      "System.Boolean WindEngine.Graphics.Rendering.RenderConstantCache::Update(T&)"
+    ],
+    "WindEngine.IO.ReadOnlyMemoryStream": [
+      "ReadAsync",
+      "WriteAsync",
+      "CopyToAsync",
+      "FlushAsync",
+      "ReadUtf8TextToEnd"
+    ],
+    "WindEngine.Graphics.Rendering.IMultisampleRenderTargetDriver": [
+      "SampleCount"
+    ]
+  },
+  "DropAttributes": [
+    "System.Text.Json.Serialization.JsonIgnoreAttribute"
+  ],
+  "CopyCasts": [
+    "WindEngine.Graphics.Drawing.TexturedGeometry::PrepareTriangles",
+    "WindEngine.Graphics.Rendering.RenderConstantCache::Update",
+    "WindEngine.Graphics.Geometry.PerspectiveCamera3D::IsFinite"
+  ],
+  "References": [
+    "NLayer"
+  ]
+}

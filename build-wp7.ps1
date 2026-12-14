@@ -32,12 +32,13 @@ try {
     Invoke-Checked ($base+@("/out:$out\Levels.dll",'flipside\Levels.cs'))
     $tool='src\bin\Release\net10.0\ILBackport.dll'
     Invoke-Checked @($tool,"$game\bin\Release\net10.0\Flipside.Game.dll",$out,$wp,$wp,'flipside/wp7.json')
-    Invoke-Checked @($tool,"$WindEngine\src\WindEngine\bin\Release\net10.0\WindEngine.dll",$out,$wp,$wp,'profiles/wp7.json')
+    & ./build-dependencies.ps1 wp7 -WindEngine $WindEngine -PhoneRefs $wp
+    Invoke-Checked @($tool,"$WindEngine\src\WindEngine\bin\Release\net10.0\WindEngine.dll",$out,$wp,$wp,'profiles/wind.wp7.json')
     & "$WindEngine\src\platforms\Build-Legacy.ps1" -Platform WP7 -Output $out -PhoneRefs $wp
     Invoke-Checked ($base+@("/out:$out\Flipside.dll","/r:$out\WindEngine.dll","/r:$out\Levels.dll","/r:$out\WindEngine.Platforms.WP7.dll","/r:$out\Flipside.Game.dll",'flipside/Art.cs','flipside/Game.cs','flipside/Phone.cs','flipside/PhonePicture.cs'))
     $stage = "$out\package-$([guid]::NewGuid())"
     $null = New-Item -Type Directory -Path $stage
-    Copy-Item 'flipside\wp7\*.xml',"$Flipside\assets\audio","$Flipside\assets\levels" -Destination $stage -Recurse
+    Copy-Item "$out\LICENSE.NLayer.txt",'flipside\wp7\*.xml',"$Flipside\assets\audio","$Flipside\assets\levels" -Destination $stage -Recurse
     $manifest = [xml](Get-Content "$stage\AppManifest.xml" -Raw)
     foreach ($part in $manifest.Deployment.'Deployment.Parts'.AssemblyPart) {
         Copy-Item "$out\$($part.Source)" $stage

@@ -13,7 +13,9 @@ try {
     if ($pv) {
         & $pv.FullName ".\out\protocol\Probe.dll" /nologo
         if ($LASTEXITCODE) { throw "PEVerify failed on Probe.dll" }
-        foreach($file in 'Flipside.Game.dll','WindEngine.dll','Legacy.dll','Levels.dll','Replay.exe','Flipside.exe','WindEngine.Platforms.WinForms.dll') {
+        & $pv.FullName ".\out\protocol\Pointer.dll" /nologo
+        if ($LASTEXITCODE) { throw "PEVerify failed on Pointer.dll" }
+        foreach($file in 'Flipside.Game.dll','WindEngine.dll','NLayer.dll','Legacy.dll','Levels.dll','Replay.exe','Flipside.exe','WindEngine.Platforms.WinForms.dll') {
             & $pv.FullName ".\out\win35\$file" /nologo
             if ($LASTEXITCODE) {throw "PEVerify failed on $file"}
         }

@@ -1,0 +1,59 @@
+using System;
+
+#if !NETSTANDARD2_0
+namespace System.Buffers
+{
+    public abstract class MemoryManager<T> : IDisposable
+    {
+        public virtual Memory<T> Memory => new Memory<T>(this, 0, GetSpan().Length);
+        public abstract Span<T> GetSpan();
+        protected abstract void Dispose(bool disposing);
+        void IDisposable.Dispose() { Dispose(true); }
+    }
+}
+
+namespace System.Runtime.InteropServices
+{
+    public static class MemoryMarshal
+    {
+        public static bool TryGetMemoryManager<T, TManager>(ReadOnlyMemory<T> memory,
+            out TManager manager, out int start, out int length) where TManager : Buffers.MemoryManager<T>
+        {
+            manager = memory.Data.Manager as TManager;
+            start = manager == null ? 0 : memory.Data.Start;
+            length = manager == null ? 0 : memory.Length;
+            return manager != null;
+        }
+    }
+}
+#endif
+
+namespace ILBackport
+{
+    // One-past-end is valid for arithmetic but cannot be dereferenced.
+    public struct BytePointer
+    {
+        readonly byte[] array;
+        readonly int index;
+        public BytePointer(byte[] storage, int offset)
+        {
+            if (storage == null) throw new NullReferenceException();
+            if ((uint)offset > (uint)storage.Length) throw new IndexOutOfRangeException();
+            array = storage;
+            index = offset;
+        }
+        public static BytePointer Allocate(int length) => new BytePointer(new byte[length], 0);
+        public static BytePointer Address(byte[] storage, int offset)
+        {
+            if ((uint)offset >= (uint)storage.Length) throw new IndexOutOfRangeException();
+            return new BytePointer(storage, offset);
+        }
+        public static BytePointer Add(BytePointer pointer, int delta) =>
+            new BytePointer(pointer.array, checked(pointer.index + delta));
+        public static BytePointer Subtract(BytePointer pointer, int delta) =>
+            new BytePointer(pointer.array, checked(pointer.index - delta));
+        public static byte Read(BytePointer pointer) => pointer.array[pointer.index];
+        public static void Write(BytePointer pointer, byte value) { pointer.array[pointer.index] = value; }
+        public static Span<byte> View(byte[] storage, int length) => new Span<byte>(storage, 0, length);
+    }
+}

@@ -1,0 +1,28 @@
+{
+  "Target": "netstandard2.0",
+  "CompatibleOnly": true,
+  "DropResources": true,
+  "Types": {},
+  "OmitMembers": {
+    "WindEngine.Graphics.Drawing.DrawingParameters": [
+      "Font"
+    ],
+    "WindEngine.Graphics.Drawing.DrawingContext": [
+      "get_Text",
+      "get_ColoredText"
+    ],
+    "WindEngine.Graphics.Rendering.WindFxDocument": [
+      "static:*"
+    ],
+    "WindEngine.Graphics.Rendering.RenderEffectDefinition": [],
+    "WindEngine.Graphics.Imaging.ImagePixels": [
+      "TryDecode"
+    ]
+  },
+  "DropAttributes": [
+    "System.Text.Json.Serialization.JsonIgnoreAttribute"
+  ],
+  "CopyCasts": [
+    "WindEngine.Graphics.Drawing.TexturedGeometry::PrepareTriangles"
+  ]
+}
