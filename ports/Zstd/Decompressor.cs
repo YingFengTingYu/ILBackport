@@ -428,7 +428,23 @@ public sealed class Decompressor : IDisposable
                     for (int i = 0; i < plain; i++) output[pos++] = literals[cursor++];
                     int distance = Distance(value, plain == 0);
                     if (distance <= 0 || distance > pos || distance > window) throw Invalid();
-                    for (int i = 0; i < copies; i++,pos++) output[pos] = output[pos-distance];
+                    if (copies < 32)
+                    {
+                        for (int i = 0; i < copies; i++,pos++) output[pos] = output[pos-distance];
+                    }
+                    else
+                    {
+                        // Matches may repeat their own output. Grow a fully initialized prefix
+                        // instead of copying unread bytes when the match overlaps its source.
+                        int source = pos - distance;
+                        while (copies > 0)
+                        {
+                            int count = Math.Min(pos - source, copies);
+                            output.Slice(source, count).CopyTo(output.Slice(pos, count));
+                            pos += count;
+                            copies -= count;
+                        }
+                    }
                     if (n > 0)
                     {
                         l = run.Next(ref bits);
