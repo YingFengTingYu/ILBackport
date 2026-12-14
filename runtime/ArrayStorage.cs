@@ -59,6 +59,10 @@ namespace ILBackport
             array = storage;
             index = offset;
         }
+#if !NETSTANDARD2_0
+        public static Address AsAddress(BytePointer p) =>
+            ILBackport.Address.Add(ILBackport.Address.Wrap(p.array, 1), p.index);
+#endif
         public static BytePointer Allocate(int length) => new BytePointer(new byte[length], 0);
         public static BytePointer Address(byte[] storage, int offset)
         {

@@ -1,5 +1,11 @@
 {
+  "AddressLocals": [
+    "StbTrueTypeSharp.StbTrueType::stbtt_GetGlyphBitmapBoxSubpixel",
+    "StbTrueTypeSharp.StbTrueType::stbtt_MakeGlyphBitmapSubpixel"
+  ],
   "Roots": [
+    "StbTrueTypeSharp.StbTrueType::stbtt_MakeGlyphBitmap",
+    "StbTrueTypeSharp.StbTrueType::stbtt_GetGlyphBitmapBox",
     "StbTrueTypeSharp.StbTrueType::stbtt_Rasterize",
     "StbTrueTypeSharp.StbTrueType::stbtt_FindGlyphIndex",
     "StbTrueTypeSharp.StbTrueType::stbtt_GetGlyphHMetrics",

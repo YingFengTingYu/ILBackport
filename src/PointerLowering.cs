@@ -88,6 +88,8 @@ sealed partial class PointerLowering(ModuleDefinition module, Target target)
         }
         Type(module.Types.Single(t => t.Name == "<Module>"));
         foreach (var root in plan.Roots) Visit(Select(root));
+        var cells = plan.AddressLocals.Select(Select).ToHashSet();
+        if (!cells.IsSubsetOf(live)) throw new InvalidDataException("Unreachable AddressLocals rule.");
         if (plan.Roots.Length == 0 || borrow.Keys.Concat(intrinsics.Keys).Any(m => !live.Contains(m)) || replaced.Count != redirects.Count)
             throw new InvalidDataException("Empty subset or unused pointer rule.");
         foreach (var t in all)
@@ -149,7 +151,11 @@ sealed partial class PointerLowering(ModuleDefinition module, Target target)
                             r.Parameters.Any(p => Classify(p.ParameterType) != Kind.Value))))
                     throw new InvalidDataException("Exceptional pointer flow " + m);
             }
-            else Rewrite(m);
+            else
+            {
+                if (cells.Contains(m)) LiftCells(m);
+                Rewrite(m);
+            }
         }
         Changes += intrinsics.Count + replaced.Count;
         Console.WriteLine($"Managed pointer subset: {live.Count} methods, {intrinsics.Count} memory contracts, {replaced.Count} redirects.");
@@ -196,6 +202,7 @@ sealed partial class PointerLowering(ModuleDefinition module, Target target)
     (int bytes, int alignment) Layout(TypeReference t)
     {
         if (layouts.TryGetValue(t.FullName, out var known)) return known;
+        if (t.FullName == address.FullName) return (4, 4);
         int bytes = t.MetadataType switch
         {
             MetadataType.Byte or MetadataType.SByte => 1,

@@ -127,7 +127,19 @@ var mscorlib = target.Assemblies[coreName].Name;
 core.Name = mscorlib.Name; core.Version = mscorlib.Version; core.PublicKeyToken = mscorlib.PublicKeyToken;
 MemberSelection.RejectBodies(module, target, profile);
 var unsupported = InlineArrays.Lower(module, profile);
-var removed = ArrayBuffers.Lower(module, target, profile, unsupported)
+var consumers = new HashSet<MethodDefinition>();
+if (profile.AddressImports.Count != 0)
+{
+    if (standard || profile.PointerSubset != null) throw new InvalidDataException("AddressImports requires net35/wp7 consumers.");
+    try
+    {
+        var pointers = new PointerLowering(module, target);
+        pointers.ImportAddresses(profile, consumers);
+        pointerChanges += pointers.Changes;
+    }
+    catch (InvalidDataException error) { Console.Error.WriteLine(error.Message); return 1; }
+}
+var removed = ArrayBuffers.Lower(module, target, profile, unsupported, consumers)
     .Concat(MemberSelection.Apply(module, profile, target, unsupported)).Order().ToArray();
 AssociationKeys.Lower(module, target);
 if (profile.FixedCalls.Length != 0)

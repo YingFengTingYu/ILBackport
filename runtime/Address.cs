@@ -37,6 +37,25 @@ namespace ILBackport
             return new Address(new Block { Items = data.Array, Width = 1, Start = data.Offset,
                 Length = checked(data.Offset + data.Count), Borrowed = true }, data.Offset);
         }
+        public static void Store<T>(T value, Address cell, int width) => At<T>(cell, width) = value;
+        public static Address PinBytes(ref Span<byte> view) => view.Length == 0 ? default : Bytes(view);
+        public static Address PinReadOnlyBytes(ReadOnlySpan<byte> view)
+        {
+            var data = view.Data;
+            return data.Count == 0 ? default : Bytes(new Span<byte>(data.Array, data.Offset, data.Count));
+        }
+        public static Address Element<T>(T[] items, int index, int width)
+        {
+            if ((uint)index >= (uint)items.Length) throw new IndexOutOfRangeException();
+            return Add(Wrap(items, width), checked(index * width));
+        }
+        public static Span<byte> Window(Address pointer)
+        {
+            if (pointer.block == null) return default;
+            var b = Check(pointer, 0);
+            if (b.Width != 1 || !(b.Items is byte[] bytes)) throw new InvalidOperationException("Expected byte storage.");
+            return new Span<byte>(bytes, pointer.offset, b.Length - pointer.offset);
+        }
         public static Address Single<T>(T item, int width) => Wrap(new T[] { item }, width);
         public static T Read<T>(Address p, int width) => At<T>(p, width);
         public static Address Data<T>(RuntimeFieldHandle handle, int count, int width)

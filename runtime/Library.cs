@@ -9,18 +9,39 @@ using System.Runtime.CompilerServices;
 namespace System
 {
 #if !NETSTANDARD2_0
-    public struct ValueTuple<A, B>
+    public struct ValueTuple<A, B> : IComparable<ValueTuple<A, B>>
     {
+        public int CompareTo(ValueTuple<A, B> other)
+        {
+            int result = Comparer<A>.Default.Compare(Item1, other.Item1);
+            if (result == 0) result = Comparer<B>.Default.Compare(Item2, other.Item2);
+            return result;
+        }
         public A Item1; public B Item2;
         public ValueTuple(A a, B b) { Item1 = a; Item2 = b; }
     }
-    public struct ValueTuple<A, B, C>
+    public struct ValueTuple<A, B, C> : IComparable<ValueTuple<A, B, C>>
     {
+        public int CompareTo(ValueTuple<A, B, C> other)
+        {
+            int result = Comparer<A>.Default.Compare(Item1, other.Item1);
+            if (result == 0) result = Comparer<B>.Default.Compare(Item2, other.Item2);
+            if (result == 0) result = Comparer<C>.Default.Compare(Item3, other.Item3);
+            return result;
+        }
         public A Item1; public B Item2; public C Item3;
         public ValueTuple(A a, B b, C c) { Item1 = a; Item2 = b; Item3 = c; }
     }
-    public struct ValueTuple<A, B, C, D>
+    public struct ValueTuple<A, B, C, D> : IComparable<ValueTuple<A, B, C, D>>
     {
+        public int CompareTo(ValueTuple<A, B, C, D> other)
+        {
+            int result = Comparer<A>.Default.Compare(Item1, other.Item1);
+            if (result == 0) result = Comparer<B>.Default.Compare(Item2, other.Item2);
+            if (result == 0) result = Comparer<C>.Default.Compare(Item3, other.Item3);
+            if (result == 0) result = Comparer<D>.Default.Compare(Item4, other.Item4);
+            return result;
+        }
         public A Item1; public B Item2; public C Item3; public D Item4;
         public ValueTuple(A a, B b, C c, D d) { Item1 = a; Item2 = b; Item3 = c; Item4 = d; }
     }

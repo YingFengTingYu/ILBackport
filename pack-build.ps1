@@ -1,4 +1,4 @@
-param([string]$Feed="$PSScriptRoot\out\feed")
+param([string]$PhoneRefs="$PSScriptRoot\out\sdk\refs", [string]$Feed="$PSScriptRoot\out\feed")
 $ErrorActionPreference = 'Stop'
 Push-Location $PSScriptRoot
 try {
@@ -27,6 +27,18 @@ try {
         "/r:$fx\mscorlib.dll" "/r:$fx\System.dll" "/r:$fx\System.Xml.dll" "/r:$ref\System.Core.dll" `
         "/r:$ref\System.Xml.Linq.dll" "/out:$support\Legacy.dll" (Get-ChildItem runtime\*.cs).FullName
     if ($LASTEXITCODE) { throw 'Could not build the CLR 2 runtime' }
+    $sdk = (Resolve-Path -LiteralPath $PhoneRefs).Path
+    if ([Reflection.AssemblyName]::GetAssemblyName("$sdk/mscorlib.dll").Version.ToString() -ne '2.0.5.0') {
+        throw 'Windows Phone 7.1 SDK references are required to build the package.'
+    }
+    $phone = (New-Item -Type Directory "$support/phone").FullName
+    $refs = 'mscorlib','System','System.Core','System.Xml','System.Xml.Linq' | ForEach-Object { "/r:$sdk/$_.dll" }
+    dotnet $csc /nologo /noconfig /nostdlib /optimize+ /langversion:12 /target:library /unsafe- /define:WP7 `
+        @refs "/out:$phone/Legacy.dll" (Get-ChildItem runtime/*.cs).FullName
+    if ($LASTEXITCODE) { throw 'Could not build the WP7 runtime' }
+    & ./build-dependencies.ps1 -Target wp7 -PhoneRefs $sdk -Output $phone -SkipAudio -SkipOutlineAdapter -PackageRuntime -Converter "$support/tool/ILBackport.dll"
+    dotnet "$support/tool/ILBackport.dll" verify $phone $sdk (Get-ChildItem "$phone/*.dll").BaseName
+    if ($LASTEXITCODE) { throw 'WP7 runtime verification failed' }
     dotnet pack build\ILBackport.Build.csproj -c Release "-p:SupportDir=$support" -o $Feed
     if ($LASTEXITCODE) { throw 'Could not pack ILBackport.Build' }
 } finally { Pop-Location }

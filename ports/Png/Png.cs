@@ -162,10 +162,28 @@ public sealed class Png
 
     // TIFF Deflate is zlib-wrapped. Never allow a short or oversized decode
     // to be treated as a valid strip, even if the caller's buffer filled.
-    public static void Inflate(ReadOnlyMemory<byte> source, byte[] output)
+    public static void Inflate(ReadOnlyMemory<byte> source, byte[] output) => DecodeBlock(source.ToArray(), output, false);
+
+    // Span arguments are bounded views of the original pinned arrays, including
+    // any offset. These callers require an exact decode and verify the result.
+    public static int stbi_zlib_decode_buffer(Span<byte> dest, int size, Span<byte> input, int count)
+        => DecodeWindow(dest, size, input, count, false);
+    public static int stbi_zlib_decode_noheader_buffer(Span<byte> dest, int size, Span<byte> input, int count)
+        => DecodeWindow(dest, size, input, count, true);
+
+    static int DecodeWindow(Span<byte> dest, int size, Span<byte> input, int count, bool raw)
     {
-        var zlib = new Inflater();
-        zlib.SetInput(source.ToArray());
+        var target = dest.Slice(0, size);
+        var output = new byte[size];
+        DecodeBlock(input.Slice(0, count).ToArray(), output, raw);
+        output.AsSpan().CopyTo(target);
+        return size;
+    }
+
+    static void DecodeBlock(byte[] source, byte[] output, bool raw)
+    {
+        var zlib = new Inflater(raw);
+        zlib.SetInput(source);
         int count = 0;
         try
         {
@@ -313,4 +331,11 @@ public sealed class Png
             pixels[target + 3] = (byte)a;
         }
     }
+}
+
+public struct ImageInfo
+{
+    public int Width, Height;
+    public static ImageInfo? FromStream(Stream stream) =>
+        Png.Dimensions(stream, out int width, out int height) ? new ImageInfo { Width = width, Height = height } : null;
 }

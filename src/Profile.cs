@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 
 sealed record PointerSubset
 {
+    public string[] AddressLocals { get; init; } = [];
     public required string[] Roots { get; init; }
     public Dictionary<string, int[]> Borrow { get; init; } = [];
     public Dictionary<string, string> Intrinsics { get; init; } = [];
@@ -15,6 +16,8 @@ sealed record Profile
     public string[] SnapshotNativeBytes { get; init; } = [];
     public string[] CommitIntBytes { get; init; } = [];
     public string[] NativeImports { get; init; } = [];
+    public string[] ReadOnlyBytePins { get; init; } = [];
+    public Dictionary<string, string> AddressImports { get; init; } = [];
     public string[] FixedCalls { get; init; } = [];
     public PointerSubset? PointerSubset { get; init; }
     public string Target { get; init; } = "net35";

@@ -1,6 +1,6 @@
 # 从源码运行转换器
 
-从仓库根目录用 PowerShell 7 运行。需要 Windows 和 .NET 10 SDK。`net35` 需要 CLR 2 和 3.5 引用程序集，`wp7` 需要手机 SDK 引用程序集，`netstandard2.0` 使用 NuGet 还原的目标引用。后两个目标目前只在源码工具中提供。
+从仓库根目录用 PowerShell 7 运行。需要 Windows 和 .NET 10 SDK。`net35` 需要 CLR 2 和 3.5 引用程序集，`wp7` 需要手机 SDK 引用程序集，`netstandard2.0` 使用 NuGet 还原的目标引用。WP7.1 也可用 NuGet 包内的命令行工具，`netstandard2.0` 仍需源码工具。
 
 ## 单个程序集
 
@@ -33,3 +33,11 @@ $redirect = @{
 - 强名称输入默认拒绝。`-UnsignedCopy` 允许在单独目录生成无签名的本地副本，依赖它的程序集要重新绑定。
 
 跨方法的指针转换需要 `-PointerSubset` 和显式入口。参见 [最小配置](../tests/protocol/nodes.json) 和 [对应的源代码](../tests/protocol/Nodes.cs)。此模式会重写签名，仅适用于可信输入和已知内存布局。运行 `.\test-protocol.ps1` 可检查成功转换以及应被拒绝的操作。
+
+### 跨程序集的数组地址
+
+先用 `PointerSubset.Roots` 转换被调库，再让调用方在 `References` 中声明已转换的程序集，并在 `AddressImports` 中指定原类型到目标类型的映射。转换器会查找唯一匹配的静态方法。只为可验证的签名和 IL 模式开启此选项。`Address` 持有数组、字节偏移和访问范围。取同一局部变量地址时共享存储，切片两端的解引用都会检查边界。它不能表示任意原生地址。
+
+`ReadOnlyBytePins` 只适用于调用方已确认在整个使用期间保持稳定的只读字节来源。通过原生互操作传递地址、依赖未声明结构布局或无法证明的指针运算仍需单独适配。
+
+打包后运行 `./test-addresses.ps1 -Feed ./out/feed -PhoneRefs <SDK 引用目录>`，检查跨库调用、局部别名、`finally` 和切片边界。脚本在 CLR 2 执行用例，并对手机输出进行 SDK 检查。

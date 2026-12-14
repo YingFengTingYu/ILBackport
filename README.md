@@ -2,7 +2,9 @@
 
 ILBackport 在构建时改写 .NET 程序集的 IL，让旧版 CLR 执行受支持的代码。可以保留类库原有的 .NET 10 构建，同时生成一份给 .NET Framework 3.5 应用使用的 DLL。
 
-**`ILBackport.Build 0.1.0-preview.1`** 支持在 Windows 上将 `net10.0` 或 `net10.0-windows` 类库转换到 `net35`。构建机需要 .NET 10 SDK、CLR 2 和 .NET Framework 3.5 引用程序集。运行端需要 .NET Framework 3.5。
+**`ILBackport.Build 0.1.0-preview.2`** 支持在 Windows 上将 `net10.0` 或 `net10.0-windows` 类库转换到 `net35`。构建机需要 .NET 10 SDK、CLR 2 和 .NET Framework 3.5 引用程序集。运行端需要 .NET Framework 3.5。
+
+包内另附实验性的 WP7.1 命令行工具和运行库。需要自行提供手机 SDK 引用程序集。自动构建目标仍为 `net35`。详见[包内说明](build/README.md)。
 
 ## 试用
 
@@ -13,7 +15,7 @@ ILBackport 在构建时改写 .NET 程序集的 IL，让旧版 CLR 执行受支�
   <ILBackportTarget>net35</ILBackportTarget>
 </PropertyGroup>
 <ItemGroup>
-  <PackageReference Include="ILBackport.Build" Version="0.1.0-preview.1" PrivateAssets="all" />
+  <PackageReference Include="ILBackport.Build" Version="0.1.0-preview.2" PrivateAssets="all" />
 </ItemGroup>
 ```
 

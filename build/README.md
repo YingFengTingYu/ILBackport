@@ -13,7 +13,7 @@ Run `dotnet new classlib -n Scores -f net10.0`. Add the following inside the `Pr
   <ILBackportTarget>net35</ILBackportTarget>
 </PropertyGroup>
 <ItemGroup>
-  <PackageReference Include="ILBackport.Build" Version="0.1.0-preview.1" PrivateAssets="all" />
+  <PackageReference Include="ILBackport.Build" Version="0.1.0-preview.2" PrivateAssets="all" />
 </ItemGroup>
 ```
 
@@ -45,6 +45,18 @@ Reference the converted `Scores.dll` and `Legacy.dll` in a .NET Framework 3.5 ap
 - The default profile checks the entire assembly. Unsupported IL, missing target APIs or stale project dependencies fail the build. Check the build log and the `*.dll.report.json` file when available. Use only outputs from a successful build.
 
 This preview supports a subset of modern .NET. Reflection, native layouts and asynchronous behavior need application-level testing on CLR 2. Strong-named inputs are rejected by default.
+
+## Windows Phone 7.1 (experimental CLI)
+
+Use `GeneratePathProperty="true"` on the private package reference and leave `ILBackportTarget` unset. The package exposes the CLI at `$(PkgILBackport_Build)/tools/net10.0/ILBackport.dll`. The automatic target remains specific to .NET Framework 3.5.
+
+Copy the DLLs from `tools/wp7` into a new output directory. Use a directory of Windows Phone 7.1 SDK reference assemblies for both reference arguments. The SDK is not included.
+
+```powershell
+dotnet "$package/tools/net10.0/ILBackport.dll" $inputDll $output $phoneRefs $phoneRefs wp7
+```
+
+Supply a JSON profile in place of `wp7` to opt into dependency mappings. The phone folder contains the array-backed compatibility runtime, restricted PNG and Zstandard decoders and unsigned subsets of SharpZipLib, StbImageSharp and StbTrueTypeSharp. These subsets do not implement the full upstream APIs. Pointer conversion requires explicit profiles and a compatible caller and callee. Verify application behavior on the intended runtime. Include the runtime license and the notices from `tools/wp7` when redistributing.
 
 ## License
 

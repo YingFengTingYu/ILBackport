@@ -171,7 +171,7 @@ sealed class Compatibility(ModuleDefinition module, Target target, HashSet<TypeR
         } while (before != reasons.Count);
         var kept = edges.Keys.Except(reasons.Keys).Order().ToArray();
         File.WriteAllText(report, JsonSerializer.Serialize(new { Total = edges.Count, Direct = direct,
-            Transitive = reasons.Count - direct, Compatible = kept, Blocked = reasons, OmittedMembers = removed, profile.RedirectCalls, profile.RejectBodies, profile.PointerSubset, profile.FixedCalls,
+            Transitive = reasons.Count - direct, Compatible = kept, Blocked = reasons, OmittedMembers = removed, profile.RedirectCalls, profile.RejectBodies, profile.PointerSubset, profile.FixedCalls, profile.AddressImports, profile.ReadOnlyBytePins,
             profile.DesktopInterop, profile.NativeImports,
             Dependencies = edges.ToDictionary(e => e.Key, e => e.Value.Where(v => v != e.Key).Order().ToArray()) }, new JsonSerializerOptions { WriteIndented = true }));
         if (reasons.Count == 0) return true;

@@ -128,6 +128,12 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
                 method is GenericInstanceMethod create && ins.Previous.Operand is FieldDefinition data && ins.Previous.OpCode == OpCodes.Ldtoken)
             {
                 var item = create.GenericArguments[0];
+                if (item is TypeDefinition { IsEnum: true } enumType)
+                {
+                    LowerEnumSpan(owner, ins, data, enumType);
+                    Changes++;
+                    continue;
+                }
                 int width = item.MetadataType switch
                 {
                     MetadataType.Byte or MetadataType.SByte => 1,
@@ -241,13 +247,16 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
                 ("System.Linq.Enumerable", "ToDictionary") => name,
                 ("System.Text.Encoding", "get_ASCII") => "get_Ascii",
                 ("System.Text.Encoding", "GetString") => name,
-                ("System.Char", "ConvertToUtf32") when profile.Target == "wp7" => name,
+                ("System.Char", "ConvertToUtf32" or "ConvertFromUtf32") when profile.Target == "wp7" => name,
                 ("System.Char", "IsAsciiDigit" or "IsAsciiLetter" or "IsAsciiLetterOrDigit" or "IsHighSurrogate" or "IsLowSurrogate") => name,
                 ("System.Text.StringBuilder", "Append") when def.Parameters.Count == 1 => name,
                 ("System.Text.StringBuilder", "Equals") => "BuilderEquals",
                 ("System.String", "Concat") => name,
-                ("System.Int32", "TryParse") => name,
+                ("System.String", "Replace") when ins.Previous.OpCode.Code is Code.Ldc_I4_4 or Code.Ldc_I4_5 => name,
+                ("System.Int32" or "System.Int64" or "System.Single", "TryParse") => name,
                 ("System.Linq.Enumerable", "ToHashSet" or "Order") => name,
+                ("System.Linq.Enumerable", "Append") when profile.Target != "netstandard2.0" => name,
+                ("System.Math", "Round") when profile.Target == "wp7" => name,
                 ("System.Enum", "GetValues") => name,
                 ("System.Threading.Monitor", "Enter") => name,
                 ("System.String" or "System.MemoryExtensions", "EnumerateRunes") => name,

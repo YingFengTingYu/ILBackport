@@ -11,6 +11,9 @@ try {
         $allowed = @(
             '_rels/.rels', '[Content_Types].xml', 'package/services/metadata/core-properties/nuget.psmdcp',
             'ILBackport.Build.nuspec', 'LICENSE', 'LICENSE.Mono.Cecil.txt', 'README.md',
+            'tools/wp7/Legacy.dll','tools/wp7/ILBackport.Zstd.dll','tools/wp7/ILBackport.Png.dll',
+            'tools/wp7/StbImageSharp.dll','tools/wp7/StbTrueTypeSharp.dll','tools/wp7/ICSharpCode.SharpZipLib.dll',
+            'tools/wp7/THIRD-PARTY.wp7.txt','tools/wp7/LICENSE.SharpZipLib.txt',
             'build/ILBackport.Build.targets', 'tools/profiles/default.json', 'tools/net35/Legacy.dll',
             'tools/net10.0/ILBackport.dll', 'tools/net10.0/ILBackport.runtimeconfig.json',
             'tools/net10.0/ILBackport.deps.json', 'tools/net10.0/Mono.Cecil.dll'

@@ -192,6 +192,19 @@ namespace System
             }
             return ~low;
         }
+        public static int IndexOfAny<T>(ReadOnlySpan<T> values, T a, T b)
+        {
+            var comparer = System.Collections.Generic.EqualityComparer<T>.Default;
+            for (int i = 0; i < values.Length; i++)
+                if (comparer.Equals(values[i], a) || comparer.Equals(values[i], b)) return i;
+            return -1;
+        }
+        public static int IndexOfAnyInRange<T>(ReadOnlySpan<T> values, T low, T high) where T : IComparable<T>
+        {
+            for (int i = 0; i < values.Length; i++)
+                if (low.CompareTo(values[i]) <= 0 && high.CompareTo(values[i]) >= 0) return i;
+            return -1;
+        }
         public static bool ContainsAnyInRange<T>(ReadOnlySpan<T> values, T low, T high) where T : IComparable<T>
         {
             for (int i = 0; i < values.Length; i++)

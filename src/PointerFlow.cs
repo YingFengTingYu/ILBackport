@@ -59,10 +59,10 @@ sealed partial class PointerLowering
     // Each instruction is interpreted once. All paths into a join must agree
     // about the stack, including the distinction between an array address and
     // a borrowed local/field. Preserve branch targets by editing nodes in place.
-    void Rewrite(MethodDefinition method)
+    void Rewrite(MethodDefinition method, bool consumer = false)
     {
         var body = method.Body;
-        if (body.ExceptionHandlers.Count != 0) throw new InvalidDataException("Pointer exceptions " + method);
+        if (!consumer && body.ExceptionHandlers.Count != 0) throw new InvalidDataException("Pointer exceptions " + method);
         body.InitLocals = true;
         var il = body.GetILProcessor();
         var nodes = body.Instructions.ToArray();
@@ -82,6 +82,12 @@ sealed partial class PointerLowering
             pending.Enqueue(i);
         }
         Merge(nodes[0], []);
+        foreach (var h in body.ExceptionHandlers)
+        {
+            if (h.HandlerType is not (ExceptionHandlerType.Catch or ExceptionHandlerType.Finally))
+                throw new InvalidDataException("Unsupported pointer handler in " + method);
+            Merge(h.HandlerStart, h.HandlerType == ExceptionHandlerType.Catch ? [Kind.Value] : []);
+        }
         while (pending.TryDequeue(out var i))
         {
             var stack = new Stack<Kind>(states[i]);
@@ -127,6 +133,17 @@ sealed partial class PointerLowering
             };
             switch (code)
             {
+                case Code.Endfinally: case Code.Rethrow:
+                    if (stack.Count != 0) throw Error("Non-empty exception edge");
+                    continue;
+                case Code.Leave: case Code.Leave_S:
+                    if (stack.Count != 0) throw Error("Non-empty leave");
+                    Merge((Instruction)i.Operand, []);
+                    continue;
+                case Code.Volatile: break;
+                case Code.Ldftn: stack.Push(Kind.Value); break;
+                case Code.Ldlen: case Code.Newarr: Require(Kind.Value); stack.Push(Kind.Value); break;
+                case Code.Ldelem_U1: Require(Kind.Value); Require(Kind.Value); stack.Push(Kind.Value); break;
                 case Code.Nop: case Code.Br: case Code.Br_S: break;
                 case Code.Ldarg: case Code.Ldarg_S: case >= Code.Ldarg_0 and <= Code.Ldarg_3:
                 {
@@ -234,7 +251,9 @@ sealed partial class PointerLowering
                     foreach (var arg in callee.Parameters.Reverse()) Require(Classify(arg.ParameterType));
                     if (code != Code.Newobj && callee.HasThis && Pop() == Kind.Address) throw Error("Address receiver");
                     if (code == Code.Newobj) stack.Push(Kind.Value);
-                    else if (callee.ReturnType.MetadataType != MetadataType.Void) stack.Push(Classify(callee.ReturnType));
+                    else if (callee.ReturnType.MetadataType != MetadataType.Void)
+                        stack.Push(callee.ReturnType is RequiredModifierType { ElementType.IsByReference: true }
+                            ? Kind.Reference : Classify(callee.ReturnType));
                     break;
                 }
                 case Code.Throw: Require(Kind.Value); continue;
@@ -243,7 +262,7 @@ sealed partial class PointerLowering
                     if (stack.Count != 0) throw Error("Nonempty return stack");
                     continue;
                 default:
-                    if (code is Code.Conv_I8 or Code.Conv_I4 or Code.Conv_I2 or Code.Conv_I1 or Code.Conv_U8 or Code.Conv_U4
+                    if (code is Code.Conv_Ovf_I4_Un or Code.Conv_I8 or Code.Conv_I4 or Code.Conv_I2 or Code.Conv_I1 or Code.Conv_U8 or Code.Conv_U4
                         or Code.Conv_U2 or Code.Conv_U1 or Code.Conv_R4 or Code.Conv_R8 or Code.Conv_R_Un or Code.Neg or Code.Not)
                     {
                         Require(Kind.Value); stack.Push(Kind.Value);

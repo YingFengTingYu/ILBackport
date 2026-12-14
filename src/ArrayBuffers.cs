@@ -5,7 +5,7 @@ using Mono.Cecil.Cil;
 // Keep the original disposal, lock, notification and generation logic.
 static class ArrayBuffers
 {
-    public static string[] Lower(ModuleDefinition module, Target target, Profile profile, Dictionary<TypeDefinition, string> blocked)
+    public static string[] Lower(ModuleDefinition module, Target target, Profile profile, Dictionary<TypeDefinition, string> blocked, HashSet<MethodDefinition> consumers)
     {
         var removed = new List<string>();
         foreach (var (name, fieldName) in profile.ArrayBuffers)
@@ -71,7 +71,7 @@ static class ArrayBuffers
             // must itself be lowered, or fail dependency selection.
             foreach (var m in module.GetTypes().SelectMany(t => t.Methods).Where(m => m.HasBody && !slots.Contains(m)))
             foreach (var i in m.Body.Instructions)
-                if (i.Operand is MethodDefinition dep && (slots.Contains(dep) || getters.Contains(dep)))
+                if (i.Operand is MethodDefinition dep && (slots.Contains(dep) || getters.Contains(dep) && !consumers.Contains(m)))
                     blocked[m.DeclaringType] = "Native address consumer " + m;
             foreach (var slot in slots)
             {

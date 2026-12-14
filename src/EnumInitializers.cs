@@ -12,14 +12,7 @@ sealed partial class Rewriter
             token.Previous is not { OpCode.Code: Code.Dup } dup ||
             dup.Previous is not { OpCode.Code: Code.Newarr, Operand: TypeDefinition { IsEnum: true } type } create)
             return false;
-        int width = type.Fields.Single(f => !f.IsStatic).FieldType.MetadataType switch
-        {
-            MetadataType.SByte or MetadataType.Byte => 1,
-            MetadataType.Int16 or MetadataType.UInt16 => 2,
-            MetadataType.Int32 or MetadataType.UInt32 => 4,
-            MetadataType.Int64 or MetadataType.UInt64 => 8,
-            _ => 0
-        };
+        int width = EnumWidth(type);
         // Match a compiler-generated literal only, with no branches into it.
         bool Interior(Instruction i) => i == dup || i == token || i == call;
         if (width == 0 || Constant(create.Previous) is not int length || length < 0 ||
@@ -31,6 +24,42 @@ sealed partial class Rewriter
             throw new NotSupportedException("Unsupported enum array initializer in " + owner.FullName);
         var il = owner.Body.GetILProcessor();
         foreach (var i in new[] { dup, token, call }) { i.OpCode = OpCodes.Nop; i.Operand = null; }
+        EmitEnumData(il, call, type, data, width, length);
+        return true;
+    }
+
+    static int EnumWidth(TypeDefinition type) => type.Fields.Single(f => !f.IsStatic).FieldType.MetadataType switch
+    {
+        MetadataType.SByte or MetadataType.Byte => 1,
+        MetadataType.Int16 or MetadataType.UInt16 => 2,
+        MetadataType.Int32 or MetadataType.UInt32 => 4,
+        MetadataType.Int64 or MetadataType.UInt64 => 8,
+        _ => 0
+    };
+
+    // CreateSpan<enum> has the same RVA data but no preceding newarr instruction.
+    // Materialize the typed array without calling InitializeArray on an enum.
+    void LowerEnumSpan(MethodDefinition owner, Instruction call, FieldDefinition data, TypeDefinition type)
+    {
+        int width = EnumWidth(type);
+        if (width == 0 || data.InitialValue.Length % width != 0 || data.InitialValue.Length == 0 ||
+            owner.Body.Instructions.Any(i => i.Operand == call || i.Operand is Instruction[] cases && cases.Contains(call)) ||
+            owner.Body.ExceptionHandlers.Any(h => h.TryStart == call || h.TryEnd == call || h.HandlerStart == call ||
+                h.HandlerEnd == call || h.FilterStart == call))
+            throw new NotSupportedException("Unsupported enum span in " + owner.FullName);
+        int length = data.InitialValue.Length / width;
+        var il = owner.Body.GetILProcessor();
+        call.Previous.OpCode = OpCodes.Ldc_I4;
+        call.Previous.Operand = length;
+        il.InsertBefore(call, Instruction.Create(OpCodes.Newarr, type));
+        EmitEnumData(il, call, type, data, width, length);
+        var asSpan = new GenericInstanceMethod(module.ImportReference(library.Methods.Single(m => m.Name == "LiteralSpan")));
+        asSpan.GenericArguments.Add(type);
+        call.Operand = asSpan;
+    }
+
+    static void EmitEnumData(ILProcessor il, Instruction call, TypeDefinition type, FieldDefinition data, int width, int length)
+    {
         for (int i = 0; i < length; i++)
         {
             var bytes = data.InitialValue.AsSpan(i * width, width);
@@ -45,6 +74,5 @@ sealed partial class Rewriter
                 }));
             il.InsertBefore(call, Instruction.Create(OpCodes.Stelem_Any, type));
         }
-        return true;
     }
 }
