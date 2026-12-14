@@ -66,6 +66,21 @@ try {
     Copy-Item ports/Png/LICENSE.SharpZipLib.txt $out -Force
     Copy-Item "$WindEngine\licenses\components\StbImageSharp\stb-LICENSE.txt" "$out\LICENSE.StbImageSharp.txt" -Force
     Copy-Item "$WindEngine\licenses\components\StbImageSharp\README.md" "$out\StbImageSharp.md" -Force
+    $fontKey = $packages.Keys | Where-Object { $_ -like 'StbTrueTypeSharp/*' }
+    if (!$fontKey) { throw 'Missing StbTrueTypeSharp input' }
+    $fontLib = $packages[$fontKey].runtime.Keys | Select-Object -First 1
+    $fontSource = $assets.packageFolders.Keys | ForEach-Object {
+        Join-Path $_ $assets.libraries[$fontKey].path $fontLib
+    } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+    if (!$fontSource) { throw "Missing package asset $fontKey/$fontLib" }
+    $profile = Get-Content "profiles/$Target.json" -Raw | ConvertFrom-Json -AsHashtable
+    $profile.CompatibleOnly = $false
+    $profile.UnsignedCopy = $true
+    $profile.PointerSubset = Get-Content profiles/truetype.json -Raw | ConvertFrom-Json -AsHashtable
+    Write-Host "$fontKey $fontLib"
+    Convert-Dependency $fontSource $out $profile
+    Copy-Item "$WindEngine\licenses\components\StbTrueTypeSharp\stb-LICENSE.txt" "$out\LICENSE.StbTrueTypeSharp.txt" -Force
+    Copy-Item "$WindEngine\licenses\components\StbTrueTypeSharp\README.md" "$out\StbTrueTypeSharp.md" -Force
     $partial = "$out\partial"
     if ($All) {
         $null = New-Item -Type Directory -Force $partial

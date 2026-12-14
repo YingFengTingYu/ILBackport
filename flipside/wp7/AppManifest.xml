@@ -8,6 +8,8 @@
     <AssemblyPart x:Name="ICSharpCode.SharpZipLib" Source="ICSharpCode.SharpZipLib.dll" />
     <AssemblyPart x:Name="StbImageSharp" Source="StbImageSharp.dll" />
     <AssemblyPart x:Name="ILBackport.Png" Source="ILBackport.Png.dll" />
+    <AssemblyPart x:Name="StbTrueTypeSharp" Source="StbTrueTypeSharp.dll" />
+    <AssemblyPart x:Name="WindEngine.Fonts.Legacy" Source="WindEngine.Fonts.Legacy.dll" />
     <AssemblyPart x:Name="NLayer" Source="NLayer.dll" />
     <AssemblyPart x:Name="WindEngine" Source="WindEngine.dll" />
     <AssemblyPart x:Name="WindEngine.Platforms.WP7" Source="WindEngine.Platforms.WP7.dll" />

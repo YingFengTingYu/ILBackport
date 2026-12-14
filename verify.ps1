@@ -7,15 +7,18 @@ try {
     if ($Standard -and !$SkipBuild) { & .\build-standard.ps1 -Flipside $Flipside -SkipInput }
     & .\test-protocol.ps1
     & .\test-engine.ps1 -Flipside $Flipside
+    & .\test-fonts.ps1
     if ($Frames -lt 1) {throw 'Frames must be positive'}
     $pv=Get-ChildItem "$([Environment]::GetFolderPath('ProgramFilesX86'))\Microsoft SDKs\Windows" -Recurse -Filter PEVerify.exe -ErrorAction SilentlyContinue |
         Sort-Object FullName -Descending | Select-Object -First 1
     if ($pv) {
         & $pv.FullName ".\out\protocol\Probe.dll" /nologo
         if ($LASTEXITCODE) { throw "PEVerify failed on Probe.dll" }
+        & $pv.FullName ".\out\protocol\Nodes.dll" /nologo
+        if ($LASTEXITCODE) { throw "PEVerify failed on Nodes.dll" }
         & $pv.FullName ".\out\protocol\Pointer.dll" /nologo
         if ($LASTEXITCODE) { throw "PEVerify failed on Pointer.dll" }
-        foreach($file in 'Flipside.Game.dll','WindEngine.dll','ICSharpCode.SharpZipLib.dll','StbImageSharp.dll','ILBackport.Png.dll','NLayer.dll','Legacy.dll','Levels.dll','Replay.exe','Flipside.exe','WindEngine.Platforms.WinForms.dll') {
+        foreach($file in 'Flipside.Game.dll','WindEngine.dll','ICSharpCode.SharpZipLib.dll','StbImageSharp.dll','ILBackport.Png.dll','StbTrueTypeSharp.dll','WindEngine.Fonts.Legacy.dll','Fonts.exe','NLayer.dll','Legacy.dll','Levels.dll','Replay.exe','Flipside.exe','WindEngine.Platforms.WinForms.dll') {
             & $pv.FullName ".\out\win35\$file" /nologo
             if ($LASTEXITCODE) {throw "PEVerify failed on $file"}
         }

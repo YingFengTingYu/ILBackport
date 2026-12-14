@@ -36,7 +36,7 @@ $engine = '..\WindEngine\src\WindEngine\bin\Release\net10.0\WindEngine.dll'
 
 ## 数组、指针与依赖
 
-- `BytePointers` 先检查方法的求值栈，再改写确认来自 `&byteArray[index]`、`stackalloc byte[n]` 或 `NativeMemory.Alloc(n)` 的局部字节指针。`BytePointer` 保存数组与偏移，支持部分整数循环、加减、按字节读写和 `finally` 内的释放。允许偏移恰好等于数组长度，解引用需要有效下标。`Free` 释放指令上的引用，存储由 GC 回收。内存会清零。数组长度受 `Int32` 和运行时限制。地址转整数、任意类型重解释、指针跨方法传递及复杂控制流仍会阻断转换。
+- `BytePointers` 先检查方法的求值栈，再改写确认来自 `&byteArray[index]`、`stackalloc byte[n]` 或 `NativeMemory.Alloc(n)` 的局部字节指针。`BytePointer` 保存数组与偏移，支持部分整数循环、加减、按字节读写和 `finally` 内的释放。允许偏移恰好等于数组长度，解引用需要有效下标。`Free` 释放指令上的引用，存储由 GC 回收。内存会清零。数组长度受 `Int32` 和运行时限制。该模式只处理局部指针。跨方法传递需要下面的独立配置。
 - `ArrayBuffers` 用类型和私有字段指定拥有 `SafeHandle` 的字节 `MemoryManager`。目前匹配 `NativeResidentBuffer` 使用的分配、取视图、取地址和释放形态，遇到不认识的句柄操作会报错。保留锁、代次和失效通知。旧平台没有原生固定内存槽。`Memory` 及其切片在每次取得 `Span` 时检查所属代次，已借出的 `Span` 和数组地址必须在复用前用完。
 - `OmitMembers` 可按名称或完整签名裁剪，`static:*` 选择非构造的静态方法。实例构造函数只允许按完整签名显式删除，且需保留另一个实例构造函数。列出的类型内自动移除依赖这些成员的方法，其他直接调用者标为阻塞。报告的 `OmittedMembers` 包含裁剪项，`Dependencies` 给出类型组之间的边。`CopyCasts` 和 `WriteBackCasts` 只用于核实过的调用方。前者允许拷贝只读输入，后者在紧随其后的同步调用正常返回时写回。临时视图不会持续与源共享存储，调用期间的并发观察和异常退出时的部分写入不受支持。
 - 强名称输入默认拒绝。`-UnsignedCopy` 允许在单独目录生成无签名的本地副本，依赖它的程序集要重新绑定。桌面和手机构建使用同一个编译器转换 NLayer、SharpZipLib 的 Inflater 依赖闭包、StbImageSharp 的结果类型以及项目中的 `ports/Png`，再转换引用它们的引擎。相关许可随包附带。运行以下命令可另外转换未经专门裁剪的其余依赖的兼容子集。它们单独输出到 `partial`，不参与游戏打包。
@@ -47,11 +47,29 @@ $engine = '..\WindEngine\src\WindEngine\bin\Release\net10.0\WindEngine.dll'
 .\build-dependencies.ps1 -Target wp7 -All
 ```
 
+## 跨方法指针与 TrueType
+
+`-PointerSubset` 接受一个 JSON 文件，用于严格转换独立程序集内的一组方法。它会改变指针签名，调用者需要按新签名编译或降级。只支持 net35 和 wp7。以下示例从 WindEngine 解析的同版 NuGet 包提取 TrueType 子集。实际构建脚本从 `project.assets.json` 定位程序集。
+
+```powershell
+$stb = "$env:USERPROFILE\.nuget\packages\stbtruetypesharp\1.26.13\lib\net8.0\StbTrueTypeSharp.dll"
+.\convert.ps1 $stb .\out\truetype35 net35 -PointerSubset profiles\truetype.json -DropResources
+.\convert.ps1 $stb .\out\truetype71 wp7 -PointerSubset profiles\truetype.json -DropResources
+```
+
+- `Roots` 指定方法入口，可用唯一的 `类型::方法` 或完整 Cecil 签名。转换器跟踪同模块的调用、字段、声明类型、静态初始化和虚方法。输出只保留所选方法闭包，不保留属性和事件元数据。`tests/protocol/nodes.json` 是独立于字体的最小示例。
+- 普通指针变成 `ILBackport.Address`。它保存数组所属的存储块和字节偏移，分配时逻辑空间清零，第一次访问时按元素类型分配数组。顺序布局结构体使用逻辑大小，指针槽按四字节计算。解引用检查偏移、元素宽度、数组类型和释放状态。`Borrow` 用从零开始的参数下标声明同步借用，用托管引用传递。指针的指针只支持对地址槽的引用。控制流合并时要保持相同的求值栈类型。
+- `Intrinsics` 将签名明确的内存函数绑定到分配、释放、同类型复制和清零操作。Stb 的临时边表使用独立的 GC 存储块，原池结束时不再需要统一释放。`Redirect` 将内部调用改接到相同签名的本模块函数。TrueType 配置将复合字形递归限制在 `glyf` 分支。
+- `-FixedCalls` 对应调用方配置中的签名数组。当前识别 Roslyn 固定字段后立即调用静态方法的模式，将首个参数变为 `ref`，并支持空指针或单元素局部结构体在同步返回时写回。WindEngine 的 `GlyphAtlas` 通过这条路径调用已转换的 Stb 矩形打包器。
+- 配置者需要确认借用语义、分配器用途和输入格式。不能把地址当整数、混用元素类型或依赖真实机器布局。任意指针深度、未识别的异常控制流、泛型方法闭包和任意块操作仍不支持。`PointerSubset` 不与 `-CompatibleOnly`、`-Include` 或 `-Exclude` 混用。此模式只适用于可信代码和资源。
+
 ## 图片与文字
 
 - 桌面和手机的引擎配置保留了 `ImagePixels.TryDecode` 和软件光标。原始 PNG 随游戏打包，解码时将 StbImageSharp 的两个工厂调用重定向到 `ILBackport.Images.Png`。该实现按行解压，支持非交错的 8 位 RGBA、RGB、灰度加 Alpha，以及 1、2、4、8 位的灰度和索引色。输出为 RGBA，限制为 16 Mi 像素，每块最多 64 MiB。未移植 Stb 的指针解码器，暂不支持 JPEG、GIF、16 位通道或交错 PNG。
 - Flipside 的 `empty.png` 有过期的 IDAT CRC。为兼容原始资源，解码器允许 IDAT 的 CRC 不匹配，仍校验 zlib 数据流的 Adler-32、其他块的 CRC 及行数。请勿用它判断 PNG 文件是否完全符合规范。
-- `text-assets.ps1` 仅在两个旧平台的引擎构建中将 Unicode 18 表和 ICU 泰语、缅甸语词典嵌入 `Legacy.dll`。引擎的独立资源读取调用转到 `ReadEmbedded<T>`。可以运行分段、规范化、双向文字和部分编辑逻辑，字体和文本绘制仍有缺口。普通 `convert.ps1` 不会携带这些资源。
+- `text-assets.ps1` 仅在两个旧平台的引擎构建中将 Unicode 18 表和 ICU 泰语、缅甸语词典嵌入 `Legacy.dll`。引擎的独立资源读取调用转到 `ReadEmbedded<T>`。可以运行分段、规范化、双向文字和部分编辑逻辑，完整文本布局仍有缺口。普通 `convert.ps1` 不会携带这些资源。
+
+- 两个旧平台随包提供 `StbTrueTypeSharp.dll` 和 `WindEngine.Fonts.Legacy.dll`。后者的 `TrueTypeRasterFont` 接受独立 TrueType 字体数据，`Rasterize` 返回单个字形的度量及覆盖率，`GlyphMask.Draw` 能在数组驱动上着色并绘制。示例见 WindEngine 的 `src/platforms/Legacy.md`。仅处理默认轮廓，不支持 CFF、可变轴实例、彩色字形和自动塑形。Flipside 原有位图文字保持不变，字体夹具只用于验证。
 
 ## 构建与运行 Flipside
 
@@ -91,6 +109,7 @@ $engine = '..\WindEngine\src\WindEngine\bin\Release\net10.0\WindEngine.dll'
 | `.\verify.ps1 -AllFinishes` | 额外检查 15 份三圈双人输入录像 |
 | `.\test-phone.ps1` | 在完成桌面验证和手机构建后，从 XAP 取出 DLL 和手机资源，换绑到 CLR 2，比较截图及 4800 帧回放 |
 | `.\test-protocol.ps1` | 将独立的 .NET 10 测试程序集严格降级到 CLR 2 并执行 |
+| `.\test-fonts.ps1` | 比较五种字体的字形度量、覆盖率、彩色合成与原引擎图集打包，基准使用 NuGet 原版 Stb 和 .NET 10 |
 | `.\test-engine.ps1` | 对比 .NET 10 和降级引擎的输入、视口、随机数、数组缓冲区、光栅化、相机、MP3 混音、1009 张 PNG 像素、软件光标和文字处理 |
 
 [测试环境、结果和限制](VALIDATION.md)
@@ -102,4 +121,4 @@ $engine = '..\WindEngine\src\WindEngine\bin\Release\net10.0\WindEngine.dll'
 - 兼容库及两个后端均用 `/unsafe-` 编译。异步支持 Task、Task<T>、TaskCompletionSource<T>、Yield、部分 ValueTask 和对应等待协议。取消、调度、ExecutionContext 和完整 TPL 语义仍不齐全。数值库只为已覆盖的运算提供实现，Wide 限于非负的 256 位以内中间值。
 - `WindEngine/src/platforms` 中的 WinForms 和 WP7 宿主使用引擎的 `IGraphicsDriverHost`、`IInputSource`、视口和帧调度器。Flipside.Game.dll 提供物理、AI、比赛、摄像机和绘制命令。`flipside/` 实现资源、菜单、存档、声音和软件混合。GPU 负责最终纹理或表面的缩放与显示。
 - 桌面和手机使用引擎的 `ArrayGraphicsDriver` 管理帧缓冲区，并执行清屏和普通等大精灵绘制。驱动通过 `DrawingContext`、`RenderDevice` 和 `TriangleBatchRenderDevice` 支持二维绘图和离屏目标。旋转、缩放、特殊混合和游戏字形继续用 Flipside 适配代码。三维数学与网格接口可以转换，数组驱动只绘制二维图元。
-- 完整 WindEngine 还不能严格转换。应用和 UI、字体、原生解码、着色器文件装载等仍有缺口。引擎配置移除了部分成员，包括文本绘制接口、通用结构体常量更新、流的异步入口和 WindFX 序列化。样例未移植 Flipside.Client 的全部效果、联机和解锁流程。WP7 目前完成了交叉构建和桌面对照测试。
+- 完整 WindEngine 还不能严格转换。应用和 UI、完整字体管线、原生解码、着色器文件装载等仍有缺口。引擎配置移除了部分成员，包括文本绘制接口、通用结构体常量更新、流的异步入口和 WindFX 序列化。样例未移植 Flipside.Client 的全部效果、联机和解锁流程。WP7 目前完成了交叉构建和桌面对照测试。

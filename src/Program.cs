@@ -55,10 +55,23 @@ if (module.Assembly.Name.HasPublicKey)
     module.Assembly.Name.HasPublicKey = false;
     module.Attributes &= ~ModuleAttributes.StrongNameSigned;
 }
-var types = module.GetTypeReferences().ToList();
-var mapped = types.Where(t => profile.Types.ContainsKey(t.FullName)).ToHashSet();
 var originals = module.AssemblyReferences.ToArray();
 var core = module.AssemblyReferences.Single(a => a.Name is "System.Runtime" or "mscorlib" or "netstandard");
+int pointerChanges = 0;
+if (profile.PointerSubset != null)
+{
+    if (standard || profile.CompatibleOnly || profile.Include.Length + profile.Exclude.Length != 0)
+        throw new InvalidDataException("PointerSubset requires a strict net35/wp7 standalone conversion.");
+    try
+    {
+        var pointers = new PointerLowering(module, target);
+        pointers.Run(profile.PointerSubset);
+        pointerChanges += pointers.Changes;
+    }
+    catch (InvalidDataException error) { Console.Error.WriteLine(error.Message); return 1; }
+}
+var types = module.GetTypeReferences().ToList();
+var mapped = types.Where(t => profile.Types.ContainsKey(t.FullName)).ToHashSet();
 var redirect = new Rewriter(module, target, profile);
 var roots = module.Types.Where(t => t.Name == "<Module>" ||
     !profile.Exclude.Contains(t.FullName)).ToArray();
@@ -100,6 +113,17 @@ var unsupported = InlineArrays.Lower(module, profile);
 var removed = ArrayBuffers.Lower(module, target, profile, unsupported)
     .Concat(MemberSelection.Apply(module, profile, target, unsupported)).Order().ToArray();
 AssociationKeys.Lower(module, target);
+if (profile.FixedCalls.Length != 0)
+{
+    if (standard) throw new InvalidDataException("FixedCalls requires net35/wp7.");
+    try
+    {
+        var pointers = new PointerLowering(module, target);
+        pointers.LowerFixedCalls(profile.FixedCalls);
+        pointerChanges += pointers.Changes;
+    }
+    catch (InvalidDataException error) { Console.Error.WriteLine(error.Message); return 1; }
+}
 int defaults = DefaultInterfaces.Lower(module);
 Filter(module.Assembly);
 Filter(module);
@@ -185,5 +209,5 @@ if (errors.Length > 0)
     return 1;
 }
 File.WriteAllBytes(dest, buffer.ToArray());
-Console.WriteLine($"{check.Name} -> {check.RuntimeVersion}, {check.GetTypes().Count()} types, {check.GetTypes().Sum(t => t.Methods.Count)} methods, {redirect.Changes} rewrites, {defaults} default methods lowered");
+Console.WriteLine($"{check.Name} -> {check.RuntimeVersion}, {check.GetTypes().Count()} types, {check.GetTypes().Sum(t => t.Methods.Count)} methods, {redirect.Changes + pointerChanges} rewrites, {defaults} default methods lowered");
 return 0;

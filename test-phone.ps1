@@ -32,7 +32,7 @@ try {
     if ($LASTEXITCODE) { throw "Pointer fixture build failed" }
     dotnet src/bin/Release/net10.0/ILBackport.dll "$out\source\Pointer.dll" $out $PhoneRefs $PhoneRefs wp7
     if ($LASTEXITCODE) { throw "Phone pointer conversion failed" }
-    foreach ($name in 'Legacy','Levels','NLayer','ICSharpCode.SharpZipLib','StbImageSharp','ILBackport.Png','WindEngine','Flipside.Game','Pointer') {
+    foreach ($name in 'Legacy','Levels','NLayer','ICSharpCode.SharpZipLib','StbImageSharp','ILBackport.Png','StbTrueTypeSharp','WindEngine.Fonts.Legacy','WindEngine','Flipside.Game','Pointer') {
         $file = "$out\$name.dll"
         $m = [Mono.Cecil.ModuleDefinition]::ReadModule([IO.MemoryStream]::new([IO.File]::ReadAllBytes($file)))
         try {
@@ -110,10 +110,11 @@ try {
     dotnet @base "/r:$fx\System.Drawing.dll" "/r:$fx\System.Windows.Forms.dll" "/r:$wpf\WindowsBase.dll" "/r:$wpf\PresentationCore.dll" /target:winexe "/out:$out\PhoneTest.exe" flipside/Art.cs flipside/PhonePicture.cs flipside/Game.cs flipside/Window.cs
     if ($LASTEXITCODE) { throw "Host build failed" }
     & "$PSScriptRoot\test-engine.ps1" -WindEngine $WindEngine -Flipside $Flipside -Output $out
+    & "$PSScriptRoot\test-fonts.ps1" -WindEngine $WindEngine -Output $out
     $pv = Get-ChildItem "$([Environment]::GetFolderPath('ProgramFilesX86'))\Microsoft SDKs\Windows" -Recurse -Filter PEVerify.exe -ErrorAction SilentlyContinue |
         Sort-Object FullName -Descending | Select-Object -First 1
     if ($pv) {
-        foreach ($file in 'Pointer.dll','WindEngine.dll','ICSharpCode.SharpZipLib.dll','StbImageSharp.dll','ILBackport.Png.dll','NLayer.dll','Legacy.dll','Flipside.Game.dll','Levels.dll') {
+        foreach ($file in 'Pointer.dll','WindEngine.dll','ICSharpCode.SharpZipLib.dll','StbImageSharp.dll','ILBackport.Png.dll','StbTrueTypeSharp.dll','WindEngine.Fonts.Legacy.dll','Fonts.exe','NLayer.dll','Legacy.dll','Flipside.Game.dll','Levels.dll') {
             & $pv.FullName "$out\$file" /nologo
             if ($LASTEXITCODE) { throw "PEVerify failed on rebound $file" }
         }

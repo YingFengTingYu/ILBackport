@@ -31,9 +31,19 @@ try {
         (Get-FileHash "$path\Probe.dll").Hash -ne $before) {
         throw 'Expected rejection of an incompatible redirection without overwriting the existing DLL'
     }
-    foreach ($fixture in 'Pointer','Escape') {
+    foreach ($fixture in 'Pointer','Escape','Nodes') {
         Invoke-Checked ($common+@('/unsafe+',"/r:$modern\System.Runtime.dll","/r:$modern\System.Runtime.InteropServices.dll",'/target:library',"/out:$path\source\$fixture.dll","tests\protocol\$fixture.cs"))
     }
+    .\convert.ps1 "$path\source\Nodes.dll" $path net35 -PointerSubset tests/protocol/nodes.json
+    Invoke-Checked ($classic+@('/target:exe',"/out:$path\RunNodes.exe","/r:$path\Nodes.dll","/r:$path\Legacy.dll",'tests\protocol\RunNodes.cs'))
+    & "$path\RunNodes.exe"
+    if ($LASTEXITCODE) { throw 'Structure pointer test failed' }
+    $escape = @{ Target = 'net35'; PointerSubset = @{ Roots = @('Nodes::Escape') } }
+    $escape | ConvertTo-Json -Depth 6 | Set-Content "$path\nodes-escape.json"
+    $before = (Get-FileHash "$path\Nodes.dll").Hash
+    dotnet $compiler "$path\source\Nodes.dll" $path $fx $ref "$path\nodes-escape.json" 2> "$path\nodes-escape.log"
+    if ($LASTEXITCODE -ne 1 -or !(Select-String -Path "$path\nodes-escape.log" -SimpleMatch 'found Address') -or
+        (Get-FileHash "$path\Nodes.dll").Hash -ne $before) { throw 'Expected pointer-to-integer rejection' }
     Invoke-Checked @($compiler,"$path\source\Pointer.dll",$path,$fx,$ref,'net35')
     Invoke-Checked ($classic+@('/target:exe',"/out:$path\RunPointer.exe","/r:$path\Pointer.dll","/r:$path\Legacy.dll",'tests\protocol\RunPointer.cs'))
     & "$path\RunPointer.exe"

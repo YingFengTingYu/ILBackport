@@ -30,7 +30,7 @@ try {
     if (!$SkipInput) { Invoke-Checked @('build',"$WindEngine\src\WindEngine",'-c','Release','-f','net10.0','-p:NuGetAudit=false') }
     & ./build-dependencies.ps1 net35 -WindEngine $WindEngine
     Invoke-Checked @($tool,$wind,$out,$fx,$ref,'profiles/wind.net35.json')
-    & "$WindEngine\src\platforms\Build-Legacy.ps1" -Platform WinForms -Output $out
+    & "$WindEngine\src\platforms\Build-Legacy.ps1" -Platform WinForms -Output $out -BuildFonts
     Copy-Item "$Flipside\assets\levels" -Destination $out -Recurse -Force
     $playerRefs=@("/r:$out\Legacy.dll","/r:$out\Levels.dll","/r:$out\Flipside.Game.dll","/r:$out\WindEngine.dll")
     Invoke-Checked (@($csc)+$common+$playerRefs+@('/target:exe',"/out:$out\Replay.exe",'tests\Replay.cs'))
@@ -39,7 +39,7 @@ try {
     $wpf = Join-Path (Split-Path $ref) 'v3.0'
     $desktop=@("/r:$out\WindEngine.Platforms.WinForms.dll","/r:$fx\System.Drawing.dll","/r:$fx\System.Windows.Forms.dll","/r:$wpf\WindowsBase.dll","/r:$wpf\PresentationCore.dll")
     Invoke-Checked (@($csc)+$common+$playerRefs+$desktop+@('/target:winexe',"/out:$out\Flipside.exe",'flipside\Art.cs','flipside\Game.cs','flipside\Window.cs'))
-    $files='LICENSE.Unicode.txt','LICENSE.ICU.txt','ICSharpCode.SharpZipLib.dll','StbImageSharp.dll','ILBackport.Png.dll','LICENSE.SharpZipLib.txt','StbImageSharp.md','LICENSE.StbImageSharp.txt','NLayer.dll','LICENSE.NLayer.txt','SharpDX.License.txt','SharpDX.dll','SharpDX.Direct3D9.dll','WindEngine.Platforms.WinForms.dll','Flipside.exe','Flipside.Game.dll','Legacy.dll','Levels.dll','WindEngine.dll','Flipside.content','levels','audio'
+    $files='WindEngine.Fonts.Legacy.dll','StbTrueTypeSharp.dll','LICENSE.StbTrueTypeSharp.txt','StbTrueTypeSharp.md','LICENSE.Unicode.txt','LICENSE.ICU.txt','ICSharpCode.SharpZipLib.dll','StbImageSharp.dll','ILBackport.Png.dll','LICENSE.SharpZipLib.txt','StbImageSharp.md','LICENSE.StbImageSharp.txt','NLayer.dll','LICENSE.NLayer.txt','SharpDX.License.txt','SharpDX.dll','SharpDX.Direct3D9.dll','WindEngine.Platforms.WinForms.dll','Flipside.exe','Flipside.Game.dll','Legacy.dll','Levels.dll','WindEngine.dll','Flipside.content','levels','audio'
     Compress-Archive -LiteralPath ($files | ForEach-Object { Join-Path $out $_ }) -DestinationPath "$PSScriptRoot\out\Flipside-net35.zip" -Force
     Invoke-Checked @('build','tests\Replay.csproj','-c','Release','--configfile',"$Flipside\NuGet.Config","-p:GameDir=$inputDir","-p:EngineVersion=$engineVersion")
 } finally { Pop-Location }

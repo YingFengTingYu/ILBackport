@@ -10,6 +10,8 @@ param(
     [hashtable]$TypeMap = @{},
     [hashtable]$RedirectCalls = @{},
     [hashtable]$OmitMembers = @{},
+    [string]$PointerSubset,
+    [string[]]$FixedCalls = @(),
     [switch]$UnsignedCopy,
     [switch]$CompatibleOnly,
     [switch]$DropResources
@@ -52,6 +54,8 @@ $profile.Include = $Include
 $profile.Exclude = $Exclude
 $profile.RedirectCalls = $RedirectCalls
 $profile.OmitMembers = $OmitMembers
+$profile.FixedCalls = $FixedCalls
+if ($PointerSubset) { $profile.PointerSubset = Get-Content -LiteralPath $PointerSubset -Raw | ConvertFrom-Json -AsHashtable }
 foreach ($name in $TypeMap.Keys) { $profile.Types[$name] = $TypeMap[$name] }
 $profile.References = @($Reference | ForEach-Object {
     $item = Get-Item -LiteralPath $_

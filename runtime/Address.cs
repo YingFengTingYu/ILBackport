@@ -1,0 +1,124 @@
+#if !NETSTANDARD2_0
+using System;
+using System.Runtime.CompilerServices;
+
+namespace ILBackport
+{
+    // A logical byte offset within one GC-owned, homogeneous array. No CLR
+    // addresses or platform struct layouts are exposed to the converted IL.
+    public struct Address
+    {
+        sealed class Block
+        {
+            internal int Length, Width;
+            internal Array Items;
+            internal bool Released, Borrowed;
+        }
+
+        readonly Block block;
+        readonly int offset;
+        Address(Block block, int offset)
+        {
+            this.block = block;
+            this.offset = offset;
+        }
+
+        public static Address Wrap<T>(T[] items, int width)
+        {
+            if (items == null) throw new ArgumentNullException(nameof(items));
+            if (width <= 0) throw new ArgumentOutOfRangeException(nameof(width));
+            return new Address(new Block { Items = items, Width = width,
+                Length = checked(items.Length * width), Borrowed = true }, 0);
+        }
+        public static Address Single<T>(T item, int width) => Wrap(new T[] { item }, width);
+        public static T Read<T>(Address p, int width) => At<T>(p, width);
+        public static Address Data<T>(RuntimeFieldHandle handle, int count, int width)
+        {
+            var items = new T[count];
+            RuntimeHelpers.InitializeArray(items, handle);
+            return Wrap(items, width);
+        }
+        public static Address Allocate(ulong bytes) => Stack(checked((int)bytes));
+        public static Address Stack(int bytes)
+        {
+            if (bytes < 0) throw new OverflowException();
+            return new Address(new Block { Length = bytes }, 0);
+        }
+        public static Address Null() => default;
+        public static bool HasValue(Address p) => p.block != null;
+        public static bool Same(Address a, Address b) => a.offset == b.offset &&
+            (a.block == b.block || a.block != null && b.block != null &&
+             a.block.Borrowed && b.block.Borrowed && a.block.Items == b.block.Items);
+        public static Address Add(Address p, int bytes)
+        {
+            if (p.block == null && bytes != 0) throw new NullReferenceException();
+            // Intermediate pointer math can temporarily go outside the
+            // range. Every actual access checks the complete interval.
+            return new Address(p.block, checked(p.offset + bytes));
+        }
+        public static Address Subtract(Address p, int bytes) => Add(p, checked(-bytes));
+        static Block Check(Address p, int bytes)
+        {
+            var b = p.block;
+            if (b == null) throw new NullReferenceException();
+            if (b.Released) throw new ObjectDisposedException("address");
+            if (bytes < 0 || p.offset < 0 || p.offset > b.Length - bytes)
+                throw new IndexOutOfRangeException();
+            return b;
+        }
+
+        public static ref T At<T>(Address p, int width)
+        {
+            var b = Check(p, width);
+            if (width <= 0 || p.offset % width != 0 || b.Length % width != 0)
+                throw new InvalidOperationException("Unaligned array access.");
+            if (b.Items == null)
+            {
+                b.Width = width;
+                b.Items = new T[b.Length / width];
+            }
+            if (b.Width != width || !(b.Items is T[] items))
+                throw new InvalidOperationException("Reinterpreting an array is not supported.");
+            return ref items[p.offset / width];
+        }
+
+        public static void Release(Address p)
+        {
+            if (p.block == null) return;
+            var b = Check(p, 0);
+            if (b.Borrowed || p.offset != 0) throw new InvalidOperationException("Not an allocation base.");
+            b.Items = null;
+            b.Released = true;
+        }
+        public static void Clear(Address p, int value, ulong bytes)
+        {
+            if (value != 0) throw new NotSupportedException("Only zero initialization is supported.");
+            if (bytes == 0) return;
+            int count = checked((int)bytes);
+            var b = Check(p, count);
+            if (b.Items == null) return;
+            if (p.offset % b.Width != 0 || count % b.Width != 0) throw new InvalidOperationException();
+            Array.Clear(b.Items, p.offset / b.Width, count / b.Width);
+        }
+        public static void Copy(Address to, Address from, ulong bytes)
+        {
+            if (bytes == 0) return;
+            int count = checked((int)bytes);
+            var a = Check(from, count);
+            var b = Check(to, count);
+            if (a.Items == null) { Clear(to, 0, bytes); return; }
+            int width = a.Width;
+            if (to.offset % width != 0 || from.offset % width != 0 || count % width != 0 || b.Length % width != 0)
+                throw new InvalidOperationException();
+            if (b.Items == null)
+            {
+                b.Width = width;
+                b.Items = Array.CreateInstance(a.Items.GetType().GetElementType(), b.Length / width);
+            }
+            if (a.Items.GetType() != b.Items.GetType() || b.Width != width)
+                throw new InvalidOperationException("Incompatible arrays.");
+            Array.Copy(a.Items, from.offset / width, b.Items, to.offset / width, count / width);
+        }
+    }
+}
+#endif

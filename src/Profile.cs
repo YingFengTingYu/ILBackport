@@ -1,8 +1,18 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
+sealed record PointerSubset
+{
+    public required string[] Roots { get; init; }
+    public Dictionary<string, int[]> Borrow { get; init; } = [];
+    public Dictionary<string, string> Intrinsics { get; init; } = [];
+    public Dictionary<string, string> Redirect { get; init; } = [];
+}
+
 sealed record Profile
 {
+    public string[] FixedCalls { get; init; } = [];
+    public PointerSubset? PointerSubset { get; init; }
     public string Target { get; init; } = "net35";
     public string[] Include { get; init; } = [];
     public string[] Exclude { get; init; } = [];

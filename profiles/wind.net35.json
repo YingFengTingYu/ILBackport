@@ -51,7 +51,12 @@
   "References": [
     "NLayer",
     "StbImageSharp",
+    "StbTrueTypeSharp",
     "ILBackport.Png"
+  ],
+  "FixedCalls": [
+    "System.Void StbTrueTypeSharp.StbTrueType::stbrp_init_target(StbTrueTypeSharp.StbTrueType/stbrp_context*,System.Int32,System.Int32,StbTrueTypeSharp.StbTrueType/stbrp_node*,System.Int32)",
+    "System.Void StbTrueTypeSharp.StbTrueType::stbrp_pack_rects(StbTrueTypeSharp.StbTrueType/stbrp_context*,StbTrueTypeSharp.StbTrueType/stbrp_rect*,System.Int32)"
   ],
   "RedirectCalls": {
     "StbImageSharp.ImageResult StbImageSharp.ImageResult::FromStream(System.IO.Stream,StbImageSharp.ColorComponents)": "StbImageSharp.ImageResult ILBackport.Images.Png::FromStream(System.IO.Stream,StbImageSharp.ColorComponents)",

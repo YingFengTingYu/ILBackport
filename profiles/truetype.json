@@ -1,0 +1,58 @@
+{
+  "Roots": [
+    "StbTrueTypeSharp.StbTrueType::stbtt_Rasterize",
+    "StbTrueTypeSharp.StbTrueType::stbtt_FindGlyphIndex",
+    "StbTrueTypeSharp.StbTrueType::stbtt_GetGlyphHMetrics",
+    "StbTrueTypeSharp.StbTrueType::stbtt__GetGlyphShapeTT",
+    "StbTrueTypeSharp.StbTrueType::stbtt_ScaleForPixelHeight",
+    "StbTrueTypeSharp.StbTrueType::stbtt__find_table",
+    "StbTrueTypeSharp.StbTrueType::stbtt_FreeShape",
+    "StbTrueTypeSharp.StbTrueType/stbtt_fontinfo::.ctor",
+    "StbTrueTypeSharp.StbTrueType::stbrp_init_target",
+    "StbTrueTypeSharp.StbTrueType::stbrp_pack_rects"
+  ],
+  "Borrow": {
+    "StbTrueTypeSharp.StbTrueType::stbtt__hheap_alloc": [
+      0
+    ],
+    "StbTrueTypeSharp.StbTrueType::stbtt__hheap_cleanup": [
+      0
+    ],
+    "StbTrueTypeSharp.StbTrueType::stbtt__hheap_free": [
+      0
+    ],
+    "StbTrueTypeSharp.StbTrueType::stbtt__new_active": [
+      0
+    ],
+    "StbTrueTypeSharp.StbTrueType::stbtt__new_active_old_rasterizer": [
+      0
+    ],
+    "StbTrueTypeSharp.StbTrueType::stbtt__tesselate_curve": [
+      1
+    ],
+    "StbTrueTypeSharp.StbTrueType::stbtt__tesselate_cubic": [
+      1
+    ],
+    "StbTrueTypeSharp.StbTrueType::stbtt_FlattenCurves": [
+      4
+    ],
+    "StbTrueTypeSharp.StbTrueType::stbrp_init_target": [
+      0
+    ],
+    "StbTrueTypeSharp.StbTrueType::stbrp_pack_rects": [
+      0
+    ]
+  },
+  "Intrinsics": {
+    "System.Void* StbTrueTypeSharp.Hebron.Runtime.CRuntime::malloc(System.UInt64)": "allocate:0",
+    "System.Void StbTrueTypeSharp.Hebron.Runtime.CRuntime::free(System.Void*)": "free:0",
+    "System.Void StbTrueTypeSharp.Hebron.Runtime.CRuntime::memset(System.Void*,System.Int32,System.UInt64)": "clear:0:1:2",
+    "System.Void StbTrueTypeSharp.Hebron.Runtime.CRuntime::memcpy(System.Void*,System.Void*,System.UInt64)": "copy:0:1:2",
+    "StbTrueTypeSharp.StbTrueType::stbtt__hheap_alloc": "allocate:1",
+    "StbTrueTypeSharp.StbTrueType::stbtt__hheap_free": "free:1",
+    "StbTrueTypeSharp.StbTrueType::stbtt__hheap_cleanup": "arena-end"
+  },
+  "Redirect": {
+    "StbTrueTypeSharp.StbTrueType::stbtt_GetGlyphShape": "StbTrueTypeSharp.StbTrueType::stbtt__GetGlyphShapeTT"
+  }
+}
