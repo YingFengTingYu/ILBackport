@@ -20,12 +20,12 @@ sealed class Compatibility(ModuleDefinition module, Target target, HashSet<TypeR
     void Use(TypeReference? t)
     {
         if (t == null || t is GenericParameter || !seen.Add(t)) return;
-        if (t is FunctionPointerType pointer && target.Native)
+        if (t is FunctionPointerType pointer && target.AllowUnsafe)
         {
             Signature(pointer);
             return;
         }
-        if (!target.Native && (t.IsPointer || t.IsFunctionPointer || t.IsPinned))
+        if (!target.AllowUnsafe && (t.IsPointer || t.IsFunctionPointer || t.IsPinned))
         {
             errors.Add("Unsafe type " + t.FullName);
             return;
@@ -119,8 +119,8 @@ sealed class Compatibility(ModuleDefinition module, Target target, HashSet<TypeR
             foreach (var handler in m.Body.ExceptionHandlers) Use(handler.CatchType);
             foreach (var i in m.Body.Instructions)
             {
-                if (i.Operand is CallSite call && target.Native) Signature(call);
-                else if (!target.Native && i.OpCode.Code is Code.Calli or Code.Localloc or Code.Cpblk or Code.Initblk)
+                if (i.Operand is CallSite call && target.DesktopInterop) Signature(call);
+                else if (i.OpCode.Code == Code.Calli || !target.AllowUnsafe && i.OpCode.Code is Code.Localloc or Code.Cpblk or Code.Initblk)
                     errors.Add(i.OpCode.Name + " in " + m.Name);
                 if (i.Operand is MemberReference member) Member(member);
             }
@@ -172,7 +172,7 @@ sealed class Compatibility(ModuleDefinition module, Target target, HashSet<TypeR
         var kept = edges.Keys.Except(reasons.Keys).Order().ToArray();
         File.WriteAllText(report, JsonSerializer.Serialize(new { Total = edges.Count, Direct = direct,
             Transitive = reasons.Count - direct, Compatible = kept, Blocked = reasons, OmittedMembers = removed, profile.RedirectCalls, profile.RejectBodies, profile.PointerSubset, profile.FixedCalls, profile.AddressImports, profile.ReadOnlyBytePins,
-            profile.DesktopInterop, profile.NativeImports,
+            AllowUnsafe = target.AllowUnsafe, profile.DesktopInterop, profile.NativeImports,
             Dependencies = edges.ToDictionary(e => e.Key, e => e.Value.Where(v => v != e.Key).Order().ToArray()) }, new JsonSerializerOptions { WriteIndented = true }));
         if (reasons.Count == 0) return true;
         Console.Error.WriteLine($"Compatible families {kept.Length}/{edges.Count}. {direct} blocked directly. Details in {report}");

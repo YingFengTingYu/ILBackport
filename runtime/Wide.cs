@@ -71,10 +71,11 @@ namespace System.Numerics
         }
     }
 
+#if !NETSTANDARD2_1
     public struct Matrix3x2
     {
         public float M11, M12, M21, M22, M31, M32;
-#if !NETSTANDARD2_0
+#if !NETSTANDARD2_0 && !NETSTANDARD2_1
         public Matrix3x2(float a, float b, float c, float d, float x, float y)
         {
             M11 = a; M12 = b; M21 = c; M22 = d; M31 = x; M32 = y;
@@ -126,4 +127,5 @@ namespace System.Numerics
             M32 = a.M31 * b.M12 + a.M32 * b.M22 + b.M32
         };
     }
+#endif
 }

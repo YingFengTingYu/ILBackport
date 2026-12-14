@@ -1,10 +1,17 @@
 using System;
 
-#if !NETSTANDARD2_0
+#if !NETSTANDARD2_0 && !NETSTANDARD2_1
 namespace System.Buffers
 {
     public abstract class MemoryManager<T> : IDisposable
+#if NATIVE_SPANS
+        , IPinnable
+#endif
     {
+#if NATIVE_SPANS
+        public abstract MemoryHandle Pin(int elementIndex = 0);
+        public abstract void Unpin();
+#endif
         public virtual Memory<T> Memory => new Memory<T>(this, 0, GetSpan().Length);
         public abstract Span<T> GetSpan();
         protected abstract void Dispose(bool disposing);
@@ -16,6 +23,14 @@ namespace System.Runtime.InteropServices
 {
     public static class MemoryMarshal
     {
+#if NATIVE_SPANS
+        public static ref T GetReference<T>(Span<T> span) => ref span.GetReference();
+        public static ref T GetReference<T>(ReadOnlySpan<T> span) => ref span.View.GetReference();
+        public static Span<byte> AsBytes<T>(Span<T> span) where T : struct => span.Cast<byte>();
+        public static ReadOnlySpan<byte> AsBytes<T>(ReadOnlySpan<T> span) where T : struct => span.View.Cast<byte>();
+        public static Span<U> Cast<T,U>(Span<T> span) where T : struct where U : struct => span.Cast<U>();
+        public static ReadOnlySpan<U> Cast<T,U>(ReadOnlySpan<T> span) where T : struct where U : struct => span.View.Cast<U>();
+#endif
         public static bool TryGetArray<T>(ReadOnlyMemory<T> memory, out ArraySegment<T> segment)
         {
             // Do not expose or extend the lifetime of a revocable manager's array.
@@ -59,7 +74,7 @@ namespace ILBackport
             array = storage;
             index = offset;
         }
-#if !NETSTANDARD2_0
+#if !NETSTANDARD2_0 && !NETSTANDARD2_1
         public static Address AsAddress(BytePointer p) =>
             ILBackport.Address.Add(ILBackport.Address.Wrap(p.array, 1), p.index);
 #endif

@@ -12,6 +12,20 @@ sealed record PointerSubset
 
 sealed record Profile
 {
+    public bool? AllowUnsafe { get; init; }
+    [JsonIgnore] public bool Standard => Target is "netstandard2.0" or "netstandard2.1";
+    [JsonIgnore] public bool ManagedAddresses => PointerSubset != null || FixedCalls.Length != 0 ||
+        AddressImports.Count != 0 || ArrayBuffers.Count != 0 || ReadOnlyBytePins.Length != 0;
+    [JsonIgnore] public bool UnsafeEnabled => AllowUnsafe ?? (Target != "wp7" && !ManagedAddresses);
+    public Profile WithPolicy(string? option)
+    {
+        var result = option == null ? this : this with { AllowUnsafe = bool.Parse(option) };
+        if (result.UnsafeEnabled && (Target == "wp7" || ManagedAddresses))
+            throw new InvalidDataException("WP7 and managed-address profiles require AllowUnsafe=false.");
+        if (DesktopInterop && (Target != "net35" || !result.UnsafeEnabled))
+            throw new InvalidDataException("DesktopInterop requires unsafe net35.");
+        return result;
+    }
     public bool DesktopInterop { get; init; }
     public string[] SnapshotNativeBytes { get; init; } = [];
     public string[] CommitIntBytes { get; init; } = [];
@@ -38,7 +52,7 @@ sealed record Profile
     public bool DropResources { get; init; }
     public static Profile Load(string value) => value switch
     {
-        "net35" or "wp7" or "netstandard2.0" => new Profile { Target = value },
+        "net35" or "wp7" or "netstandard2.0" or "netstandard2.1" => new Profile { Target = value },
         _ => JsonSerializer.Deserialize<Profile>(File.ReadAllText(value), new JsonSerializerOptions
         {
             UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow

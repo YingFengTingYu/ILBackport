@@ -13,7 +13,7 @@ Run `dotnet new classlib -n Scores -f net10.0`. Add the following inside the `Pr
   <ILBackportTarget>net35</ILBackportTarget>
 </PropertyGroup>
 <ItemGroup>
-  <PackageReference Include="ILBackport.Build" Version="0.1.0-preview.2" PrivateAssets="all" />
+  <PackageReference Include="ILBackport.Build" Version="0.1.0-preview.3" PrivateAssets="all" />
 </ItemGroup>
 ```
 
@@ -35,6 +35,12 @@ Run `dotnet build Scores -c Release` from the parent directory. In the project d
 | `bin/Release/ilbackport/net10.0/net35/Scores/Legacy.dll` | Compatibility runtime, including the implementation used by `Math.Clamp` |
 
 Reference the converted `Scores.dll` and `Legacy.dll` in a .NET Framework 3.5 application. Calling `Score.Limit(123)` should return `100`. For deployment, copy the DLLs listed in the `Outputs` section of `build.json` and include the license for the runtime. The build tool runs only on the build machine.
+
+## Unsafe IL on .NET Framework 3.5
+
+This preview preserves supported pointer and stack allocation instructions by default for trusted desktop inputs. Use `<ILBackportAllowUnsafe>false</ILBackportAllowUnsafe>` to request managed conversion. The equivalent JSON profile option is `"AllowUnsafe": false`. The build property takes precedence. Use one mode throughout a project graph. MSBuild selects the corresponding `Legacy.dll`. A change of mode invalidates the cached conversion.
+
+The native runtime represents external storage with a pointer and an element count. Array slices keep their managed owner and offset. Existing `fixed` blocks pin the array when needed. The caller must keep native allocations alive. A raw pointer obtained from a managed reference without a pin remains unsafe. Native imports and indirect calls still require a separate desktop interop profile. Windows Phone and explicit managed address conversions always require safe mode.
 
 ## Dependencies and diagnostics
 

@@ -8,7 +8,7 @@ using System.Runtime.CompilerServices;
 
 namespace System
 {
-#if !NETSTANDARD2_0
+#if !NETSTANDARD2_0 && !NETSTANDARD2_1
     public struct ValueTuple<A, B> : IComparable<ValueTuple<A, B>>
     {
         public int CompareTo(ValueTuple<A, B> other)
@@ -102,7 +102,7 @@ namespace System
         public static float IEEERemainder(float a, float b) => (float)Math.IEEERemainder(a, b);
     }
 }
-#if !NETSTANDARD2_0
+#if !NETSTANDARD2_0 && !NETSTANDARD2_1
 namespace System.Threading
 {
     public static class Volatile
@@ -151,7 +151,7 @@ namespace ILBackport
 #if WP7
         public static Sequence<T> ToList<T>(System.Collections.Generic.IEnumerable<T> items) => new Sequence<T>(items);
 #endif
-#if !NETSTANDARD2_0
+#if !NETSTANDARD2_0 && !NETSTANDARD2_1
         public static IList<T> SegmentAsList<T>(ArraySegment<T> segment) => new SegmentList<T>(segment);
 #endif
         public static string Create(IFormatProvider provider, ref DefaultInterpolatedStringHandler handler) => handler.ToStringAndClear();
@@ -191,9 +191,12 @@ namespace ILBackport
         }
         public static string GetString(Encoding encoding, ReadOnlySpan<byte> bytes)
         {
-#if NETSTANDARD2_0
+#if NETSTANDARD2_0 || NETSTANDARD2_1
             return encoding.GetString(bytes.ToArray());
 #else
+#if NATIVE_SPANS
+            if (!bytes.IsArray) return encoding.GetString(bytes.ToArray());
+#endif
             return encoding.GetString(bytes.Data.Array ?? Empty<byte>(), bytes.Data.Offset, bytes.Length);
 #endif
         }
@@ -233,12 +236,16 @@ namespace ILBackport
         public static bool Contains(string s, string c, StringComparison comparison) => s.IndexOf(c, comparison) >= 0;
         public static bool StartsWith(string s, char c) => s.Length != 0 && s[0] == c;
         public static bool EndsWith(string s, char c) => s.Length != 0 && s[s.Length - 1] == c;
-#if !NETSTANDARD2_0
+#if !NETSTANDARD2_0 && !NETSTANDARD2_1
         public static ReadOnlySpan<float> MatrixValues(System.Numerics.Matrix4x4 matrix) => matrix.Elements();
         public static ReadOnlySpan<byte> FloatBytes(ReadOnlySpan<float> source)
         {
             var bytes = new byte[checked(source.Length * 4)];
+#if NATIVE_SPANS
+            source.View.Cast<byte>().CopyTo(bytes);
+#else
             if (bytes.Length > 0) Buffer.BlockCopy(source.Data.Array, checked(source.Data.Offset * 4), bytes, 0, bytes.Length);
+#endif
             return bytes;
         }
         public static Span<byte> ToBytes(Span<float> source)
@@ -256,12 +263,20 @@ namespace ILBackport
         public static void WriteFloats(Span<float> dest, Span<byte> source)
         {
             if (dest.Length == 0) return;
+#if NATIVE_SPANS
+            source.Cast<float>().Slice(0, dest.Length).CopyTo(dest);
+#else
             Buffer.BlockCopy(source.Data.Array, source.Data.Offset, dest.Data.Array, checked(dest.Data.Offset * 4), checked(dest.Length * 4));
+#endif
         }
         public static void WriteBytes(Span<byte> dest, Span<float> source)
         {
             if (source.Length == 0) return;
+#if NATIVE_SPANS
+            source.Cast<byte>().CopyTo(dest);
+#else
             Buffer.BlockCopy(source.Data.Array, checked(source.Data.Offset * 4), dest.Data.Array, dest.Data.Offset, checked(source.Length * 4));
+#endif
         }
 #endif
         public static void Enter(object gate, ref bool taken)
@@ -296,22 +311,38 @@ namespace ILBackport
         public static void Write(Stream s, ReadOnlySpan<byte> bytes)
         {
             if (s is ISpanWriter writer) { writer.Write(bytes); return; }
-#if NETSTANDARD2_0
+#if NETSTANDARD2_1
+            s.Write(bytes);
+#elif NETSTANDARD2_0
             var b = bytes.ToArray();
             s.Write(b, 0, b.Length);
 #else
+#if NATIVE_SPANS
+            if (!bytes.IsArray) { s.Write(bytes.ToArray(), 0, bytes.Length); return; }
+#endif
             s.Write(bytes.Data.Array ?? Empty<byte>(), bytes.Data.Offset, bytes.Length);
 #endif
         }
         public static int Read(Stream s, Span<byte> bytes)
         {
             if (s is ISpanReader reader) return reader.Read(bytes);
-#if NETSTANDARD2_0
+#if NETSTANDARD2_1
+            return s.Read(bytes);
+#elif NETSTANDARD2_0
             var b = new byte[bytes.Length];
             int n = s.Read(b, 0, b.Length);
             new Span<byte>(b, 0, n).CopyTo(bytes);
             return n;
 #else
+#if NATIVE_SPANS
+            if (!bytes.IsArray)
+            {
+                var temp = new byte[bytes.Length];
+                int read = s.Read(temp, 0, temp.Length);
+                new Span<byte>(temp, 0, read).CopyTo(bytes);
+                return read;
+            }
+#endif
             return s.Read(bytes.Data.Array ?? Empty<byte>(), bytes.Data.Offset, bytes.Length);
 #endif
         }
@@ -441,7 +472,7 @@ namespace ILBackport
         public static bool TypeEquals(Type a, Type b) => object.Equals(a, b);
         public static XElement Load(Stream s)
         {
-#if NETSTANDARD2_0 || WP7
+#if NETSTANDARD2_0 || NETSTANDARD2_1 || WP7
             using(var xml=XmlReader.Create(s,new XmlReaderSettings{DtdProcessing=DtdProcessing.Prohibit})) return XElement.Load(xml);
 #else
             using (var xml = XmlReader.Create(s, new XmlReaderSettings { ProhibitDtd = true })) return XElement.Load(xml);

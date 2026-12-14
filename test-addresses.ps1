@@ -17,7 +17,8 @@ Invoke-Compiler ($common + @("/out:$stage/Lib.dll","$src/Library.cs"))
 Invoke-Compiler ($common + @("/out:$stage/Caller.dll","/r:$stage/Lib.dll","$src/Caller.cs"))
 foreach ($target in 'net35','wp7') {
     $dest = (New-Item -Type Directory "$stage/$target").FullName
-    Copy-Item "$stage/package/tools/$target/Legacy.dll" $dest
+    $runtime = if ($target -eq 'net35') { 'net35-safe' } else { $target }
+    Copy-Item "$stage/package/tools/$runtime/Legacy.dll" $dest
     $core = $ref = (Resolve-Path $PhoneRefs).Path
     if ($target -eq 'net35') {
         $core = "$env:WINDIR\Microsoft.NET\Framework\v2.0.50727"

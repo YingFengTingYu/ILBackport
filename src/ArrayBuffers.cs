@@ -15,7 +15,7 @@ static class ArrayBuffers
             if (owner.BaseType.FullName != "System.Buffers.MemoryManager`1<System.Byte>" ||
                 field.FieldType is not TypeDefinition handle || handle.DeclaringType != owner ||
                 handle.BaseType.FullName != "System.Runtime.InteropServices.SafeHandle" || !handle.IsNestedPrivate ||
-                profile.Target == "netstandard2.0")
+                profile.Standard)
                 throw new InvalidDataException("Unsupported storage " + field);
             var pointer = target.Assemblies["Legacy"].MainModule.GetType("ILBackport.BytePointer");
             var slots = owner.NestedTypes.Append(owner).Where(t => t.BaseType?.FullName == owner.BaseType.FullName)

@@ -2,7 +2,7 @@
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <PackageId>ILBackport.Build</PackageId>
-    <Version>0.1.0-preview.2</Version>
+    <Version>0.1.0-preview.3</Version>
     <Authors>YingFengTingYu</Authors>
     <Copyright>Copyright (c) 2026 YingFengTingYu</Copyright>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
@@ -11,7 +11,7 @@
     <RepositoryType>git</RepositoryType>
     <PackageTags>msbuild;il;cil;backport;net35;wp7;dotnet-framework;clr2</PackageTags>
     <Description>Opt-in MSBuild task for rewriting supported .NET 10 libraries to run on .NET Framework 3.5 (CLR 2). Includes command-line support for Windows Phone 7.1 with SDK reference checks.</Description>
-    <PackageReleaseNotes>Adds an opt-in Windows Phone 7.1 CLI and runtime, including checked array-backed addresses for selected pointer calls. The automatic MSBuild target remains net35.</PackageReleaseNotes>
+    <PackageReleaseNotes>Preserves supported unsafe desktop IL and native spans by default. Set ILBackportAllowUnsafe=false for the managed runtime. WP7 continues to require safe IL.</PackageReleaseNotes>
     <IncludeBuildOutput>false</IncludeBuildOutput>
     <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
     <NuGetAudit>false</NuGetAudit>
@@ -23,12 +23,13 @@
     <None Include="ILBackport.Build.targets" Pack="true" PackagePath="build/" />
     <None Include="$(SupportDir)/tool/ILBackport.dll;$(SupportDir)/tool/Mono.Cecil.dll;$(SupportDir)/tool/ILBackport.deps.json;$(SupportDir)/tool/ILBackport.runtimeconfig.json"
           Pack="true" PackagePath="tools/net10.0/" />
+    <None Include="$(SupportDir)/safe/Legacy.dll" Pack="true" PackagePath="tools/net35-safe/" />
     <None Include="$(SupportDir)/Legacy.dll" Pack="true" PackagePath="tools/net35/" />
     <None Include="$(SupportDir)/phone/*.dll;$(SupportDir)/phone/LICENSE.SharpZipLib.txt;THIRD-PARTY.wp7.txt" Pack="true" PackagePath="tools/wp7/" />
     <None Include="default.json" Pack="true" PackagePath="tools/profiles/" />
   </ItemGroup>
   <Target Name="ValidateSupport" BeforeTargets="GenerateNuspec">
-    <Error Condition="'$(SupportDir)' == '' or !Exists('$(SupportDir)/Legacy.dll') or !Exists('$(SupportDir)/tool/ILBackport.dll') or !Exists('$(SupportDir)/phone/Legacy.dll')"
+    <Error Condition="'$(SupportDir)' == '' or !Exists('$(SupportDir)/safe/Legacy.dll') or !Exists('$(SupportDir)/Legacy.dll') or !Exists('$(SupportDir)/tool/ILBackport.dll') or !Exists('$(SupportDir)/phone/Legacy.dll')"
            Text="Use pack-build.ps1 to prepare the matching CLR 2 support assembly." />
   </Target>
 </Project>

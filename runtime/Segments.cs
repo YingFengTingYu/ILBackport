@@ -3,6 +3,7 @@ using System.Reflection;
 
 namespace System
 {
+#if !NETSTANDARD2_1
     public struct Index
     {
         readonly int value;
@@ -17,8 +18,10 @@ namespace System
         public Index End { get; }
         public Range(Index start, Index end) { Start = start; End = end; }
     }
+#endif
 
-#if !NETSTANDARD2_0
+#if !NETSTANDARD2_0 && !NETSTANDARD2_1
+#if !NATIVE_SPANS
     // Preserve the IL byref indexer shape. The only storage is managed array segments.
     public struct Span<T>
     {
@@ -68,9 +71,16 @@ namespace System
         public static implicit operator ReadOnlySpan<T>(Span<T> span) => new ReadOnlySpan<T>(span);
         public static implicit operator Span<T>(T[] array) => new Span<T>(array);
     }
+#endif
     public struct ReadOnlySpan<T>
     {
         Span<T> view;
+#if NATIVE_SPANS
+        public unsafe ReadOnlySpan(void* pointer, int length) { view = new Span<T>(pointer, length); }
+        public ref readonly T GetPinnableReference() => ref view.GetPinnableReference();
+        internal Span<T> View => view;
+        internal bool IsArray => view.IsArray;
+#endif
         internal ReadOnlySpan(Span<T> span) { view = span; }
         public ReadOnlySpan(T[] a) { view = new Span<T>(a); }
         public ReadOnlySpan(T[] a, int start, int length) { view = new Span<T>(a, start, length); }
@@ -85,8 +95,12 @@ namespace System
         public ReadOnlySpan<T> Slice(int start, int count) => view.Slice(start, count);
         public ReadOnlySpan<T> Slice(int start) => view.Slice(start);
         public T[] ToArray() => view.ToArray();
+#if NATIVE_SPANS
+        public override string ToString() => view.ToString();
+#else
         public override string ToString() => typeof(T) == typeof(char) && Length != 0 ?
             new string((char[])(object)view.Data.Array, view.Data.Offset, Length) : string.Empty;
+#endif
     }
     public struct Memory<T>
     {
@@ -104,6 +118,18 @@ namespace System
             Start = start;
             Length = count;
         }
+#if NATIVE_SPANS
+        public unsafe Buffers.MemoryHandle Pin()
+        {
+            if (Manager != null) return Manager.Pin(Start);
+            var segment = data.Data;
+            if (segment.Array == null) return default;
+            var offset = checked(segment.Offset * SpanElement<T>.Width());
+            var handle = Runtime.InteropServices.GCHandle.Alloc(segment.Array, Runtime.InteropServices.GCHandleType.Pinned);
+            try { return new Buffers.MemoryHandle((byte*)handle.AddrOfPinnedObject() + offset, handle); }
+            catch { handle.Free(); throw; }
+        }
+#endif
         public static Memory<T> Empty => default;
         // Defer access to the manager until Span is requested. A pooled owner
         // can revoke a whole generation, including slices taken before reuse.
@@ -126,6 +152,9 @@ namespace System
         public ReadOnlyMemory(T[] a) { Data = new Memory<T>(a); }
         public ReadOnlyMemory(T[] a, int start, int count) { Data = new Memory<T>(a, start, count); }
         internal ReadOnlyMemory(Memory<T> view) { Data = view; }
+#if NATIVE_SPANS
+        public Buffers.MemoryHandle Pin() => Data.Pin();
+#endif
         public static ReadOnlyMemory<T> Empty => default;
         public int Length => Data.Length;
         public bool IsEmpty => Data.IsEmpty;
@@ -160,10 +189,16 @@ namespace System
             while (end > 0 && char.IsWhiteSpace(text[end - 1])) end--;
             return text.Slice(0, end);
         }
+#if NATIVE_SPANS
+        public static ReadOnlySpan<char> AsSpan(string s) => s == null ? default : new Span<char>(new StringStorage(s), 0, s.Length);
+        public static ReadOnlySpan<char> AsSpan(string s, int start) => AsSpan(s).Slice(start);
+        public static ReadOnlySpan<char> AsSpan(string s, int start, int length) => AsSpan(s).Slice(start, length);
+#else
         public static ReadOnlySpan<char> AsSpan(string s) => s == null ? default : s.ToCharArray();
         public static ReadOnlySpan<char> AsSpan(string s, int start) => AsSpan(s, start, (s?.Length ?? 0) - start);
         public static ReadOnlySpan<char> AsSpan(string s, int start, int length) =>
             s == null && start == 0 && length == 0 ? default : s.Substring(start, length).ToCharArray();
+#endif
         public static Span<T> AsSpan<T>(T[] array) => array;
         public static Memory<T> AsMemory<T>(T[] array) => array;
         public static Memory<T> AsMemory<T>(T[] array, int start, int count) => new Memory<T>(array, start, count);
@@ -234,8 +269,18 @@ namespace System
             for (int i = a.Length - 1; i >= 0; i--) if (EqualityComparer<T>.Default.Equals(a[i], value)) return i;
             return -1;
         }
+#if NATIVE_SPANS
+#pragma warning disable CS8500
+        public static unsafe bool Overlaps<T>(ReadOnlySpan<T> a, ReadOnlySpan<T> b)
+        {
+            if (a.IsEmpty || b.IsEmpty) return false;
+            fixed (T* x = &a[0], y = &b[0]) return x < y + b.Length && y < x + a.Length;
+        }
+#pragma warning restore CS8500
+#else
         public static bool Overlaps<T>(ReadOnlySpan<T> a, ReadOnlySpan<T> b) =>
             !a.IsEmpty && !b.IsEmpty && a.Data.Array == b.Data.Array && a.Data.Offset < b.Data.Offset + b.Length && b.Data.Offset < a.Data.Offset + a.Length;
+#endif
     }
 #endif
 }
@@ -266,11 +311,19 @@ namespace System.Runtime.InteropServices
 #endif
     }
 }
+#if NETSTANDARD2_1
+namespace ILBackport
+{
+    using System;
+    public static partial class Library
+    {
+#else
 namespace System.Collections.Generic
 {
     public static class CollectionExtensions
     {
-#if !NETSTANDARD2_0
+#endif
+#if !NETSTANDARD2_0 && !NETSTANDARD2_1
         public static V GetValueOrDefault<K,V>(IDictionary<K,V> dictionary, K key) =>
             GetValueOrDefault(dictionary, key, default);
         public static V GetValueOrDefault<K,V>(IDictionary<K,V> dictionary, K key, V fallback)
@@ -278,6 +331,9 @@ namespace System.Collections.Generic
             if (dictionary == null) throw new ArgumentNullException(nameof(dictionary));
             return dictionary.TryGetValue(key, out V value) ? value : fallback;
         }
+#elif NETSTANDARD2_0
+        public static V GetValueOrDefault<K,V>(IReadOnlyDictionary<K,V> dictionary, K key) =>
+            dictionary.TryGetValue(key, out V value) ? value : default;
 #endif
 #if WP7
         public static void AddRange<T>(ILBackport.Sequence<T> target, ReadOnlySpan<T> values)

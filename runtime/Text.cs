@@ -2,7 +2,7 @@ using System;
 using System.Globalization;
 using System.Buffers;
 
-#if !NETSTANDARD2_0
+#if !NETSTANDARD2_0 && !NETSTANDARD2_1
 namespace System.Buffers
 {
     public enum OperationStatus { Done, DestinationTooSmall, NeedMoreData, InvalidData }
@@ -68,7 +68,7 @@ namespace System.Text
             return DecodeFromUtf16(input.Slice(start), out value, out count);
         }
     }
-#if NETSTANDARD2_0
+#if NETSTANDARD2_0 || NETSTANDARD2_1
     public ref struct SpanRuneEnumerator
 #else
     public struct SpanRuneEnumerator : IDisposable

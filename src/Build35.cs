@@ -44,7 +44,8 @@ static class Build35
         string clr = args[2], refs = args[3];
         string output = Output(source), dll = Path.Combine(output, name), stampFile = Path.Combine(output, "build.json");
         string tools = AppContext.BaseDirectory;
-        string support = Path.GetFullPath(Path.Combine(tools, "..", "net35"));
+        const string unsafeOption = "--allow-unsafe=";
+        string? policy = args.Skip(4).FirstOrDefault(a => a.StartsWith(unsafeOption, StringComparison.Ordinal))?[unsafeOption.Length..];
         if (!name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("Expected a managed DLL.");
         Directory.CreateDirectory(output);
         using var guard = File.Open(Path.Combine(output, "build.lock"), FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
@@ -70,7 +71,8 @@ static class Build35
             foreach (string file in new[] { "ILBackport.runtimeconfig.json", "ILBackport.deps.json" })
                 Track(Path.Combine(tools, file));
             Track(Path.Combine(tools, "..", "..", "build", "ILBackport.Build.targets"));
-            var profile = Profile.Load(profileFile);
+            var profile = Profile.Load(profileFile).WithPolicy(policy);
+            string support = Path.GetFullPath(Path.Combine(tools, "..", profile.UnsafeEnabled ? "net35" : "net35-safe"));
             if (profile.Target != "net35" || profile.CompatibleOnly)
                 throw new InvalidDataException("MSBuild requires a strict net35 profile. Select the supported roots explicitly.");
             foreach (var file in new[] { "mscorlib", "System", "System.Xml" }) Track(Path.Combine(clr, file + ".dll"));
@@ -79,6 +81,7 @@ static class Build35
             Add(Path.Combine(support, "Legacy.dll"));
             foreach (string reference in args.Skip(4))
             {
+                if (reference.StartsWith(unsafeOption, StringComparison.Ordinal)) continue;
                 const string supportPrefix = "--support=";
                 if (reference.StartsWith(supportPrefix, StringComparison.Ordinal))
                 {
@@ -131,7 +134,7 @@ static class Build35
             foreach (var pair in dependencies)
                 File.Copy(pair.Value, Path.Combine(output, pair.Key), true);
             Console.WriteLine("ILBackport converting " + source + " -> " + dll);
-            if (convert([source, output, clr, refs, profileFile]) != 0 || !File.Exists(dll))
+            if (convert([source, output, clr, refs, profileFile, unsafeOption + profile.UnsafeEnabled]) != 0 || !File.Exists(dll))
                 throw new InvalidDataException("Conversion failed for " + source);
             if (!Matches(inputs)) throw new IOException("Inputs changed during conversion.");
             var outputs = dependencies.Keys.Append(name).Append(name + ".report.json")

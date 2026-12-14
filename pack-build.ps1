@@ -23,10 +23,13 @@ try {
         }
     }
     $deps | ConvertTo-Json -Depth 20 | Set-Content -Encoding utf8 $manifest
-    dotnet $csc /nologo /noconfig /nostdlib /optimize+ /langversion:12 /target:library /unsafe- `
-        "/r:$fx\mscorlib.dll" "/r:$fx\System.dll" "/r:$fx\System.Xml.dll" "/r:$ref\System.Core.dll" `
-        "/r:$ref\System.Xml.Linq.dll" "/out:$support\Legacy.dll" (Get-ChildItem runtime\*.cs).FullName
-    if ($LASTEXITCODE) { throw 'Could not build the CLR 2 runtime' }
+    $desktop = @($csc,'/nologo','/noconfig','/nostdlib','/optimize+','/langversion:12','/target:library',
+        "/r:$fx\mscorlib.dll","/r:$fx\System.dll","/r:$fx\System.Xml.dll","/r:$ref\System.Core.dll","/r:$ref\System.Xml.Linq.dll")
+    $safe = (New-Item -Type Directory "$support/safe").FullName
+    dotnet @desktop /unsafe- "/out:$safe/Legacy.dll" (Get-ChildItem runtime/*.cs).FullName
+    if ($LASTEXITCODE) { throw 'Could not build the managed CLR 2 runtime' }
+    dotnet @desktop /unsafe+ /define:NATIVE_SPANS "/out:$support/Legacy.dll" (Get-ChildItem runtime/*.cs).FullName
+    if ($LASTEXITCODE) { throw 'Could not build the native-span CLR 2 runtime' }
     $sdk = (Resolve-Path -LiteralPath $PhoneRefs).Path
     if ([Reflection.AssemblyName]::GetAssemblyName("$sdk/mscorlib.dll").Version.ToString() -ne '2.0.5.0') {
         throw 'Windows Phone 7.1 SDK references are required to build the package.'

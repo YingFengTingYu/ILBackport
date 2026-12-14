@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 
-#if !NETSTANDARD2_0
+#if !NETSTANDARD2_0 && !NETSTANDARD2_1
 namespace System
 {
     public sealed class WeakReference<T> where T : class

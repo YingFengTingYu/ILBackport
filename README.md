@@ -6,6 +6,8 @@ ILBackport 在构建时改写 .NET 程序集的 IL，让旧版 CLR 执行受支�
 
 包内另附实验性的 WP7.1 命令行工具和运行库。需要自行提供手机 SDK 引用程序集。自动构建目标仍为 `net35`。详见[包内说明](build/README.md)。
 
+当前源码的本地包版本为 `0.1.0-preview.3`。它在桌面默认保留受支持的指针、`fixed` 和 `stackalloc`。用 `<ILBackportAllowUnsafe>false</ILBackportAllowUnsafe>` 选择托管转换。WP7 强制使用托管模式。以下公开包示例仍使用已发布的 `preview.2`。
+
 ## 试用
 
 执行 `dotnet new classlib -n Scores -f net10.0`，在 `Scores/Scores.csproj` 的 `<Project>` 中加入以下内容。
@@ -58,7 +60,7 @@ public static class Score
 第一条命令将包写入 `out/feed/`。第二条从本地包读取并运行上面的示例，第三条检查转换规则和失败路径。
 
 - [NuGet 使用说明（英文）](build/README.md)
-- [命令行转换、类型筛选与指针规则](docs/conversion.md)，包括源码工具的实验目标 WP7.1 和 .NET Standard 2.0
+- [命令行转换、类型筛选与指针规则](docs/conversion.md)，包括 WP7.1 和 .NET Standard 2.0、2.1
 - [可选的应用集成测试](docs/integration.md)与[历史验收记录](VALIDATION.md)
 
 ## 许可

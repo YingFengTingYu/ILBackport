@@ -14,7 +14,10 @@
     <Error Condition="'$(ILBackportTarget)' != 'net35'" Text="ILBackport.Build supports net35 only." />
     <Error Condition="'$(TargetFramework)' != 'net10.0' and '$(TargetFramework)' != 'net10.0-windows'"
            Text="Expected a net10.0 or net10.0-windows input, got $(TargetFramework)." />
+    <Error Condition="'$(ILBackportAllowUnsafe)' != '' and '$(ILBackportAllowUnsafe)' != 'true' and '$(ILBackportAllowUnsafe)' != 'false'"
+           Text="ILBackportAllowUnsafe must be true or false." />
     <PropertyGroup>
+      <_ILBackportUnsafe Condition="'$(ILBackportAllowUnsafe)' != ''">--allow-unsafe=$(ILBackportAllowUnsafe)</_ILBackportUnsafe>
       <ILBackportProfile Condition="'$(ILBackportProfile)' == ''">$(_ILBackportTools)\profiles\default.json</ILBackportProfile>
     </PropertyGroup>
     <ItemGroup>
@@ -22,6 +25,6 @@
          Condition="'%(ReferenceCopyLocalPaths.ReferenceSourceTarget)' == 'ProjectReference' and '%(ReferenceCopyLocalPaths.Extension)' == '.dll' and '%(ReferenceCopyLocalPaths.Culture)' == ''" />
     </ItemGroup>
     <Exec WorkingDirectory="$(MSBuildProjectDirectory)"
-          Command="&quot;$(_ILBackportDotnet)&quot; &quot;$(_ILBackportTools)\net10.0\ILBackport.dll&quot; build35 &quot;$(TargetPath)&quot; &quot;$(ILBackportProfile)&quot; &quot;$(ILBackportClrDir)&quot; &quot;$(ILBackportRefDir)&quot; @(ILBackportSupport->'&quot;--support=%(FullPath)&quot;', ' ') @(_ILBackportProject->'&quot;%(FullPath)&quot;', ' ')" />
+          Command="&quot;$(_ILBackportDotnet)&quot; &quot;$(_ILBackportTools)\net10.0\ILBackport.dll&quot; build35 &quot;$(TargetPath)&quot; &quot;$(ILBackportProfile)&quot; &quot;$(ILBackportClrDir)&quot; &quot;$(ILBackportRefDir)&quot; $(_ILBackportUnsafe) @(ILBackportSupport->'&quot;--support=%(FullPath)&quot;', ' ') @(_ILBackportProject->'&quot;%(FullPath)&quot;', ' ')" />
   </Target>
 </Project>

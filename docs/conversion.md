@@ -1,6 +1,6 @@
 # 从源码运行转换器
 
-从仓库根目录用 PowerShell 7 运行。需要 Windows 和 .NET 10 SDK。`net35` 需要 CLR 2 和 3.5 引用程序集，`wp7` 需要手机 SDK 引用程序集，`netstandard2.0` 使用 NuGet 还原的目标引用。WP7.1 也可用 NuGet 包内的命令行工具，`netstandard2.0` 仍需源码工具。
+从仓库根目录用 PowerShell 7 运行。需要 Windows 和 .NET 10 SDK。`net35` 需要 CLR 2 和 3.5 引用程序集，`wp7` 需要手机 SDK 引用程序集，`netstandard2.0` 使用 NuGet 还原的目标引用和 System.Memory，`netstandard2.1` 使用 SDK 中的 NETStandard.Library.Ref 2.1 和框架内置的 Span。两版 Standard 目标使用源码工具。
 
 ## 单个程序集
 
@@ -8,6 +8,8 @@
 .\convert.ps1 .\Example.dll .\out\example35 net35
 .\convert.ps1 .\Example.dll .\out\example71 wp7 -PhoneRefs .\out\sdk\refs
 .\convert.ps1 .\Example.dll .\out\example20 netstandard2.0
+.\convert.ps1 .\Example.dll .\out\example21 netstandard2.1
+.\convert.ps1 .\Example.dll .\out\safe35 net35 -AllowUnsafe:$false
 ```
 
 命令构建编译器和相应的 `Legacy.dll`。先转换依赖，再通过 `-Reference` 传入已转换的 DLL 或为目标平台编写的适配 DLL。每种目标请使用独立的输出目录，避免覆盖其他目标的运行库。可以用 `-TypeMap @{ 'Source.Type' = 'Target.Type' }` 增补映射，用 `-Include` 指定入口类型并保留其静态依赖闭包，用 `-Exclude` 删除由适配器接管的类型。`-DropResources` 可显式去掉程序集资源。
@@ -25,10 +27,22 @@ $redirect = @{
 
 若直接调用 `dotnet src/bin/Release/net10.0/ILBackport.dll`，五个参数依次为输入 DLL、已有目标运行库的输出目录、目标核心库目录、扩展引用目录和配置 JSON 或目标名。 `profiles/<目标>.json` 是 `convert.ps1` 的基础配置。`verify` 子命令接受包含目标 DLL 的目录、手机引用目录和不带扩展名的程序集名列表。
 
-## 指针与裁剪
+## 指针策略
+
+`net35`、`netstandard2.0` 和 `netstandard2.1` 默认保留受支持的 unsafe IL。可使用 PowerShell 参数 `-AllowUnsafe:$false`、JSON 属性 `"AllowUnsafe": false` 或在五个 CLI 参数后追加 `--allow-unsafe=false`。使用 MSBuild 时用 `ILBackportAllowUnsafe` 控制，项目属性优先于配置文件。报告字段 `AllowUnsafe` 记录实际生效的模式。
+
+- `wp7`、`ArrayBuffers`、`PointerSubset`、`FixedCalls` 和 `AddressImports` 等显式托管地址规则默认选用托管转换，强制开启 unsafe 会失败。`DesktopInterop` 只在开启 unsafe 的 net35 上可用。保留指针不会自动允许 P/Invoke 或间接调用。
+- net35 的两个包内运行库分别在 `tools/net35` 和 `tools/net35-safe`。一个应用的所有依赖应使用同一份运行库。选择模式后重新构建依赖库，避免混用不同布局的 `Span<T>`。
+- 原生或栈上的视图借用指针与元素数。数组视图保留数组引用和偏移，已有 `fixed` 在使用期间固定托管引用。`AsSpan` 本身不分配长期固定句柄。`MemoryMarshal.Cast` 和 `AsBytes` 保留别名，数组换类型时使用持有原数组的小对象。`Memory<T>.Pin` 返回的句柄需要释放。不要让视图超过栈帧、内存所有者或固定区域的有效期。CLR 2 缺少现代的引用逃逸检查。
+- `NativeMemory.Alloc`、`AllocZeroed`、`Realloc` 和 `Free` 使用同一套 HGlobal 分配器。不要混用外部库的分配器。仍需自行保证地址和长度有效。只对可信输入使用此模式。
+- 两版 Standard 均保留 `ref struct` 元数据。需要 `CancellationToken.UnsafeRegister` 和非阻塞注销的代码可以显式映射 `System.Threading.CancellationTokenRegistration` 到 `ILBackport.Registration`。目前支持 `Register(Action)`、`UnsafeRegister(Action<object>, object)`、`Dispose` 和 `Unregister` 这一组调用。程序集边界也要使用一致映射。
+
+运行 `./test-native.ps1` 可检查 x86/x64 CLR 2 下的 GC、内存别名、非对齐访问、栈分配和安全模式拒绝路径，以及 .NET Core 3.1 下两版 Standard 的引用类型约束和取消操作。
+
+## 托管指针与裁剪
 
 - `BytePointers` 先检查方法的求值栈，再改写确认来自 `&byteArray[index]`、`stackalloc byte[n]` 或 `NativeMemory.Alloc(n)` 的局部字节指针。`BytePointer` 保存数组与偏移，支持部分整数循环、加减、按字节读写和 `finally` 内的释放。允许偏移恰好等于数组长度，解引用需要有效下标。`Free` 释放指令上的引用，存储由 GC 回收。内存会清零。数组长度受 `Int32` 和运行时限制。该模式只处理局部指针。跨方法传递需要下面的独立配置。
-- `ArrayBuffers` 用类型和私有字段指定拥有 `SafeHandle` 的字节 `MemoryManager`。目前只处理部分分配、取视图、取地址和释放形态，遇到不认识的句柄操作会报错。保留锁、代次和失效通知。旧平台没有原生固定内存槽。`Memory` 及其切片在每次取得 `Span` 时检查所属代次，已借出的 `Span` 和数组地址必须在复用前用完。
+- `ArrayBuffers` 用类型和私有字段指定拥有 `SafeHandle` 的字节 `MemoryManager`。目前只处理部分分配、取视图、取地址和释放形态，遇到不认识的句柄操作会报错。保留锁、代次和失效通知。托管模式移除原生固定内存槽。`Memory` 及其切片在每次取得 `Span` 时检查所属代次，已借出的 `Span` 和数组地址必须在复用前用完。
 - `OmitMembers` 可按名称或完整签名裁剪，`static:*` 选择非构造的静态方法。实例构造函数只允许按完整签名显式删除，且需保留另一个实例构造函数。列出的类型内自动移除依赖这些成员的方法，其他直接调用者标为阻塞。报告的 `OmittedMembers` 包含裁剪项，`Dependencies` 给出类型组之间的边。`CopyCasts` 和 `WriteBackCasts` 只用于核实过的调用方。前者允许拷贝只读输入，后者在紧随其后的同步调用正常返回时写回。临时视图不会持续与源共享存储，调用期间的并发观察和异常退出时的部分写入不受支持。
 - 强名称输入默认拒绝。`-UnsignedCopy` 允许在单独目录生成无签名的本地副本，依赖它的程序集要重新绑定。
 

@@ -1,4 +1,3 @@
-#if !NETSTANDARD2_0
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -6,6 +5,7 @@ using System.IO;
 using System.Security.Cryptography;
 using System.Text;
 
+#if !NETSTANDARD2_0 && !NETSTANDARD2_1
 namespace System.Runtime.ExceptionServices
 {
     // CLR 2 can preserve the error object. Throwing it starts a new stack trace.
@@ -28,6 +28,7 @@ namespace System.Threading.Tasks
     }
 }
 
+#endif
 namespace ILBackport
 {
 #if !WP7
@@ -80,24 +81,38 @@ namespace ILBackport
             return false;
         }
 #endif
+#if !NETSTANDARD2_0 && !NETSTANDARD2_1
         public static Span<byte> RecordBytes<T>(Span<T> values, int stride, Action<T, float[], int> write)
         {
             var buffer = new float[checked(values.Length * stride)];
             for (int i = 0; i < values.Length; i++) write(values[i], buffer, i * stride);
             return ToBytes(buffer);
         }
+#endif
         public static TimeSpan GetElapsedTime(long start) =>
             TimeSpan.FromTicks((long)((Stopwatch.GetTimestamp() - start) * ((double)TimeSpan.TicksPerSecond / Stopwatch.Frequency)));
         public static StringBuilder Clear(StringBuilder value) { value.Length = 0; return value; }
         public static void CopyTo(Stream source, Stream destination) => CopyTo(source, destination, 81920);
         public static void WriteSpan(BinaryWriter writer, ReadOnlySpan<byte> data)
         {
+#if NETSTANDARD2_0 || NETSTANDARD2_1
+            var a = new ArraySegment<byte>(data.ToArray());
+#elif NATIVE_SPANS
+            var a = data.IsArray ? data.Data : new ArraySegment<byte>(data.ToArray());
+#else
             var a = data.Data;
+#endif
             writer.Write(a.Array ?? new byte[0], a.Offset, a.Count);
         }
         public static byte[] Sha256(ReadOnlySpan<byte> data)
         {
+#if NETSTANDARD2_0 || NETSTANDARD2_1
+            var a = new ArraySegment<byte>(data.ToArray());
+#elif NATIVE_SPANS
+            var a = data.IsArray ? data.Data : new ArraySegment<byte>(data.ToArray());
+#else
             var a = data.Data;
+#endif
             using (var h = new SHA256Managed()) return h.ComputeHash(a.Array ?? new byte[0], a.Offset, a.Count);
         }
         public static int Sha256(ReadOnlySpan<byte> data, Span<byte> target)
@@ -158,4 +173,3 @@ namespace ILBackport
         }
     }
 }
-#endif

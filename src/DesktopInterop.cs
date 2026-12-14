@@ -3,6 +3,41 @@ using Mono.Cecil.Cil;
 
 sealed partial class Rewriter
 {
+    // Preserve a branch to the call by replacing the instruction in place.
+    // Only accept exact generic shapes. Other intrinsics must resolve normally.
+    static bool LowerUnsafeIntrinsic(ILProcessor il, Instruction i, GenericInstanceMethod call)
+    {
+        var def = call.ElementMethod;
+        string result = def.ReturnType.FullName;
+        var args = def.Parameters.Select(p => p.ParameterType.FullName).ToArray();
+        var value = call.GenericArguments[0];
+        switch (call.Name)
+        {
+            case "NullRef" when args.Length == 0 && result == "!!0&":
+                i.OpCode = OpCodes.Ldc_I4_0;
+                i.Operand = null;
+                il.InsertAfter(i, Instruction.Create(OpCodes.Conv_U));
+                return true;
+            case "IsNullRef" when args is ["!!0&"] && result == "System.Boolean":
+                i.OpCode = OpCodes.Ldc_I4_0;
+                i.Operand = null;
+                il.InsertAfter(i, Instruction.Create(OpCodes.Ceq));
+                il.InsertAfter(i, Instruction.Create(OpCodes.Conv_U));
+                return true;
+            case "AsPointer" when args is ["!!0&"] && result == "System.Void*":
+                i.OpCode = OpCodes.Conv_U;
+                i.Operand = null;
+                return true;
+            case "ReadUnaligned" when args is ["System.Void*" or "System.Byte&"] && result == "!!0":
+            case "WriteUnaligned" when args is ["System.Void*" or "System.Byte&", "!!0"] && result == "System.Void":
+                i.OpCode = OpCodes.Unaligned;
+                i.Operand = (byte)1;
+                il.InsertAfter(i, Instruction.Create(call.Name == "ReadUnaligned" ? OpCodes.Ldobj : OpCodes.Stobj, value));
+                return true;
+            default: return false;
+        }
+    }
+
     int LowerInterop(MethodDefinition owner)
     {
         int changed = 0;
@@ -14,6 +49,15 @@ sealed partial class Rewriter
         foreach (var i in owner.Body.Instructions.ToArray())
         {
             if (i.OpCode.Code is not (Code.Call or Code.Newobj) || i.Operand is not MethodReference call) continue;
+            if (i.OpCode == OpCodes.Call && call is GenericInstanceMethod intrinsic &&
+                intrinsic.DeclaringType.FullName == "System.Runtime.CompilerServices.Unsafe" &&
+                intrinsic.GenericArguments.Count == 1 && !intrinsic.HasThis &&
+                i.Previous?.OpCode.OpCodeType != OpCodeType.Prefix &&
+                LowerUnsafeIntrinsic(il, i, intrinsic))
+            {
+                changed++;
+                continue;
+            }
             if (call is GenericInstanceMethod size && call.Name == "SizeOf" &&
                 call.DeclaringType.FullName == "System.Runtime.CompilerServices.Unsafe" && !call.HasParameters &&
                 size.GenericArguments.Count == 1 && call.ReturnType.MetadataType == MetadataType.Int32)
@@ -21,6 +65,12 @@ sealed partial class Rewriter
                 i.OpCode = OpCodes.Sizeof;
                 i.Operand = size.GenericArguments[0];
             }
+            else if (profile.Target == "net35" && call.DeclaringType.FullName == "System.Buffer" &&
+                call.Name == "MemoryCopy" && library.Module.GetType("ILBackport.NativeBytes") is { } memory &&
+                memory.Methods.FirstOrDefault(m => m.IsPublic && m.Parameters.Count == call.Parameters.Count &&
+                    m.Parameters.All(p => p.ParameterType.FullName == call.Parameters[p.Index].ParameterType.FullName)) is { } copyBytes)
+                i.Operand = module.ImportReference(copyBytes);
+            else if (!target.DesktopInterop || library.Module.GetType("ILBackport.NativeBytes") != null) continue;
             else if (call.FullName == "System.Void System.Buffer::MemoryCopy(System.Void*,System.Void*,System.Int64,System.Int64)")
                 i.Operand = Helper("MemoryCopy");
             else if (call.Name == "GetPinnableReference" && call.HasThis && !call.HasParameters &&

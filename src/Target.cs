@@ -6,14 +6,15 @@ sealed class Target(Profile? profile = null) : IAssemblyResolver
     public Dictionary<string, AssemblyDefinition> Assemblies { get; } = new();
     public Dictionary<string, AssemblyNameDefinition> Owners { get; } = new();
 
-    public bool Native => profile?.DesktopInterop == true;
-    public bool AcceptImport(MethodDefinition m) => Native && m.PInvokeInfo is { } pinvoke &&
+    public bool AllowUnsafe => profile?.UnsafeEnabled == true;
+    public bool DesktopInterop => profile?.DesktopInterop == true;
+    public bool AcceptImport(MethodDefinition m) => DesktopInterop && m.PInvokeInfo is { } pinvoke &&
         profile!.NativeImports.Contains(pinvoke.Module.Name + "!" + pinvoke.EntryPoint) &&
         (pinvoke.Attributes & PInvokeAttributes.CallConvMask) == PInvokeAttributes.CallConvStdCall;
 
     // Keep the original unmanaged stdcall signature and explicit COM 'this' pointer.
     // No managed references or by-value aggregate marshalling across the boundary.
-    public bool AcceptCall(IMethodSignature call) => Native && !call.HasThis && !call.ExplicitThis &&
+    public bool AcceptCall(IMethodSignature call) => DesktopInterop && !call.HasThis && !call.ExplicitThis &&
         call.CallingConvention == MethodCallingConvention.StdCall &&
         (call.ReturnType.MetadataType == MetadataType.Void || NativeArgument(call.ReturnType)) &&
         call.Parameters.All(p => NativeArgument(p.ParameterType));
@@ -54,16 +55,16 @@ sealed class Target(Profile? profile = null) : IAssemblyResolver
         foreach (var type in module.GetTypes())
         {
             foreach (var f in type.Fields)
-                if (!Native && HasPointer(f.FieldType)) yield return "Pointer field: " + f.FullName;
+                if (!AllowUnsafe && HasPointer(f.FieldType)) yield return "Pointer field: " + f.FullName;
             foreach (var m in type.Methods)
             {
-                if ((m.IsPInvokeImpl && !AcceptImport(m)) || !Native && (HasPointer(m.ReturnType) || m.Parameters.Any(p => HasPointer(p.ParameterType))))
+                if ((m.IsPInvokeImpl && !AcceptImport(m)) || !AllowUnsafe && (HasPointer(m.ReturnType) || m.Parameters.Any(p => HasPointer(p.ParameterType))))
                     yield return "Native signature: " + m.FullName;
                 if (!m.HasBody) continue;
-                if (!Native && m.Body.Variables.Any(v => v.IsPinned || HasPointer(v.VariableType))) yield return "Pointer local: " + m.FullName;
+                if (!AllowUnsafe && m.Body.Variables.Any(v => v.IsPinned || HasPointer(v.VariableType))) yield return "Pointer local: " + m.FullName;
                 foreach (var i in m.Body.Instructions)
                     if (i.OpCode.Code == Code.Calli ? i.Operand is not CallSite call || !AcceptCall(call) :
-                        !Native && (i.OpCode.Code is Code.Localloc or Code.Cpblk or Code.Initblk || i.Operand is TypeReference tr && HasPointer(tr)))
+                        !AllowUnsafe && (i.OpCode.Code is Code.Localloc or Code.Cpblk or Code.Initblk || i.Operand is TypeReference tr && HasPointer(tr)))
                         yield return "Unsafe instruction: " + m.FullName + " " + i;
             }
         }

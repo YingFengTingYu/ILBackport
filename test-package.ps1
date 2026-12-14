@@ -14,7 +14,7 @@ try {
             'tools/wp7/Legacy.dll','tools/wp7/ILBackport.Zstd.dll','tools/wp7/ILBackport.Png.dll',
             'tools/wp7/StbImageSharp.dll','tools/wp7/StbTrueTypeSharp.dll','tools/wp7/ICSharpCode.SharpZipLib.dll',
             'tools/wp7/THIRD-PARTY.wp7.txt','tools/wp7/LICENSE.SharpZipLib.txt',
-            'build/ILBackport.Build.targets', 'tools/profiles/default.json', 'tools/net35/Legacy.dll',
+            'build/ILBackport.Build.targets', 'tools/profiles/default.json', 'tools/net35/Legacy.dll', 'tools/net35-safe/Legacy.dll',
             'tools/net10.0/ILBackport.dll', 'tools/net10.0/ILBackport.runtimeconfig.json',
             'tools/net10.0/ILBackport.deps.json', 'tools/net10.0/Mono.Cecil.dll'
         )
@@ -69,6 +69,17 @@ try {
     if (!(Test-Path Scores\bin\Release\net10.0\Scores.dll) -or
         !(Test-Path "$legacy\Scores.dll.report.json") -or !(Test-Path "$legacy\build.json") -or
         (Get-ChildItem "$legacy\*.dll").Count -ne 2) { throw 'Unexpected consumer outputs' }
+    $modern = (Get-FileHash 'Scores/bin/Release/net10.0/Scores.dll').Hash
+    $tools = "$work/packages/ilbackport.build/$version/tools"
+    foreach ($enabled in $true,$false,$true) {
+        dotnet build Scores -c Release --no-restore "-p:ILBackportAllowUnsafe=$enabled"
+        if ($LASTEXITCODE) { throw 'Policy switch failed' }
+        $variant = if ($enabled) { 'net35' } else { 'net35-safe' }
+        if ((Get-FileHash "$tools/$variant/Legacy.dll").Hash -ne (Get-FileHash "$legacy/Legacy.dll").Hash -or
+            (Get-Content "$legacy/Scores.dll.report.json" -Raw | ConvertFrom-Json).AllowUnsafe -ne $enabled -or
+            (Get-FileHash 'Scores/bin/Release/net10.0/Scores.dll').Hash -ne $modern) { throw "Stale $variant output" }
+    }
+    Write-Host 'PASS MSBuild native -> safe -> native without replacing modern output'
     Set-Location $legacy
     $fx = "$env:WINDIR\Microsoft.NET\Framework\v2.0.50727"
     $csc = "$env:ProgramFiles\dotnet\sdk\$(dotnet --version)\Roslyn\bincore\csc.dll"

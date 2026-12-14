@@ -1,4 +1,4 @@
-#if !NETSTANDARD2_0
+#if !NETSTANDARD2_0 && !NETSTANDARD2_1
 namespace System.Numerics
 {
     public struct Vector2 : IEquatable<Vector2>

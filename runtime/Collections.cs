@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 
+#if !NETSTANDARD2_1
 namespace System
 {
     public struct HashCode
@@ -65,6 +66,7 @@ namespace System
     }
 }
 
+#endif
 namespace System.Threading
 {
     public sealed class Lock

@@ -24,23 +24,32 @@ if (args is ["verify", var directory, var framework, .. var assemblies] && assem
     return 0;
 }
 
+string? policy = null;
+if (args is [_, _, _, _, _, var opt] && opt.StartsWith("--allow-unsafe=", StringComparison.Ordinal))
+{
+    policy = opt["--allow-unsafe=".Length..];
+    args = args[..5];
+}
 if (args.Length != 5)
 {
-    Console.Error.WriteLine("ILBackport <input.dll> <output dir> <CLR dir> <refs dir> <net35|wp7|netstandard2.0|config.json>");
+    Console.Error.WriteLine("ILBackport <input.dll> <output dir> <CLR dir> <refs dir> <net35|wp7|netstandard2.0|netstandard2.1|config.json> [--allow-unsafe=true|false]");
     return 2;
 }
 var (file, output, clr, refs) = (args[0], args[1], args[2], args[3]);
-var profile = Profile.Load(args[4]);
-if (profile.Target is not ("net35" or "wp7" or "netstandard2.0")) throw new InvalidDataException(profile.Target);
-bool standard = profile.Target == "netstandard2.0";
+Profile profile;
+try { profile = Profile.Load(args[4]).WithPolicy(policy); }
+catch (Exception ex) when (ex is InvalidDataException or FormatException)
+{ Console.Error.WriteLine(ex.Message); return 1; }
+if (profile.Target is not ("net35" or "wp7" or "netstandard2.0" or "netstandard2.1")) throw new InvalidDataException(profile.Target);
+bool standard = profile.Standard;
 if (profile.Target == "wp7") profile.Types.TryAdd("System.Collections.Generic.List`1", "ILBackport.Sequence`1");
-if (profile.DesktopInterop && (profile.Target != "net35" || profile.PointerSubset != null || profile.FixedCalls.Length != 0))
-    throw new InvalidDataException("DesktopInterop requires net35 and cannot be combined with managed pointer lowering.");
 using var target = new Target(profile);
 if (standard)
 {
     target.Load(clr, "netstandard");
-    target.Load(refs, "System.Memory");
+    if (target.Assemblies["netstandard"].Name.Version != (profile.Target == "netstandard2.0" ? new Version(2,0,0,0) : new Version(2,1,0,0)))
+        throw new InvalidDataException("Wrong netstandard reference for " + profile.Target);
+    if (profile.Target == "netstandard2.0") target.Load(refs, "System.Memory");
 }
 else
 {
@@ -119,7 +128,8 @@ void Filter(ICustomAttributeProvider provider)
             or "ScopedRefAttribute" or "InterpolatedStringHandlerArgumentAttribute"
             or "MemberNotNullWhenAttribute" or "NotNullWhenAttribute" or "NotNullAttribute" or "MaybeNullWhenAttribute"
             or "MaybeNullAttribute" or "DoesNotReturnAttribute" or "UnscopedRefAttribute" or "ParamCollectionAttribute"
-            or "AsyncStateMachineAttribute" or "NullablePublicOnlyAttribute" or "IsByRefLikeAttribute")
+            or "AsyncStateMachineAttribute" or "NullablePublicOnlyAttribute" ||
+            !standard && a.AttributeType.Name == "IsByRefLikeAttribute")
             provider.CustomAttributes.Remove(a);
 }
 var coreName = standard ? "netstandard" : "mscorlib";

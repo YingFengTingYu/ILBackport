@@ -16,12 +16,12 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
     public void Rewrite(MethodDefinition owner)
     {
         var body = owner.Body;
-        if (target.Native) Changes += LowerInterop(owner);
+        if (target.AllowUnsafe) Changes += LowerInterop(owner);
         else Changes += BytePointers.Lower(module, target, owner);
-        if (profile.Target != "netstandard2.0") LowerStringLookup(owner);
+        if (!profile.Standard) LowerStringLookup(owner);
         foreach (var ins in body.Instructions.ToArray())
         {
-            if (profile.Target != "netstandard2.0" && ins.OpCode == OpCodes.Box &&
+            if (!profile.Standard && ins.OpCode == OpCodes.Box &&
                 ins.Operand is GenericInstanceType range && range.ElementType.FullName == "System.ArraySegment`1" &&
                 SegmentConsumer(owner, ins.Next, range.GenericArguments[0]))
             {
@@ -57,7 +57,7 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
                 field.IsInitOnly = false;
                 Changes++;
             }
-            if (ins.OpCode.Code == Code.Localloc)
+            if (!target.AllowUnsafe && ins.OpCode.Code == Code.Localloc)
             {
                 try { LowerStackBuffer(ins, owner); }
                 catch (NotSupportedException) { continue; } // Report all remaining localloc sites during validation.
@@ -87,7 +87,7 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
             // Only bind the exact read-only file operations opted into by the
             // profile. Other SafeFileHandle operations must fail resolution.
             string? fileAdapter = null;
-            if (profile.Target == "net35" && profile.Types.GetValueOrDefault("Microsoft.Win32.SafeHandles.SafeFileHandle") == "ILBackport.PositionedReader")
+            if (profile.Target != "wp7" && profile.Types.GetValueOrDefault("Microsoft.Win32.SafeHandles.SafeFileHandle") == "ILBackport.PositionedReader")
                 fileAdapter = (ins.OpCode.Code, method.FullName) switch
                 {
                     (Code.Callvirt or Code.Call, "Microsoft.Win32.SafeHandles.SafeFileHandle System.IO.FileStream::get_SafeFileHandle()") => "BorrowReader",
@@ -107,10 +107,10 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
             var def = method.GetElementMethod();
             string type = def.DeclaringType.FullName;
             string name = def.Name;
-            if (profile.Target != "netstandard2.0" && ins.OpCode == OpCodes.Call &&
+            if (!profile.Standard && ins.OpCode == OpCodes.Call &&
                 type == "System.Runtime.CompilerServices.RuntimeHelpers" && name == "InitializeArray" &&
                 LowerEnumInitializer(owner, ins)) { Changes++; continue; }
-            if (ins.OpCode.Code is Code.Newobj or Code.Call && name == ".ctor" && type == "System.ReadOnlySpan`1<System.Byte>" &&
+            if (!target.AllowUnsafe && ins.OpCode.Code is Code.Newobj or Code.Call && name == ".ctor" && type == "System.ReadOnlySpan`1<System.Byte>" &&
                 def.Parameters.Count == 2 && def.Parameters[0].ParameterType.IsPointer &&
                 Constant(ins.Previous) is int count && count >= 0 && ins.Previous.Previous is { Operand: FieldDefinition fieldData } load &&
                 load.OpCode == OpCodes.Ldsflda && fieldData.InitialValue.Length >= count)
@@ -227,12 +227,19 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
                 Changes++;
                 continue;
             }
-            if (profile.Target != "netstandard2.0" && LowerCollectionCall(ins, method)) { Changes++; continue; }
+            if (profile.Standard && LowerStandardCall(ins, method)) { Changes++; continue; }
+            if (!profile.Standard && LowerCollectionCall(ins, method)) { Changes++; continue; }
             string? helper = (type, name) switch
             {
-                ("System.OperationCanceledException", "get_CancellationToken") when profile.Target != "netstandard2.0" => "GetCancellationToken",
+                ("System.Threading.Tasks.ValueTask", "FromCanceled") when profile.Standard => name,
+                ("System.Threading.Tasks.ValueTask", "get_CompletedTask") when profile.Standard => "get_CompletedValueTask",
+                ("System.Threading.Tasks.Task", "get_IsCompletedSuccessfully") when profile.Target == "netstandard2.0" => "CompletedSuccessfully",
+                ("System.IO.Stream", "WriteAsync") when profile.Target == "netstandard2.0" => "WriteBufferAsync",
+                ("System.MemoryExtensions", "SequenceEqual") when profile.Standard && def.Parameters.Count == 3 => "EqualWithComparer",
+                ("System.Collections.Generic.CollectionExtensions", "AddRange") when profile.Target == "netstandard2.1" => name,
+                ("System.OperationCanceledException", "get_CancellationToken") when !profile.Standard => "GetCancellationToken",
                 ("System.AppContext", "get_BaseDirectory") when profile.Target == "net35" => name,
-                ("System.Environment", "get_ProcessPath") when profile.Target == "net35" => name,
+                ("System.Environment", "get_ProcessPath") when profile.Target != "wp7" => name,
                 ("System.Text.StringBuilder", "Clear") => name,
                 ("System.Convert", "ToHexString" or "ToHexStringLower" or "FromHexString") => name,
                 ("System.Diagnostics.Stopwatch", "GetElapsedTime") => name,
@@ -255,12 +262,13 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
                 ("System.String", "Replace") when ins.Previous.OpCode.Code is Code.Ldc_I4_4 or Code.Ldc_I4_5 => name,
                 ("System.Int32" or "System.Int64" or "System.Single", "TryParse") => name,
                 ("System.Linq.Enumerable", "ToHashSet" or "Order") => name,
-                ("System.Linq.Enumerable", "Append") when profile.Target != "netstandard2.0" => name,
+                ("System.Linq.Enumerable", "Append") when !profile.Standard => name,
                 ("System.Math", "Round") when profile.Target == "wp7" => name,
                 ("System.Enum", "GetValues") => name,
                 ("System.Threading.Monitor", "Enter") => name,
                 ("System.String" or "System.MemoryExtensions", "EnumerateRunes") => name,
                 ("System.String", "IsNullOrWhiteSpace" or "Contains" or "StartsWith" or "EndsWith" or "Trim" or "TrimEnd" or "TrimStart") => name,
+                ("System.IO.Stream", "Write" or "Read" or "CopyTo") when profile.Target == "netstandard2.1" => null,
                 ("System.IO.Stream", "Write" or "Read" or "ReadExactly" or "ValidateBufferArguments" or "ValidateCopyToArguments" or "CopyTo") => name,
                 ("System.GC", "AllocateUninitializedArray") when ins.Previous.OpCode == OpCodes.Ldc_I4_0 => name,
                 ("System.Linq.Enumerable", "ToList") => name,
