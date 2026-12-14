@@ -86,6 +86,7 @@ namespace System.Threading
 {
     public static class Volatile
     {
+        public static void Write(ref bool field, bool value) { Thread.MemoryBarrier(); field = value; }
         public static bool Read(ref bool field) { bool value = field; Thread.MemoryBarrier(); return value; }
         public static int Read(ref int field) => Interlocked.CompareExchange(ref field, 0, 0);
         public static void Write(ref int field, int value) => Interlocked.Exchange(ref field, value);

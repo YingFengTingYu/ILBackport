@@ -38,15 +38,12 @@
     "WindEngine.Resources.Loaders.FontStyleLoader": [
       "System.Void WindEngine.Resources.Loaders.FontStyleLoader::.ctor()"
     ],
-    "WindEngine.Resources.ResourceManager": [
-      "LoadAsync",
-      "<OwnerLoop>k__BackingField"
-    ],
-    "WindEngine.Resources.ResourceRef`1": [
-      "LoadAsync"
-    ],
     "WindEngine.Assets.Storage.ContentArchive": [
       "Publish"
+    ],
+    "WindEngine.App.AppLoop": [
+      "get_Application",
+      "Attach"
     ]
   },
   "DropAttributes": [

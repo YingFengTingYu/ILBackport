@@ -18,16 +18,6 @@ namespace System.Runtime.ExceptionServices
     }
 }
 
-namespace System.Threading
-{
-    // Only non-cancellable scheduling is bound. Token sources and registrations
-    // remain unsupported, so callers requiring cancellation fail conversion.
-    public struct CancellationToken
-    {
-        public static CancellationToken None => default;
-    }
-}
-
 namespace System.Threading.Tasks
 {
     public enum TaskContinuationOptions { ExecuteSynchronously = 0x80000 }

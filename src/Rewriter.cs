@@ -223,6 +223,7 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
             if (profile.Target != "netstandard2.0" && LowerCollectionCall(ins, method)) { Changes++; continue; }
             string? helper = (type, name) switch
             {
+                ("System.OperationCanceledException", "get_CancellationToken") when profile.Target != "netstandard2.0" => "GetCancellationToken",
                 ("System.AppContext", "get_BaseDirectory") when profile.Target == "net35" => name,
                 ("System.Environment", "get_ProcessPath") when profile.Target == "net35" => name,
                 ("System.Text.StringBuilder", "Clear") => name,

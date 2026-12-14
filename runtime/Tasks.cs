@@ -8,12 +8,62 @@ using System.Threading.Tasks;
 // Minimal task protocol for lowered async IL. This is not a replacement for the TPL.
 namespace System.Threading.Tasks
 {
+    public enum TaskCreationOptions { None = 0, RunContinuationsAsynchronously = 64 }
+
     public class Task
     {
+        internal bool DispatchAsync;
+        bool canceled;
+        public bool IsCanceled { get { lock (gate) return canceled; } }
+        public bool IsFaulted { get { lock (gate) return !canceled && error != null; } }
+        public static Task<T> FromCanceled<T>(CancellationToken token)
+        {
+            if (!token.IsCancellationRequested) throw new ArgumentOutOfRangeException("token");
+            var result = new Task<T>();
+            result.TryCancel(token);
+            return result;
+        }
+
+        internal bool TryCancel(CancellationToken token) => TryFinish(new ILBackport.Canceled(token), null, true);
+
+        // The token cancels only this wait. Detach the losing path even if
+        // the underlying operation never finishes (e.g. a retired app loop).
+        internal void Race(Task result, Action publish, CancellationToken token)
+        {
+            CancellationTokenRegistration registration = default;
+            Action relay = () =>
+            {
+                registration.Unregister();
+                result.TryFinish(error, error == null ? publish : null, canceled);
+            };
+            registration = token.Register(() =>
+            {
+                if (result.TryCancel(token)) lock (gate) waiters?.Remove(relay);
+            });
+            Continue(relay);
+            if (result.IsCanceled) lock (gate) waiters?.Remove(relay);
+        }
+
+        public Task WaitAsync(CancellationToken token)
+        {
+            if (IsCompleted || !token.CanBeCanceled) return this;
+            var result = new Task();
+            Race(result, null, token);
+            return result;
+        }
+
+        internal void Pipe(Task target, Action next)
+        {
+            Continue(() =>
+            {
+                if (error != null) target.TryFinish(error, null, canceled);
+                else next();
+            });
+        }
         readonly object gate = new object();
         List<Action> waiters = new List<Action>();
         Exception error;
-        public AggregateException Exception { get { lock (gate) return error == null ? null : new AggregateException(error); } }
+        public AggregateException Exception { get { lock (gate) return error == null || canceled ? null : new AggregateException(error); } }
         public static Task<T> Run<T>(Func<T> work)
         {
             if (work == null) throw new ArgumentNullException("work");
@@ -73,17 +123,23 @@ namespace System.Threading.Tasks
         }
         internal void Finish(Exception exception, Action publish = null)
         {
+            if (!TryFinish(exception, publish)) throw new InvalidOperationException("Task already completed.");
+        }
+        internal bool TryFinish(Exception exception, Action publish = null, bool cancel = false)
+        {
             List<Action> ready;
             lock (gate)
             {
                 ready = waiters;
-                if (ready == null) throw new InvalidOperationException("Task already completed.");
+                if (ready == null) return false;
+                canceled = cancel;
                 if (publish != null) publish();
                 error = exception;
                 waiters = null;
                 Monitor.PulseAll(gate);
             }
             foreach (var callback in ready) callback();
+            return true;
         }
         internal void Check()
         {
@@ -97,6 +153,14 @@ namespace System.Threading.Tasks
     public class Task<T> : Task
     {
         T value;
+        public new Task<T> WaitAsync(CancellationToken token)
+        {
+            if (IsCompleted || !token.CanBeCanceled) return this;
+            var result = new Task<T>();
+            Race(result, () => result.value = value, token);
+            return result;
+        }
+        internal bool TryResolve(T result) => TryFinish(null, () => value = result);
         internal void Complete(Func<T> work)
         {
             T result;
@@ -111,7 +175,9 @@ namespace System.Threading.Tasks
             if (options != TaskContinuationOptions.ExecuteSynchronously || scheduler != TaskScheduler.Default)
                 throw new NotSupportedException("Only synchronous continuations on the default scheduler are available.");
             var next = new Task<R>();
-            Continue(() => next.Complete(() => continuation(this)));
+            if (cancellation.CanBeCanceled) throw new NotSupportedException("Cancellable ContinueWith");
+            Action run = () => next.Complete(() => continuation(this));
+            if (DispatchAsync) Continue(() => Post(null, run)); else Continue(run);
             return next;
         }
         internal void Resolve(T result) => Finish(null, () => value = result);
@@ -139,9 +205,47 @@ namespace System.Threading.Tasks
         public Task<T> AsTask() => task ?? Task.FromResult(value);
         public ValueTaskAwaiter<T> GetAwaiter() => new ValueTaskAwaiter<T>(this);
     }
+    public static class TaskExtensions
+    {
+        public static Task<T> Unwrap<T>(Task<Task<T>> outer)
+        {
+            if (outer == null) throw new ArgumentNullException("outer");
+            var result = new Task<T>();
+            outer.Pipe(result, () =>
+            {
+                var inner = outer.Result;
+                if (inner == null) result.TryCancel(default);
+                else inner.Pipe(result, () => result.TryResolve(inner.Result));
+            });
+            return result;
+        }
+        public static Task Unwrap(Task<Task> outer)
+        {
+            if (outer == null) throw new ArgumentNullException("outer");
+            var result = new Task();
+            outer.Pipe(result, () =>
+            {
+                var inner = outer.Result;
+                if (inner == null) result.TryCancel(default);
+                else inner.Pipe(result, () => result.TryFinish(null));
+            });
+            return result;
+        }
+    }
+
     public class TaskCompletionSource<T>
     {
         public Task<T> Task { get; } = new Task<T>();
+        public TaskCompletionSource() { }
+        public TaskCompletionSource(TaskCreationOptions options)
+        {
+            if (options != TaskCreationOptions.None && options != TaskCreationOptions.RunContinuationsAsynchronously)
+                throw new NotSupportedException("Task creation options");
+            Task.DispatchAsync = options == TaskCreationOptions.RunContinuationsAsynchronously;
+        }
+        public bool TrySetResult(T value) => Task.TryResolve(value);
+        public bool TrySetException(Exception error) => Task.TryFinish(error ?? throw new ArgumentNullException("error"));
+        public bool TrySetCanceled(CancellationToken token) => Task.TryCancel(token);
         public void SetResult(T value) => Task.Resolve(value);
         public void SetException(Exception error) => Task.Finish(error ?? throw new ArgumentNullException(nameof(error)));
     }
@@ -244,7 +348,7 @@ namespace System.Runtime.CompilerServices
         // The reference-valued task is created before Start. All boxed copies publish to that task.
         public void SetStateMachine(IAsyncStateMachine state) { }
         public void SetResult(T value) => Task.Resolve(value);
-        public void SetException(Exception error) => Task.Finish(error);
+        public void SetException(Exception error) => Task.TryFinish(error, null, error is OperationCanceledException);
         public void AwaitOnCompleted<A, S>(ref A awaiter, ref S state) where A : INotifyCompletion where S : IAsyncStateMachine =>
             awaiter.OnCompleted(state.MoveNext);
         public void AwaitUnsafeOnCompleted<A, S>(ref A awaiter, ref S state) where A : ICriticalNotifyCompletion where S : IAsyncStateMachine =>
@@ -257,7 +361,7 @@ namespace System.Runtime.CompilerServices
         public void Start<S>(ref S state) where S : IAsyncStateMachine => state.MoveNext();
         public void SetStateMachine(IAsyncStateMachine state) { }
         public void SetResult() => Task.Finish(null);
-        public void SetException(Exception error) => Task.Finish(error);
+        public void SetException(Exception error) => Task.TryFinish(error, null, error is OperationCanceledException);
         public void AwaitOnCompleted<A, S>(ref A awaiter, ref S state) where A : INotifyCompletion where S : IAsyncStateMachine =>
             awaiter.OnCompleted(state.MoveNext);
         public void AwaitUnsafeOnCompleted<A, S>(ref A awaiter, ref S state) where A : ICriticalNotifyCompletion where S : IAsyncStateMachine =>
