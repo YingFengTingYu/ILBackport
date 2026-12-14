@@ -136,7 +136,7 @@ foreach (var type in module.GetTypes())
     foreach (var field in type.Fields) Filter(field);
     foreach (var prop in type.Properties) Filter(prop);
     foreach (var evt in type.Events) Filter(evt);
-    foreach (var method in type.Methods)
+    foreach (var method in type.Methods.ToArray())
     {
         Filter(method);
         Filter(method.MethodReturnType);

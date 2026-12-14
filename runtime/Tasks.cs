@@ -13,6 +13,32 @@ namespace System.Threading.Tasks
         readonly object gate = new object();
         List<Action> waiters = new List<Action>();
         Exception error;
+        public AggregateException Exception { get { lock (gate) return error == null ? null : new AggregateException(error); } }
+        public static Task<T> Run<T>(Func<T> work)
+        {
+            if (work == null) throw new ArgumentNullException("work");
+            var task = new Task<T>();
+            ThreadPool.QueueUserWorkItem(_ => task.Complete(work));
+            return task;
+        }
+        public bool Wait(int milliseconds)
+        {
+            if (milliseconds < -1) throw new ArgumentOutOfRangeException("milliseconds");
+            lock (gate)
+            {
+                if (waiters != null && !Monitor.Wait(gate, milliseconds) && waiters != null) return false;
+                if (error != null) throw new AggregateException(error);
+                return true;
+            }
+        }
+        internal void Continue(Action continuation)
+        {
+            lock (gate)
+            {
+                if (waiters != null) { waiters.Add(continuation); return; }
+            }
+            continuation();
+        }
         public bool IsCompleted { get { lock (gate) return waiters == null; } }
         public bool IsCompletedSuccessfully { get { lock (gate) return waiters == null && error == null; } }
         public ConfiguredTaskAwaitable ConfigureAwait(bool capture) => new ConfiguredTaskAwaitable(this, capture);
@@ -71,6 +97,23 @@ namespace System.Threading.Tasks
     public class Task<T> : Task
     {
         T value;
+        internal void Complete(Func<T> work)
+        {
+            T result;
+            try { result = work(); }
+            catch (Exception error) { Finish(error); return; }
+            Resolve(result);
+        }
+        public Task<R> ContinueWith<R>(Func<Task<T>,R> continuation, CancellationToken cancellation,
+            TaskContinuationOptions options, TaskScheduler scheduler)
+        {
+            if (continuation == null) throw new ArgumentNullException("continuation");
+            if (options != TaskContinuationOptions.ExecuteSynchronously || scheduler != TaskScheduler.Default)
+                throw new NotSupportedException("Only synchronous continuations on the default scheduler are available.");
+            var next = new Task<R>();
+            Continue(() => next.Complete(() => continuation(this)));
+            return next;
+        }
         internal void Resolve(T result) => Finish(null, () => value = result);
         public T Result { get { Check(); return value; } }
         public new ConfiguredTaskAwaitable<T> ConfigureAwait(bool capture) => new ConfiguredTaskAwaitable<T>(this, capture);

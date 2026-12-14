@@ -10,6 +10,7 @@ sealed class Pump : SynchronizationContext
     void Next() => callbacks.Dequeue()();
     static void Main()
     {
+        if (!Probe.Forward()) throw new Exception("Virtual span dispatch or generic class constraint failed");
         if (Probe.Redirected() != 6 || Probe.Pick(9, 0, 4) != 9 || typeof(Probe).GetMethod("Excluded") != null)
             throw new Exception("Call redirection or member exclusion failed");
         if (Probe.Buffer(9) != 42) throw new Exception("Typed stack allocation failed");

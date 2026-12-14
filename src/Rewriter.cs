@@ -185,6 +185,8 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
                     else if (!write && name == "AsBytes" && bytes.GenericArguments[0].MetadataType == MetadataType.Single &&
                         bytes.Parameters[0].ParameterType.GetElementType().FullName == "System.ReadOnlySpan`1")
                         ins.Operand = module.ImportReference(library.Methods.Single(m => m.Name == "FloatBytes"));
+                    else if (!write && name == "AsBytes" && bytes.GenericArguments[0] is TypeDefinition record)
+                        LowerFloatRecord(owner, ins, bytes, record);
                     else LowerFloatBuffer(owner, ins, bytes, write);
                     Changes++;
                     continue;
@@ -201,8 +203,17 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
             if (profile.Target != "netstandard2.0" && LowerCollectionCall(ins, method)) { Changes++; continue; }
             string? helper = (type, name) switch
             {
+                ("System.AppContext", "get_BaseDirectory") when profile.Target == "net35" => name,
+                ("System.Environment", "get_ProcessPath") when profile.Target == "net35" => name,
+                ("System.Text.StringBuilder", "Clear") => name,
+                ("System.Convert", "ToHexString" or "ToHexStringLower" or "FromHexString") => name,
+                ("System.Diagnostics.Stopwatch", "GetElapsedTime") => name,
+                ("System.Security.Cryptography.SHA256", "HashData") => "Sha256",
+                ("System.IO.BinaryWriter", "Write") => "WriteSpan",
+                ("System.Linq.Enumerable", "MinBy") => name,
                 ("System.Runtime.CompilerServices.RuntimeHelpers", "GetSubArray") => name,
-                ("System.Array", "Clear" or "FindIndex") => name,
+                ("System.Globalization.CultureInfo", "GetCultureInfo") when profile.Target == "wp7" => name,
+                ("System.Array", "Clear" or "FindIndex" or "Exists") => name,
                 ("System.String", "Format") => name,
                 ("System.Double" or "System.Single", "Hypot") => name,
                 ("System.Linq.Enumerable", "ToDictionary") => name,

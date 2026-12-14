@@ -24,8 +24,16 @@ namespace System
         public A Item1; public B Item2; public C Item3; public D Item4;
         public ValueTuple(A a, B b, C c, D d) { Item1 = a; Item2 = b; Item3 = c; Item4 = d; }
     }
-    public struct ValueTuple<A, B, C, D, E>
+    public struct ValueTuple<A, B, C, D, E> : IComparable<ValueTuple<A,B,C,D,E>>
     {
+        public int CompareTo(ValueTuple<A,B,C,D,E> other)
+        {
+            int c = Collections.Generic.Comparer<A>.Default.Compare(Item1, other.Item1);
+            if (c == 0) c = Collections.Generic.Comparer<B>.Default.Compare(Item2, other.Item2);
+            if (c == 0) c = Collections.Generic.Comparer<C>.Default.Compare(Item3, other.Item3);
+            if (c == 0) c = Collections.Generic.Comparer<D>.Default.Compare(Item4, other.Item4);
+            return c == 0 ? Collections.Generic.Comparer<E>.Default.Compare(Item5, other.Item5) : c;
+        }
         public A Item1; public B Item2; public C Item3; public D Item4; public E Item5;
         public ValueTuple(A a, B b, C c, D d, E e) { Item1 = a; Item2 = b; Item3 = c; Item4 = d; Item5 = e; }
     }
@@ -78,6 +86,7 @@ namespace System.Threading
 {
     public static class Volatile
     {
+        public static bool Read(ref bool field) { bool value = field; Thread.MemoryBarrier(); return value; }
         public static int Read(ref int field) => Interlocked.CompareExchange(ref field, 0, 0);
         public static void Write(ref int field, int value) => Interlocked.Exchange(ref field, value);
         public static void Write<T>(ref T field, T value) where T : class { Interlocked.Exchange(ref field, value); }

@@ -57,7 +57,8 @@ static class DefaultInterfaces
             if (methods.Length == 0 || contract.GenericParameters.Any(p => p.HasConstraints)) continue;
             var helpers = new TypeDefinition("", "<DefaultMethods>", TypeAttributes.NestedPublic |
                 TypeAttributes.Sealed | TypeAttributes.Abstract, module.TypeSystem.Object);
-            foreach (var p in contract.GenericParameters) helpers.GenericParameters.Add(new GenericParameter(p.Name, helpers));
+            foreach (var p in contract.GenericParameters) helpers.GenericParameters.Add(
+                new GenericParameter(p.Name, helpers) { Attributes = p.Attributes & GenericParameterAttributes.SpecialConstraintMask });
             contract.NestedTypes.Add(helpers);
             foreach (var slot in methods)
             {

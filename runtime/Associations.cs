@@ -9,6 +9,7 @@ namespace System
     public class AggregateException : Exception
     {
         public ReadOnlyCollection<Exception> InnerExceptions { get; }
+        public AggregateException(IEnumerable<Exception> errors) : this("One or more errors occurred.", errors) { }
         public AggregateException(params Exception[] errors) : this("One or more errors occurred.", errors) { }
         public AggregateException(string message, IEnumerable<Exception> errors) : this(message, new List<Exception>(errors).ToArray()) { }
         public AggregateException(string message, params Exception[] errors) : base(message, errors.Length == 0 ? null : errors[0])

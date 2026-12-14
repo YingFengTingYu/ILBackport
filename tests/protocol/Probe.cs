@@ -12,8 +12,47 @@ public sealed class Custom : IDefault { public int Value => 8; }
 [System.Runtime.CompilerServices.InlineArray(6)]
 public struct Inline<T> { private T first; }
 
+// Neither type needs a port profile entry. In particular the array overloads
+// must not recursively redispatch through ILBackport.Library.Read/Write.
+public interface IFactory<T> where T : class
+{
+    T Identity(T value) => value;
+}
+
+public sealed class ForwardingStream : System.IO.Stream, IFactory<string>
+{
+    byte saved;
+    public override int Read(byte[] bytes, int offset, int size) => Read(bytes.AsSpan(offset, size));
+    public override int Read(Span<byte> destination)
+    {
+        if (destination.IsEmpty) return 0;
+        destination[0] = saved;
+        return 1;
+    }
+    public override void Write(byte[] bytes, int offset, int size) => Write(bytes.AsSpan(offset, size));
+    public override void Write(ReadOnlySpan<byte> bytes) { if (!bytes.IsEmpty) saved = bytes[0]; }
+    public override void Flush() { }
+    public override long Length => 1;
+    public override bool CanRead => true;
+    public override bool CanWrite => true;
+    public override bool CanSeek => false;
+    public override long Position { get => 0; set => throw new NotSupportedException(); }
+    public override long Seek(long offset, System.IO.SeekOrigin origin) => throw new NotSupportedException();
+    public override void SetLength(long value) => throw new NotSupportedException();
+}
+
 public static class Probe
 {
+    public static bool Forward()
+    {
+        using System.IO.Stream stream = new ForwardingStream();
+        var data = new byte[] { 0, 42, 0 };
+        stream.Write(data, 1, 1);
+        if (stream.Read(data, 2, 1) != 1 || data[2] != 42) return false;
+        stream.Write(data.AsSpan(0, 1));
+        return stream.Read(data.AsSpan(1, 1)) == 1 && data[1] == 0 &&
+               ((IFactory<string>)stream).Identity("ok") == "ok";
+    }
     // Redirect exactly one overload. The caller must use the replacement
     // while direct calls to the original method retain its implementation.
     public static int Pick(int x, int low, int high) => x;

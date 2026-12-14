@@ -35,6 +35,10 @@ static class MemberSelection
 
     public static string[] Apply(ModuleDefinition module, Profile profile, Target target, Dictionary<TypeDefinition, string> blocked)
     {
+        // A sealed Stream can forward its array overload to the virtual span
+        // overload even when the profile does not omit a single member.
+        // Lower this dispatch independently or the CLR 2 adapter calls itself.
+        BridgeStreams(module, target, profile);
         if (profile.OmitMembers.Count == 0) return [];
         var omitted = new HashSet<MemberReference>();
         var selected = new HashSet<TypeDefinition>();
@@ -79,33 +83,6 @@ static class MemberSelection
             if (!callers.TryGetValue(def, out var uses)) callers[def] = uses = [];
             uses.Add(method);
         }
-        var stream = target.Assemblies[target.Owners["System.IO.Stream"].Name].MainModule.GetType("System.IO.Stream");
-        foreach (var type in selected.Where(t => t.IsSealed && t.BaseType?.FullName == "System.IO.Stream"))
-        foreach (var method in type.Methods.Where(m => m.IsVirtual && !m.IsNewSlot && !m.HasOverrides))
-            if (!stream.Methods.Any(m => m.Name == method.Name &&
-                m.Parameters.Select(p => p.ParameterType.FullName).SequenceEqual(method.Parameters.Select(p => p.ParameterType.FullName))))
-            {
-                // Preserve virtual dispatch when Read(byte[],...) forwards
-                // to Read(Span<byte>) or the corresponding Write overload.
-                string? contract = method.Name switch
-                {
-                    "Read" when method.Parameters.Count == 1 && method.Parameters[0].ParameterType.FullName == "System.Span`1<System.Byte>" => "ILBackport.ISpanReader",
-                    "Write" when method.Parameters.Count == 1 && method.Parameters[0].ParameterType.FullName == "System.ReadOnlySpan`1<System.Byte>" => "ILBackport.ISpanWriter",
-                    _ => null
-                };
-                if (contract != null)
-                {
-                    var api = target.Assemblies["Legacy"].MainModule.GetType(contract);
-                    type.Interfaces.Add(new InterfaceImplementation(module.ImportReference(api)));
-                    method.IsNewSlot = true;
-                    method.IsFinal = true;
-                }
-                else
-                {
-                    method.IsVirtual = false;
-                    method.IsFinal = false;
-                }
-            }
         var queue = new Queue<MemberReference>(omitted);
         while (queue.TryDequeue(out var member))
         {
@@ -143,5 +120,37 @@ static class MemberSelection
             }
         }
         return removed;
+    }
+
+    static void BridgeStreams(ModuleDefinition module, Target target, Profile profile)
+    {
+        var stream = target.Assemblies[target.Owners["System.IO.Stream"].Name].MainModule.GetType("System.IO.Stream");
+        foreach (var type in module.GetTypes().Where(t => t.IsSealed && t.BaseType?.FullName == "System.IO.Stream"))
+        foreach (var method in type.Methods.Where(m => m.IsVirtual && !m.IsNewSlot && !m.HasOverrides))
+        {
+            if (stream.Methods.Any(m => m.Name == method.Name &&
+                m.Parameters.Select(p => p.ParameterType.FullName).SequenceEqual(method.Parameters.Select(p => p.ParameterType.FullName))))
+                continue;
+            string? contract = method.Name switch
+            {
+                "Read" when method.ReturnType.MetadataType == MetadataType.Int32 &&
+                    method.Parameters is [{ ParameterType.FullName: "System.Span`1<System.Byte>" }] => "ILBackport.ISpanReader",
+                "Write" when method.ReturnType.MetadataType == MetadataType.Void &&
+                    method.Parameters is [{ ParameterType.FullName: "System.ReadOnlySpan`1<System.Byte>" }] => "ILBackport.ISpanWriter",
+                _ => null
+            };
+            if (contract != null && method.IsPublic && method.HasBody)
+            {
+                var api = target.Assemblies["Legacy"].MainModule.GetType(contract);
+                type.Interfaces.Add(new InterfaceImplementation(module.ImportReference(api)));
+                method.IsNewSlot = true;
+                method.IsFinal = true;
+            }
+            else if (profile.OmitMembers.ContainsKey(type.FullName))
+            {
+                method.IsVirtual = false;
+                method.IsFinal = false;
+            }
+        }
     }
 }
