@@ -81,6 +81,16 @@ public static class Probe
     enum Wide : ulong { First = 1, Last = ulong.MaxValue }
     static readonly Status[] Table = { Status.Low, Status.Zero, Status.High, Status.High, Status.Low };
     static readonly Wide[] Large = { Wide.First, Wide.Last, Wide.First, Wide.Last };
+    public static int InlineChoice(bool last)
+    {
+        Inline<int> values = default;
+        values[1] = 19;
+        values[5] = 23;
+        // The subscript has two incoming paths even though a constant
+        // immediately precedes the call in the release IL.
+        return values[last ? 5 : 1];
+    }
+
     public static int Lowered(int index)
     {
         if (Table[0] != Status.Low || Table[2] != Status.High || Large[3] != Wide.Last)

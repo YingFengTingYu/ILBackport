@@ -14,6 +14,8 @@ sealed class Pump : SynchronizationContext
         if (Probe.Redirected() != 6 || Probe.Pick(9, 0, 4) != 9 || typeof(Probe).GetMethod("Excluded") != null)
             throw new Exception("Call redirection or member exclusion failed");
         if (Probe.Buffer(9) != 42) throw new Exception("Typed stack allocation failed");
+        if (Probe.InlineChoice(false) != 19 || Probe.InlineChoice(true) != 23)
+            throw new Exception("Inline array literal or branch target failed");
         if (Probe.Lowered(4) != 42) throw new Exception("Default method or inline copy failed");
         try { Probe.Lowered(6); throw new Exception("Missing bounds check"); }
         catch (IndexOutOfRangeException) { }

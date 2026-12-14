@@ -25,10 +25,21 @@ static class InlineArrays
         FieldDefinition[] fields, bool first)
     {
         FieldReference Ref(FieldDefinition f) => new FieldReference(f.Name, f.FieldType, actual);
+        // A literal subscript needs no dispatch. Only fold if every path into
+        // the call executes the same literal (including after a conditional).
         if (first)
         {
             call.OpCode = OpCodes.Ldflda;
             call.Operand = Ref(fields[0]);
+            return;
+        }
+        if (call.Previous is { } literal && Rewriter.Constant(literal) is int index &&
+            (uint)index < fields.Length && !HasOtherEntry(method.Body, call))
+        {
+            literal.OpCode = OpCodes.Nop;
+            literal.Operand = null;
+            call.OpCode = OpCodes.Ldflda;
+            call.Operand = Ref(fields[index]);
             return;
         }
         var il = method.Body.GetILProcessor();
@@ -47,6 +58,11 @@ static class InlineArrays
             il.InsertBefore(next, Instruction.Create(OpCodes.Br, next));
         }
     }
+
+    static bool HasOtherEntry(MethodBody body, Instruction target) =>
+        body.Instructions.Any(i => i.Operand == target || i.Operand is Instruction[] branches && branches.Contains(target)) ||
+        body.ExceptionHandlers.Any(h => h.TryStart == target || h.HandlerStart == target || h.FilterStart == target ||
+            h.TryEnd == target || h.HandlerEnd == target);
 
     static int Local(Instruction i) => i.OpCode.Code switch
     {
@@ -69,6 +85,19 @@ static class InlineArrays
         int depth = 0;
         for (var i = addr.Next; i != null; i = i.Next)
         {
+            // Roslyn also emits cond ? literal : literal directly above the
+            // span receiver. Both paths replace one condition with one index.
+            // Keep both branches and let Address handle the common get_Item.
+            if (depth == 1 && i.OpCode.Code is Code.Brtrue or Code.Brtrue_S or Code.Brfalse or Code.Brfalse_S &&
+                i.Next is { } left && Rewriter.Constant(left) != null &&
+                left.Next is { OpCode.Code: Code.Br or Code.Br_S } jump &&
+                jump.Next is { } right && Rewriter.Constant(right) != null &&
+                i.Operand == right && jump.Operand == right.Next &&
+                right.Next is { OpCode.Code: Code.Call, Operand: MethodReference { Name: "get_Item" } })
+            {
+                i = right;
+                continue;
+            }
             if (i.OpCode.FlowControl is not (FlowControl.Next or FlowControl.Call)) return false;
             if (i.Operand is MethodReference target)
             {
