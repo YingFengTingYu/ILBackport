@@ -16,6 +16,23 @@ namespace System.Runtime.InteropServices
 {
     public static class MemoryMarshal
     {
+        public static bool TryGetArray<T>(ReadOnlyMemory<T> memory, out ArraySegment<T> segment)
+        {
+            // Do not expose or extend the lifetime of a revocable manager's array.
+            if (memory.Data.Manager == null)
+            {
+                segment = memory.Span.Data;
+                if (segment.Array != null) return true;
+            }
+            if (memory.IsEmpty)
+            {
+                segment = new ArraySegment<T>(new T[0]);
+                return true;
+            }
+            segment = default;
+            return false;
+        }
+
         public static bool TryGetMemoryManager<T, TManager>(ReadOnlyMemory<T> memory,
             out TManager manager, out int start, out int length) where TManager : Buffers.MemoryManager<T>
         {

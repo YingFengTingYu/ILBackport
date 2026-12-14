@@ -5,6 +5,7 @@ param(
     [string]$Output,
     [switch]$PngOnly,
     [switch]$IncludeZstd,
+    [switch]$SkipAudio,
     [switch]$All,
     [string]$EngineAssets
 )
@@ -101,6 +102,7 @@ try {
     if ($LASTEXITCODE) { throw 'Could not compile the outline adapter' }
     Copy-Item "$WindEngine\licenses\components\StbTrueTypeSharp\stb-LICENSE.txt" "$out\LICENSE.StbTrueTypeSharp.txt" -Force
     Copy-Item "$WindEngine\licenses\components\StbTrueTypeSharp\README.md" "$out\StbTrueTypeSharp.md" -Force
+    if ($SkipAudio) { return }
     $partial = "$out\partial"
     if ($All) {
         $null = New-Item -Type Directory -Force $partial
