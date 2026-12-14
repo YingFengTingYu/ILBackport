@@ -36,21 +36,22 @@ static class Probe
         try
         {
             Console.WriteLine("CLR " + Environment.Version);
-            using (var editor = new Editor(Assets.Read))
+            using (var editor = Assets.Create())
             using (var output = new BinaryWriter(File.Create(args[0])))
             {
+                Require(editor.Text.Contains("中文") && editor.Text.Contains("مرحبا") && editor.Text.Contains("e\u0301"), "Sample text");
                 Console.WriteLine("layout " + editor.Metrics());
                 Frame(editor, output);
                 editor.Select(0, 10);
                 Frame(editor, output);
                 editor.Type('中');
-                Require(editor.Text == "中" + Editor.Sample.Substring(10) && editor.Caret == 1, "Replace selection");
+                Require(editor.Text == "中" + editor.Sample.Substring(10) && editor.Caret == 1, "Replace selection");
                 Frame(editor, output);
                 editor.Type('e');
                 editor.Type('\u0301');
                 Require(editor.Caret == 3, "Combining insertion");
                 editor.Press(KeyCode.Back);
-                Require(editor.Caret == 1 && editor.Text == "中" + Editor.Sample.Substring(10), "Grapheme deletion");
+                Require(editor.Caret == 1 && editor.Text == "中" + editor.Sample.Substring(10), "Grapheme deletion");
                 Require(editor.Undo() && editor.Caret == 3 && editor.Redo() && editor.Caret == 1, "Edit history");
                 editor.Click(234, 400);
                 Require(editor.Text.StartsWith("中ع") && editor.Changes >= 7, "On-screen input");
@@ -67,6 +68,8 @@ static class Probe
                 int changed = 0;
                 for (int i = 0; i < pixels.Length; i++) if (pixels[i] != editor.Pixels[i]) changed++;
                 Require(changed > 500, "Context menu not rendered");
+                ResourceAudit.Check(editor);
+                Console.WriteLine("Glyphs Latin/Arabic/CJK/Emoji " + editor.CheckFallbacks());
             }
             return 0;
         }

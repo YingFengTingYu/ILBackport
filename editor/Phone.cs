@@ -6,7 +6,7 @@ namespace WindEditor
 {
     public sealed class Phone : PixelGame
     {
-        protected override IPixelApplication CreatePlayer() => new Editor(Assets.Read);
+        protected override IPixelApplication CreatePlayer() => Assets.Create();
 
         protected override void HandleInput(PixelViewport area, bool backPressed)
         {

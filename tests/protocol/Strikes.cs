@@ -4,6 +4,8 @@ using System.IO;
 using WindEngine.Fonts;
 using WindEngine.Graphics.Drawing;
 using WindEngine.Graphics.Rendering;
+using WindEngine.Resources;
+using WindEngine.Resources.Loaders;
 using WindEngine.UI.Containers;
 using WindEngine.UI.Core;
 
@@ -60,7 +62,15 @@ static class Strikes
                 output.Write(mask);
             }
         }
+        // These fixture probes run on a desktop, including the rebound phone
+        // assemblies. Mount the installed catalog explicitly as a phone host
+        // would. The phone has no implicit desktop resource directory.
+        using var resources = new ResourceManager(name => File.OpenRead(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, name)));
+        resources.Register(new BinaryResourceLoader());
+        resources.Register(new FontAssetLoader());
+        resources.MountAssetCatalog("engine", "engine.catalog");
         using (var driver = new ArrayGraphicsDriver(160, 80))
+        using (var catalog = new FontCatalog(driver.Context, resources))
         using (var cache = new FontCache(driver.Context))
         using (var face = new FontFace(File.ReadAllBytes(Path.Combine(fixtures, "Noto-COLRv1.ttf"))))
         using (var font = new TrueTypeFont(48, 0, new FontStyleDefinition { Font = "vector" }, cache, _ => face))

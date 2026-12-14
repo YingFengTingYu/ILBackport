@@ -1,12 +1,15 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using WindEngine;
 using WindEngine.App;
 using WindEngine.App.Storage;
 using WindEngine.Display;
 using WindEngine.Fonts;
-using WindEngine.Fonts.OpenType;
+using System.IO;
+using System.Text;
+using WindEngine.Resources;
+using WindEngine.Resources.Loaders;
+using WindEngine.Assets;
 using WindEngine.Graphics.Drawing;
 using WindEngine.Graphics.Rendering;
 using WindEngine.Input;
@@ -20,19 +23,8 @@ using WindEngine.UI.Layout;
 
 namespace WindEditor
 {
-    // The standalone host has an English menu and a session-only registry.
-    // UiServices provides a local clipboard when no platform IME is installed.
-    sealed class SessionSettings : IUiLanguage, IRegistry
+    sealed class SessionSettings : IRegistry
     {
-        public int Revision => 0;
-        public string Culture => "en";
-        public NumberFormatInfo NumberFormat => NumberFormatInfo.InvariantInfo;
-        public IReadOnlyList<string> EngineTextCandidates { get; } = new[] { "en" };
-        public string Translate(string key) => key;
-        public string ResolveEditorMenuText(int index, IReadOnlyList<string> candidates) =>
-            EditorMenuTranslations.LegacyFallback(index);
-        public event Action Changed { add { } remove { } }
-
         readonly Dictionary<string, object> data = new Dictionary<string, object>();
         public void SetBool(string key, bool value) => data[key] = value;
         public void SetInt(string key, int value) => data[key] = value;
@@ -49,16 +41,18 @@ namespace WindEditor
     // This assembly is compiled once against the current engine, then lowered.
     public sealed class Editor : IPixelApplication
     {
-        public const string Sample = "WindEngine    Cafe\u0301    中文排版    \ud83d\ude03\nمرحبا بالعالم";
+        public string Sample { get; }
+        public ResourceManager Resources { get; }
+        public AssetPackage EnginePackage { get; }
+        public AssetPackage EditorPackage { get; }
         readonly ArrayGraphicsDriver driver;
         readonly DrawingContext graphics;
         readonly UiRoot root;
         readonly CursorService cursor;
         public MouseCursorType CursorType { get; private set; }
         readonly UiTextInputNode input;
-        readonly FontFace latin, arabic, han, emoji;
-        readonly string language;
-        readonly FontCache cache;
+        readonly Localization localization;
+        readonly FontCatalog fonts;
         readonly TrueTypeFont font, label;
         public int Width => 800;
         public int Height => 480;
@@ -66,50 +60,53 @@ namespace WindEditor
         public string Text => input.Text;
         public int Caret => input.CursorIndex;
         public int Anchor => input.SelectionStart;
-        public long AtlasBytes => cache.Atlas.AtlasBytes;
+        public long AtlasBytes => fonts.AtlasBytes;
         public int Changes { get; private set; }
         public const int X = 36, Y = 100, W = 728, H = 204;
         static readonly Color Mint = new Color(122, 235, 205);
         static readonly Color Slate = new Color(150, 173, 196);
 
-        public Editor(Func<string, byte[]> load)
+        public Editor(Func<string, Stream> open, Func<string, FontStyleDefinition> parse)
         {
+            Resources = open == null ? new ResourceManager() : new ResourceManager(open);
             driver = new ArrayGraphicsDriver(Width, Height);
             graphics = driver.Context.CreateGraphics();
-            cache = new FontCache(driver.Context);
-            latin = new FontFace(load("Roboto-Variable.ttf"));
-            arabic = new FontFace(load("NotoSansArabic-Regular.ttf"));
-            var preferred = OpenTypeLanguages.Standalone.Resolve("zh-Hans");
-            language = preferred.Tags;
-            if (preferred.CjkFace != 2 || language != "ZHS " || OpenTypeLanguages.Standalone.Resolve("zh-yue").CjkFace != 4)
-                throw new InvalidOperationException("Incorrect language table.");
-            han = new FontFace(load("NotoSansCJK-Regular.ttc"), preferred.CjkFace);
-            emoji = new FontFace(load("NotoColorEmoji.ttf"));
-            if (latin.FindGlyph('中') != 0 || latin.FindGlyph('م') != 0 ||
-                han.FindGlyph('中') == 0 || arabic.FindGlyph('م') == 0 || latin.FindGlyph('A') == 0)
-                throw new InvalidOperationException("Invalid fallback fixture.");
-            font = MakeFont(32);
-            label = MakeFont(20);
-            cursor = new CursorService(request => CursorType = request.Type);
-            var settings = new SessionSettings();
-            var panel = new UiPanelNode {
-                RootServices = new UiServices(Viewport.Create(Width, Height, Width, Height), settings, settings, cursor)
-            };
-            input = panel.Add(new UiTextInputNode {
-                Layout = UiLayoutSpec.Absolute(X, Y, W, H), Multiline = true, Font = font,
-                Padding = new UiThickness(20, 16), FillColor = new Color(25, 40, 58),
-                TextColor = Color.White, CursorColor = Mint, FocusColor = Mint,
-                Placeholder = "Type here", Text = Sample });
-            input.TextChanged += (_, __) => Changes++;
-            root = new UiRoot(panel);
-            root.UpdateViewport(Width, Height);
-            root.InputRouter.SetFocus(input);
-            input.SetCursorIndex(input.Text.Length);
-            if (root.InputRouter.FocusedNode != input || input.Bounds.Width != W || input.Bounds.Height != H)
-                throw new InvalidOperationException("Incorrect focus or layout.");
+            try
+            {
+                Resources.Register(new BinaryResourceLoader());
+                Resources.Register(new FontAssetLoader());
+                Resources.Register(new FontStyleLoader(parse));
+                Resources.Register(new LocalizationLoader());
+                EnginePackage = Resources.MountAssetCatalog("engine", "engine.catalog");
+                EditorPackage = Resources.MountAssetCatalog("editor", "editor.catalog");
+                using (var text = Resources.Load<BinaryResource>("editor", "Sample"))
+                    Sample = Encoding.UTF8.GetString(text.Value.Bytes.Span).Replace("\r\n", "\n").TrimEnd('\n');
+                localization = new Localization(Resources);
+                fonts = new FontCatalog(driver.Context, Resources, localization);
+                var style = Resources.Get<FontStyle>(new ResourceId("editor", "Body"));
+                font = fonts.Create(style, 32, "zh-Hans");
+                label = fonts.Create(style, 20, "zh-Hans");
+                cursor = new CursorService(Resources, request => CursorType = request.Type);
+                var panel = new UiPanelNode {
+                    RootServices = new UiServices(Viewport.Create(Width, Height, Width, Height),
+                        new SessionSettings(), localization, cursor, fonts)
+                };
+                input = panel.Add(new UiTextInputNode {
+                    Layout = UiLayoutSpec.Absolute(X, Y, W, H), Multiline = true, Font = font,
+                    Padding = new UiThickness(20, 16), FillColor = new Color(25, 40, 58),
+                    TextColor = Color.White, CursorColor = Mint, FocusColor = Mint,
+                    Placeholder = "Type here", Text = Sample });
+                input.TextChanged += (_, __) => Changes++;
+                root = new UiRoot(panel);
+                root.UpdateViewport(Width, Height);
+                root.InputRouter.SetFocus(input);
+                input.SetCursorIndex(input.Text.Length);
+                if (root.InputRouter.FocusedNode != input || input.Bounds.Width != W || input.Bounds.Height != H)
+                    throw new InvalidOperationException("Incorrect focus or layout.");
+            }
+            catch { Dispose(); throw; }
         }
 
-        TrueTypeFont MakeFont(int size) => new TrueTypeFont(size, 0, null, cache, _ => latin, new[] { arabic, han, emoji }, language: language);
         public void Update(TimeSpan elapsed)
         {
             root.Services.UpdateCount++;
@@ -186,6 +183,31 @@ namespace WindEditor
             }
         }
 
+        // Inspect the retained run produced by this catalog-backed font.
+        // Called by the probe only after the live UI has drawn and been audited.
+        int CheckFace(string text, int slot)
+        {
+            var run = (WindEngine.Text.Layout.GlyphRun)font.PrepareRun(text, null, 0);
+            int layer = font.LayoutLayer;
+            var shaping = run.Layers[layer].Run;
+            var line = run.Shapes[layer];
+            if (shaping.PrimaryCount != 2 || line.Count != 1 || shaping.Language != "ZHS ")
+                throw new InvalidOperationException("Unexpected shaping for " + text);
+            var glyph = line.Glyphs[0].Entry.Key;
+            if (glyph.Glyph == 0 || glyph.Face != shaping.Faces[slot] ||
+                slot > 0 && shaping.Faces[0].FindGlyph(char.ConvertToUtf32(text, 0)) != 0)
+                throw new InvalidOperationException("Incorrect fallback for " + text);
+            return glyph.Glyph;
+        }
+
+        public string CheckFallbacks()
+        {
+            var preferred = fonts.Languages.Resolve("zh-Hans");
+            if (preferred.CjkFace != 2 || preferred.Tags != "ZHS " || fonts.Languages.Resolve("zh-yue").CjkFace != 4)
+                throw new InvalidOperationException("Incorrect language table.");
+            return CheckFace("A", 0) + "/" + CheckFace("م", 1) + "/" + CheckFace("中", 2) + "/" + CheckFace("😃", 3);
+        }
+
         public string Metrics()
         {
             var rtl = font.LayoutText("مرحبا");
@@ -200,9 +222,11 @@ namespace WindEditor
 
         public void Dispose()
         {
-            cursor.Dispose();
-            label.Dispose(); font.Dispose(); cache.Dispose();
-            emoji.Dispose(); han.Dispose(); arabic.Dispose(); latin.Dispose(); driver.Dispose();
+            cursor?.Dispose();
+            fonts?.Dispose();
+            localization?.Dispose();
+            Resources.Dispose();
+            driver.Dispose();
         }
     }
 }

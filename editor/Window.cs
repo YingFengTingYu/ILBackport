@@ -14,7 +14,7 @@ namespace WindEditor
         readonly bool smoke;
         bool passed, selecting;
 
-        Window(bool smoke) : base(new Editor(Assets.Read))
+        Window(bool smoke) : base(Assets.Create())
         {
             this.smoke = smoke;
             if (smoke) { Opacity = 0; ShowInTaskbar = false; }
@@ -87,7 +87,7 @@ namespace WindEditor
             OnKeyPress(new KeyPressEventArgs('文'));
             OnKeyPress(new KeyPressEventArgs('Z'));
             OnKeyDown(new KeyEventArgs(Keys.Back));
-            if (editor.Text != "文" + Editor.Sample) throw new InvalidOperationException("Keyboard input failed.");
+            if (editor.Text != "文" + editor.Sample) throw new InvalidOperationException("Keyboard input failed.");
             CheckFrame("edited");
             File.WriteAllText("window.txt", "CLR " + Environment.Version + " | D3D9 pixels verified before and after keyboard edit");
             passed = true;
