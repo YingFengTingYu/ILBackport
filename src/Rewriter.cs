@@ -83,6 +83,26 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
                 Changes++;
                 continue;
             }
+            // Only bind the exact read-only file operations opted into by the
+            // profile. Other SafeFileHandle operations must fail resolution.
+            string? fileAdapter = null;
+            if (profile.Target == "net35" && profile.Types.GetValueOrDefault("Microsoft.Win32.SafeHandles.SafeFileHandle") == "ILBackport.PositionedReader")
+                fileAdapter = (ins.OpCode.Code, method.FullName) switch
+                {
+                    (Code.Callvirt or Code.Call, "Microsoft.Win32.SafeHandles.SafeFileHandle System.IO.FileStream::get_SafeFileHandle()") => "BorrowReader",
+                    (Code.Call, "System.Int32 System.IO.RandomAccess::Read(Microsoft.Win32.SafeHandles.SafeFileHandle,System.Span`1<System.Byte>,System.Int64)") => "ReadAt",
+                    _ => null
+                };
+            if (profile.Target == "wp7" && ins.OpCode == OpCodes.Newobj &&
+                method.FullName == "System.Void System.IO.FileNotFoundException::.ctor(System.String,System.String)")
+                fileAdapter = "MissingFile";
+            if (fileAdapter != null)
+            {
+                ins.Operand = module.ImportReference(library.Methods.Single(m => m.Name == fileAdapter));
+                ins.OpCode = OpCodes.Call;
+                Changes++;
+                continue;
+            }
             var def = method.GetElementMethod();
             string type = def.DeclaringType.FullName;
             string name = def.Name;

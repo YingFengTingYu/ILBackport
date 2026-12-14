@@ -43,6 +43,10 @@
     ],
     "WindEngine.Resources.ResourceRef`1": [
       "LoadAsync"
+    ],
+    "WindEngine.Assets.Storage.ContentArchive": [
+      "Publish",
+      "System.Void WindEngine.Assets.Storage.ContentArchive::.ctor(System.String)"
     ]
   },
   "DropAttributes": [

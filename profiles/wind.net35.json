@@ -7,7 +7,8 @@
     "System.Collections.Generic.IReadOnlyCollection`1": "System.Collections.Generic.ICollection`1",
     "System.Collections.Generic.IReadOnlyDictionary`2": "System.Collections.Generic.IDictionary`2",
     "ZstdSharp.Decompressor": "ILBackport.Compression.Decompressor",
-    "System.Globalization.CultureNotFoundException": "System.ArgumentException"
+    "System.Globalization.CultureNotFoundException": "System.ArgumentException",
+    "Microsoft.Win32.SafeHandles.SafeFileHandle": "ILBackport.PositionedReader"
   },
   "ArrayBuffers": {
     "WindEngine.IO.NativeResidentBuffer": "handle"
@@ -43,6 +44,9 @@
     ],
     "WindEngine.Resources.ResourceRef`1": [
       "LoadAsync"
+    ],
+    "WindEngine.Assets.Storage.ContentArchive": [
+      "Publish"
     ]
   },
   "DropAttributes": [
@@ -82,9 +86,6 @@
   "RejectBodies": {
     "WindEngine.Fonts.FontFace": [
       "LoadSvg"
-    ],
-    "WindEngine.Assets.Storage.DesktopAssetStorage": [
-      "OpenArchive"
     ]
   }
 }
