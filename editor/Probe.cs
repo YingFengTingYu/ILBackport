@@ -1,0 +1,69 @@
+using System;
+using System.IO;
+using WindEditor;
+using WindEngine.Input;
+
+static class Probe
+{
+    static void Require(bool ok, string message)
+    {
+        if (!ok) throw new InvalidOperationException(message);
+    }
+
+    static void Frame(Editor e, BinaryWriter output)
+    {
+        e.Update(TimeSpan.FromMilliseconds(16));
+        e.Draw();
+        Require(e.AtlasBytes > 0, "Missing atlas");
+        int bright = 0, gold = 0;
+        for (int y = Editor.Y + 4; y < Editor.Y + Editor.H - 4; y++)
+        for (int x = Editor.X + 4; x < Editor.X + Editor.W - 4; x++)
+        {
+            int pixel = e.Pixels[y * e.Width + x];
+            if ((pixel & 255) > 215) bright++;
+            if ((pixel >> 16 & 255) > 210 && (pixel >> 8 & 255) > 140 && (pixel & 255) < 110) gold++;
+        }
+        Require(gold > 30, "Missing color glyph");
+        Require(bright > 120, "Empty text box");
+        Console.WriteLine("caret={0} anchor={1} ink={2} atlas={3} color={4}", e.Caret, e.Anchor, bright, e.AtlasBytes, gold);
+        var bytes = new byte[e.Pixels.Length * 4];
+        Buffer.BlockCopy(e.Pixels, 0, bytes, 0, bytes.Length);
+        output.Write(bytes);
+    }
+
+    static int Main(string[] args)
+    {
+        try
+        {
+            Console.WriteLine("CLR " + Environment.Version);
+            using (var editor = new Editor(Assets.Read))
+            using (var output = new BinaryWriter(File.Create(args[0])))
+            {
+                Console.WriteLine("layout " + editor.Metrics());
+                Frame(editor, output);
+                editor.Select(0, 10);
+                Frame(editor, output);
+                editor.Type('中');
+                Require(editor.Text == "中" + Editor.Sample.Substring(10) && editor.Caret == 1, "Replace selection");
+                Frame(editor, output);
+                editor.Type('e');
+                editor.Type('\u0301');
+                Require(editor.Caret == 3, "Combining insertion");
+                editor.Press(KeyCode.Back);
+                Require(editor.Caret == 1 && editor.Text == "中" + Editor.Sample.Substring(10), "Grapheme deletion");
+                Require(editor.Undo() && editor.Caret == 3 && editor.Redo() && editor.Caret == 1, "Edit history");
+                editor.Click(234, 400);
+                Require(editor.Text.StartsWith("中ع") && editor.Changes >= 7, "On-screen input");
+                Frame(editor, output);
+                var pixels = (int[])editor.Pixels.Clone();
+                editor.ContextMenu(215, 164);
+                Frame(editor, output);
+                int changed = 0;
+                for (int i = 0; i < pixels.Length; i++) if (pixels[i] != editor.Pixels[i]) changed++;
+                Require(changed > 500, "Context menu not rendered");
+            }
+            return 0;
+        }
+        catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
+    }
+}

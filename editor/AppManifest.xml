@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Deployment xmlns="http://schemas.microsoft.com/client/2007/deployment" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" RuntimeVersion="3.0" EntryPointAssembly="WindEditor" EntryPointType="WindEditor.Phone">
+  <Deployment.Parts>
+    <AssemblyPart x:Name="WindEditor" Source="WindEditor.dll" />
+    <AssemblyPart x:Name="WindEngine.FontSmoke" Source="WindEngine.FontSmoke.dll" />
+    <AssemblyPart x:Name="Legacy" Source="Legacy.dll" />
+    <AssemblyPart x:Name="EditorAssets" Source="EditorAssets.dll" />
+    <AssemblyPart x:Name="ICSharpCode.SharpZipLib" Source="ICSharpCode.SharpZipLib.dll" />
+    <AssemblyPart x:Name="StbImageSharp" Source="StbImageSharp.dll" />
+    <AssemblyPart x:Name="ILBackport.Outlines" Source="ILBackport.Outlines.dll" />
+    <AssemblyPart x:Name="ILBackport.Png" Source="ILBackport.Png.dll" />
+    <AssemblyPart x:Name="StbTrueTypeSharp" Source="StbTrueTypeSharp.dll" />
+    <AssemblyPart x:Name="NLayer" Source="NLayer.dll" />
+    <AssemblyPart x:Name="WindEngine" Source="WindEngine.dll" />
+    <AssemblyPart x:Name="WindEngine.Platforms.WP7" Source="WindEngine.Platforms.WP7.dll" />
+  </Deployment.Parts>
+</Deployment>
