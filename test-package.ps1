@@ -21,6 +21,19 @@ try {
             $reader = [IO.StreamReader]::new($zip.GetEntry($file).Open())
             try { return $reader.ReadToEnd() } finally { $reader.Dispose() }
         }
+        $deps = Get-PackageText 'tools/net10.0/ILBackport.deps.json' | ConvertFrom-Json -AsHashtable
+        $runtime = $deps.targets[$deps.runtimeTarget.name]
+        if (!$runtime.Contains("ILBackport/$version")) { throw 'Converter version mismatch' }
+        foreach ($library in $runtime.Values) {
+            foreach ($file in $library.runtime.Keys) {
+                if (!$zip.GetEntry("tools/net10.0/$([IO.Path]::GetFileName($file))")) {
+                    throw "Missing build-time assembly $file"
+                }
+            }
+        }
+        if ((Get-PackageText 'tools/net10.0/ILBackport.dll').Contains($PSScriptRoot)) {
+            throw 'Converter contains the local repository path'
+        }
         $meta = ([xml](Get-PackageText 'ILBackport.Build.nuspec')).package.metadata
         if ($meta.id -cne 'ILBackport.Build' -or $meta.version -ne $version -or
             $meta.license.'#text' -ne 'MIT' -or $meta.license.type -ne 'expression' -or

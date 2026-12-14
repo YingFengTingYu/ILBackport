@@ -21,13 +21,13 @@
   <ItemGroup>
     <None Include="../LICENSE;README.md;LICENSE.Mono.Cecil.txt" Pack="true" PackagePath="" />
     <None Include="ILBackport.Build.targets" Pack="true" PackagePath="build/" />
-    <None Include="../src/bin/Release/net10.0/ILBackport.dll;../src/bin/Release/net10.0/Mono.Cecil.dll;../src/bin/Release/net10.0/ILBackport.deps.json;../src/bin/Release/net10.0/ILBackport.runtimeconfig.json"
+    <None Include="$(SupportDir)/tool/ILBackport.dll;$(SupportDir)/tool/Mono.Cecil.dll;$(SupportDir)/tool/ILBackport.deps.json;$(SupportDir)/tool/ILBackport.runtimeconfig.json"
           Pack="true" PackagePath="tools/net10.0/" />
     <None Include="$(SupportDir)/Legacy.dll" Pack="true" PackagePath="tools/net35/" />
     <None Include="default.json" Pack="true" PackagePath="tools/profiles/" />
   </ItemGroup>
   <Target Name="ValidateSupport" BeforeTargets="GenerateNuspec">
-    <Error Condition="'$(SupportDir)' == '' or !Exists('$(SupportDir)/Legacy.dll')"
+    <Error Condition="'$(SupportDir)' == '' or !Exists('$(SupportDir)/Legacy.dll') or !Exists('$(SupportDir)/tool/ILBackport.dll')"
            Text="Use pack-build.ps1 to prepare the matching CLR 2 support assembly." />
   </Target>
 </Project>
