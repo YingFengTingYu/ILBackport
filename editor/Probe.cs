@@ -1,5 +1,9 @@
 using System;
 using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
+using WindEngine.App;
+using WindEngine.Resources;
 using WindEditor;
 using WindEngine.Input;
 
@@ -98,6 +102,91 @@ static class Probe
         return 0;
     }
 
+    static void PumpUntil(AppLoop loop, Task task)
+    {
+        DateTime limit = DateTime.UtcNow.AddSeconds(10);
+        while (!task.IsCompleted)
+        {
+            if (DateTime.UtcNow >= limit) throw new Exception("AppLoop timeout");
+            if (loop.Pump() == 0) Thread.Sleep(1);
+        }
+    }
+
+    static void CheckReleased(ResourceManager manager)
+    {
+        foreach (var row in manager.CaptureResidency("editor"))
+            if (row.LeaseCount != 0 || row.IsLoaded) throw new Exception("Leaked lease " + row.Id);
+    }
+
+    static void CheckAsync()
+    {
+        // A worker may signal cancellation while the owner is waiting on a
+        // shared read. The underlying work must remain available to others.
+        using (var cancel = new CancellationTokenSource())
+        {
+            var source = new TaskCompletionSource<int>();
+            var waiting = source.Task.WaitAsync(cancel.Token);
+            var worker = new Thread(new ThreadStart(cancel.Cancel));
+            worker.Start();
+            if (!worker.Join(5000)) throw new Exception("Cancellation deadlock");
+            Require(waiting.IsCanceled && !source.Task.IsCompleted, "Shared work was canceled");
+            Require(source.TrySetResult(37) && !source.TrySetResult(1) && source.Task.Result == 37, "Double completion");
+        }
+        using (var manager = Assets.OpenResources())
+        using (var loop = new AppLoop())
+        {
+            manager.MountAssetCatalog("engine", "engine.catalog");
+            manager.MountAssetCatalog("editor", "editor.catalog");
+            var body = manager.Get<FontStyle>(new ResourceId("editor", "Body"));
+            using (var cancel = new CancellationTokenSource())
+            using (loop.Enter())
+            {
+                var queued = body.LoadAsync(cancel.Token);
+                Require(!queued.IsCompleted, "Load must be queued");
+                cancel.Cancel();
+                PumpUntil(loop, queued);
+                Require(queued.IsCanceled && body.LoadAsync(cancel.Token).IsCanceled, "Queued cancellation");
+                loop.Pump();
+                CheckReleased(manager);
+            }
+            using (var cancel = new CancellationTokenSource())
+            using (loop.Enter())
+            {
+                var partial = body.LoadAsync(cancel.Token);
+                Require(loop.Pump() > 0 && !partial.IsCompleted, "Expected a multi-step preload");
+                cancel.Cancel();
+                PumpUntil(loop, partial);
+                Require(partial.IsCanceled, "Mid-preload cancellation");
+                CheckReleased(manager);
+            }
+            using (loop.Enter())
+            {
+                var loaded = body.LoadAsync();
+                PumpUntil(loop, loaded);
+                using (var lease = loaded.GetAwaiter().GetResult())
+                {
+                    Require(lease.Value != null, "Missing loaded style");
+                    var hit = body.LoadAsync();
+                    Require(hit.IsCompleted, "Cache hit must be immediate");
+                    using (var again = hit.GetAwaiter().GetResult())
+                        Require(ReferenceEquals(lease.Value, again.Value), "Repeated load returned a different resource");
+                }
+                CheckReleased(manager);
+            }
+            Task<ResourceLease<FontStyle>> stopped;
+            using (loop.Enter())
+            {
+                stopped = body.LoadAsync();
+                Require(loop.Pump() > 0 && !stopped.IsCompleted, "Expected pending preload at shutdown");
+            }
+            loop.Dispose();
+            PumpUntil(loop, stopped);
+            Require(stopped.IsCanceled, "Shutdown cancellation");
+            CheckReleased(manager);
+            Console.WriteLine("PASS AppLoop LoadAsync queued and mid-load cancellation, retry, cache and shutdown");
+        }
+    }
+
     static int Main(string[] args)
     {
         try
@@ -140,6 +229,7 @@ static class Probe
                 Console.WriteLine("Glyphs Latin/Arabic/CJK/Emoji " + editor.CheckFallbacks());
                 GrowAndTrim(editor);
             }
+            CheckAsync();
             return 0;
         }
         catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }

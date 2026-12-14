@@ -56,7 +56,7 @@ try {
             Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
         Copy-Item $source $current -Force
     }
-    $flags = $common + @("/r:$current\WindEngine.dll","/r:$modern\System.Runtime.dll","/r:$modern\System.Collections.dll","/r:$modern\System.Console.dll","/r:$modern\System.Numerics.Vectors.dll","/r:$modern\System.Memory.dll","/r:$modern\System.Security.Cryptography.dll")
+    $flags = $common + @("/r:$current\WindEngine.dll","/r:$modern\System.Runtime.dll","/r:$modern\System.Collections.dll","/r:$modern\System.Console.dll","/r:$modern\System.Numerics.Vectors.dll","/r:$modern\System.Memory.dll","/r:$modern\System.Threading.dll","/r:$modern\System.Threading.Thread.dll","/r:$modern\System.Security.Cryptography.dll")
     $demo = 'WindEngine.FontSmoke'
     Invoke-Checked ($flags + @('/target:library',"/out:$current\$demo.dll",'editor/Editor.cs'))
     Invoke-Checked ($flags + @("/r:$current\$demo.dll","/out:$current\Probe.dll",'editor/Probe.cs','editor/ResourceAudit.cs','editor/Assets.cs'))

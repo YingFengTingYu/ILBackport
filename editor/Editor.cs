@@ -5,7 +5,6 @@ using WindEngine.App;
 using WindEngine.App.Storage;
 using WindEngine.Display;
 using WindEngine.Fonts;
-using System.IO;
 using System.Text;
 using WindEngine.Resources;
 using WindEngine.Resources.Loaders;
@@ -67,18 +66,21 @@ namespace WindEditor
         static readonly Color Mint = new Color(122, 235, 205);
         static readonly Color Slate = new Color(150, 173, 196);
 
-        public Editor(Func<string, Stream> open, Func<string, FontStyleDefinition> parse, bool lowMemory = false, Stream archive = null)
+        public static void Register(ResourceManager resources, Func<string, FontStyleDefinition> parse, bool lowMemory)
         {
-            Resources = archive != null ? ResourceManager.FromArchive(archive) :
-                open == null ? new ResourceManager() : new ResourceManager(open);
-            driver = new ArrayGraphicsDriver(Width, Height) { CompactGlyphAtlases = lowMemory };
-            graphics = driver.Context.CreateGraphics();
+            resources.Register(new BinaryResourceLoader());
+            resources.Register(new FontAssetLoader(lowMemory));
+            resources.Register(new FontStyleLoader(parse));
+            resources.Register(new LocalizationLoader());
+        }
+
+        public Editor(ResourceManager resources, bool lowMemory)
+        {
+            Resources = resources;
             try
             {
-                Resources.Register(new BinaryResourceLoader());
-                Resources.Register(new FontAssetLoader(lowMemory));
-                Resources.Register(new FontStyleLoader(parse));
-                Resources.Register(new LocalizationLoader());
+                driver = new ArrayGraphicsDriver(Width, Height) { CompactGlyphAtlases = lowMemory };
+                graphics = driver.Context.CreateGraphics();
                 EnginePackage = Resources.MountAssetCatalog("engine", "engine.catalog");
                 EditorPackage = Resources.MountAssetCatalog("editor", "editor.catalog");
                 using (var text = Resources.Load<BinaryResource>("editor", "Sample"))
@@ -228,7 +230,7 @@ namespace WindEditor
             fonts?.Dispose();
             localization?.Dispose();
             Resources.Dispose();
-            driver.Dispose();
+            driver?.Dispose();
         }
     }
 }

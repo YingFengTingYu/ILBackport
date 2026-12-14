@@ -1,23 +1,35 @@
 using System;
-using System.IO;
 using WindEngine.Fonts;
+using WindEngine.Resources;
 
 namespace WindEditor
 {
     public static class Assets
     {
-        public static Editor Create()
+#if LEGACY
+        const bool LowMemory = true;
+        static readonly Func<string,FontStyleDefinition> Parse = FontStyleReader.Parse;
+#else
+        const bool LowMemory = false;
+        static readonly Func<string,FontStyleDefinition> Parse = FontStyleDefinition.Parse;
+#endif
+        public static ResourceManager OpenResources()
         {
 #if WP7 && CONTENT
-            return new Editor(null, FontStyleReader.Parse, lowMemory: true,
-                archive: Microsoft.Xna.Framework.TitleContainer.OpenStream("Game.content"));
+            var manager = ResourceManager.FromArchive(Microsoft.Xna.Framework.TitleContainer.OpenStream("Game.content"));
 #elif WP7
-            return new Editor(Microsoft.Xna.Framework.TitleContainer.OpenStream, FontStyleReader.Parse, lowMemory: true);
-#elif LEGACY
-            return new Editor(null, FontStyleReader.Parse, lowMemory: true);
+            var manager = new ResourceManager(Microsoft.Xna.Framework.TitleContainer.OpenStream);
 #else
-            return new Editor(null, FontStyleDefinition.Parse);
+            var manager = new ResourceManager();
 #endif
+            try
+            {
+                Editor.Register(manager, Parse, LowMemory);
+                return manager;
+            }
+            catch { manager.Dispose(); throw; }
         }
+
+        public static Editor Create() => new Editor(OpenResources(), LowMemory);
     }
 }
