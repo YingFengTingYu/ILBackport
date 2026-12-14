@@ -18,7 +18,12 @@ namespace Flipside.Desktop
         readonly bool silent;
         readonly Dictionary<string, MediaPlayer> effects = new Dictionary<string, MediaPlayer>();
 #if !WP7
-        readonly string saveFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Flipside35\\records.txt");
+        readonly string saveFile;
+        readonly bool muted;
+        internal RaceView PlayerView => session.View(0);
+        internal int Track => session.Track;
+        internal int RaceScore => score;
+        internal int BestTime(int track) => times[track - 1];
 #endif
         readonly int[] times = new int[15];
         MediaPlayer music;
@@ -36,9 +41,17 @@ namespace Flipside.Desktop
         public int Views => session.PlayerViews;
         public uint Checksum => session.Checksum();
 
+#if WP7
         public GameState(bool silent)
+#else
+        public GameState(bool silent, string isolatedSave = null)
+#endif
         {
             this.silent = silent;
+#if !WP7
+            saveFile = isolatedSave ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Flipside35\\records.txt");
+            muted = silent || isolatedSave != null;
+#endif
             TrackContent.LoadInstalled();
 #if WP7
             using (var store = IsolatedStorageFile.GetUserStoreForApplication())
@@ -68,7 +81,7 @@ namespace Flipside.Desktop
 #if WP7
             return new MediaPlayer(path);
 #else
-            var player = new MediaPlayer { IsMuted = silent };
+            var player = new MediaPlayer { IsMuted = muted };
             player.Open(new Uri(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "audio\\" + path + ".wav")));
             return player;
 #endif

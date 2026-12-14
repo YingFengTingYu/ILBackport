@@ -9,12 +9,14 @@ namespace Flipside.Desktop
     {
         readonly GameState game;
         readonly string smoke;
+        readonly WindowTrace trace;
         int phase;
         internal int Result = 1;
 
-        Window(string smoke) : base(new GameState(smoke != null))
+        Window(string smoke, WindowTrace trace) : base(new GameState(smoke != null, trace?.SaveFile))
         {
             this.smoke = smoke;
+            this.trace = trace;
             if (smoke != null) { Opacity = 0; ShowInTaskbar = false; }
             Text = "Flipside";
             ClientSize = new System.Drawing.Size(1100, 800);
@@ -26,7 +28,11 @@ namespace Flipside.Desktop
         protected override void Advance(TimeSpan elapsed)
         {
             if (smoke != null) VerifyWindow();
-            else base.Advance(elapsed);
+            else
+            {
+                base.Advance(elapsed);
+                if (trace != null && ContainsFocus) trace.Observe(this, game, CaptureFrame);
+            }
         }
         protected override void OnDeactivate(EventArgs e)
         {
@@ -51,12 +57,18 @@ namespace Flipside.Desktop
         protected override void OnKeyDown(KeyEventArgs e)
         {
             base.OnKeyDown(e);
+            trace?.Key(game, e.KeyCode, true);
             if (e.KeyCode == Keys.F11) ToggleFullScreen();
             else if (e.KeyCode is Keys.Escape or Keys.P) game.Escape();
             else if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space && !game.Racing) game.Enter();
             else UpdateControls();
         }
-        protected override void OnKeyUp(KeyEventArgs e) { base.OnKeyUp(e); UpdateControls(); }
+        protected override void OnKeyUp(KeyEventArgs e)
+        {
+            base.OnKeyUp(e);
+            trace?.Key(game, e.KeyCode, false);
+            UpdateControls();
+        }
         void UpdateControls()
         {
             var keyboard = Input.GetKeyboardState();
@@ -77,7 +89,7 @@ namespace Flipside.Desktop
         }
         void CaptureFrame(string name)
         {
-            game.Draw();
+            if (smoke != null) game.Draw();
             int[] actual = ReadBack();
             var area = Area;
             for (int y = 0; y < game.Height; y++)
@@ -93,7 +105,7 @@ namespace Flipside.Desktop
                 var data = frame.LockBits(ClientRectangle, System.Drawing.Imaging.ImageLockMode.WriteOnly, frame.PixelFormat);
                 try { System.Runtime.InteropServices.Marshal.Copy(actual, 0, data.Scan0, actual.Length); }
                 finally { frame.UnlockBits(data); }
-                frame.Save(Path.Combine(smoke, name + ".png"), System.Drawing.Imaging.ImageFormat.Png);
+                frame.Save(Path.Combine(smoke ?? trace.Folder, name + ".png"), System.Drawing.Imaging.ImageFormat.Png);
             }
         }
         void VerifyWindow()
@@ -140,12 +152,15 @@ namespace Flipside.Desktop
         static int Main(string[] args)
         {
             string smoke = args.Length == 2 && args[0] == "--smoke" ? Path.GetFullPath(args[1]) : null;
+            string trial = args.Length == 2 && args[0] == "--window-test" ? Path.GetFullPath(args[1]) : null;
+            if (args.Length != 0 && smoke == null && trial == null) return 2;
             try
             {
                 if (smoke != null) Directory.CreateDirectory(smoke);
                 Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
                 Application.EnableVisualStyles();
-                using (var window = new Window(smoke))
+                using (var trace = trial == null ? null : new WindowTrace(trial))
+                using (var window = new Window(smoke, trace))
                 {
                     Application.Run(window);
                     return smoke == null ? 0 : window.Result;
@@ -153,7 +168,7 @@ namespace Flipside.Desktop
             }
             catch (Exception e)
             {
-                if (smoke != null) File.WriteAllText(Path.Combine(smoke, "error.txt"), e.ToString());
+                if (smoke != null || trial != null) File.WriteAllText(Path.Combine(smoke ?? trial, "error.txt"), e.ToString());
                 else MessageBox.Show(e.ToString(), "Flipside");
                 return 1;
             }
