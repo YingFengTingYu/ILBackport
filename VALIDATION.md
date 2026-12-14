@@ -1,4 +1,12 @@
-# WindEngine 与 Flipside 验收记录
+# ILBackport 验收记录
+
+## 2026-12-14 [ILBackport.Build 0.1.0-preview.1](https://www.nuget.org/packages/ILBackport.Build/0.1.0-preview.1)
+
+发布源码为 `74dea4bc404de1f6c55cb86e323fbbb6326d629f`，上传前 nupkg 的 SHA256 为 `5B5B98AA3EBFCDCD84C8F7A24784CA75818F2BBF4D61A1510FFA03F4F094A646`。主项目为 MIT，包内附带 Mono.Cecil 0.11.6 的原始许可。早期本地包 `0.1.0` 的应用专用配置、辅助程序集和图像解码依赖已从公开包移出。
+
+- `.\test-package.ps1` 从包内 README 提取代码与项目配置，构建独立的 Scores 类库。仅导出 `src`、`runtime`、`build`、许可证和两个打包测试脚本到临时目录，也能打包并通过同一测试。
+- 通过浏览器提交后，使用空包缓存、`--no-http-cache` 和 `--source https://api.nuget.org/v3/index.json` 成功还原。`dotnet nuget verify --all` 验证了仓库签名。除新增的 `.signature.p7s` 外，公开包的 14 项文件逐一与本地包字节一致。使用公共源还原的版本重新构建后，CLR 2.0.50727.9188 实测 `Score.Limit(-1)`、`Score.Limit(75)` 和 `Score.Limit(123)` 分别返回 0、75 和 100。
+- `.\test-build.ps1 -SkipPack` 对同一份上传前的包使用外部配置和 `ILBackportSupport`。验证缺失和错误的辅助 DLL、缓存失效、缺失输出、错误 IL、设计时跳过和现代产物哈希。下列版本的 Core 与 Direct3D9 在 CLR 2 的 x86 和 x64 上均为 HAL，读回像素与 .NET 10 相同。游戏逻辑通过第一关 180 帧回放。`.\test-protocol.ps1` 通过。应用相关的操作说明见[集成测试](docs/integration.md)。
 
 ## 2026-12-14 原包 Direct3D9 及 ILBackport.Build 0.1.0
 
