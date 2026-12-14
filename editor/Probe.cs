@@ -31,11 +31,39 @@ static class Probe
         output.Write(bytes);
     }
 
+    // Run in a separate process so that checking every asset and keeping a
+    // frame history cannot affect the resident-heap sample. Desktop only,
+    // including desktop execution of the rebound assemblies.
+    static void Heap(string stage)
+    {
+        long before = GC.GetTotalMemory(false);
+        long live = GC.GetTotalMemory(true);
+        Console.WriteLine("heap {0} before={1} retained={2}", stage, before, live);
+    }
+
+    static int SampleHeap()
+    {
+        Heap("start");
+        using (var editor = Assets.Create())
+        {
+            Heap("open");
+            editor.Update(TimeSpan.FromMilliseconds(16));
+            editor.Draw();
+            Console.WriteLine("atlas bytes={0}", editor.AtlasBytes);
+            Heap("draw");
+            editor.Type('文');
+            editor.Draw();
+            Heap("edit");
+        }
+        return 0;
+    }
+
     static int Main(string[] args)
     {
         try
         {
             Console.WriteLine("CLR " + Environment.Version);
+            if (args.Length == 1 && args[0] == "--heap") return SampleHeap();
             using (var editor = Assets.Create())
             using (var output = new BinaryWriter(File.Create(args[0])))
             {

@@ -64,6 +64,9 @@ try {
             $actual
             if (($baseline[1..($baseline.Count-1)] -join '|') -cne ($actual[1..($actual.Count-1)] -join '|')) { throw 'Layout or editing mismatch' }
             if ((Get-FileHash frames.bin).Hash -ne $hash) { throw "Pixel mismatch in $folder" }
+            Write-Host "Desktop CLR heap sample in $folder"
+            & .\Probe.exe --heap
+            if ($LASTEXITCODE) { throw "Heap sample failed in $folder" }
         } finally { Pop-Location }
     }
     Write-Host "PASS .NET 10 / CLR 2 / WP7 IL rebound to CLR 2, editor SHA256 $hash"
