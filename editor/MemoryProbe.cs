@@ -41,10 +41,16 @@ static class MemoryProbe
     [MethodImpl(MethodImplOptions.NoInlining)]
     static void Stages()
     {
+#if CONTENT
+        using (var resources = Assets.OpenResources())
+#else
         using (var resources = new ResourceManager(name => File.OpenRead(name)))
+#endif
         {
+#if !CONTENT
             resources.Register(new BinaryResourceLoader());
             resources.Register(new FontAssetLoader());
+#endif
             resources.MountAssetCatalog("engine", "engine.catalog");
             resources.MountAssetCatalog("editor", "editor.catalog");
             Snapshot("catalogs");
