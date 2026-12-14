@@ -4,6 +4,7 @@ param(
     [string]$PhoneRefs = "$PSScriptRoot\out\sdk\refs",
     [string]$Output,
     [switch]$PngOnly,
+    [switch]$IncludeZstd,
     [switch]$All,
     [string]$EngineAssets
 )
@@ -29,7 +30,7 @@ try {
         if ($LASTEXITCODE) { throw "Conversion failed for $InputPath" }
     }
 
-    if (!$PngOnly) {
+    if (!$PngOnly -or $IncludeZstd) {
         dotnet build ports/Zstd -c Release -p:NuGetAudit=false
         if ($LASTEXITCODE) { throw 'Zstandard decoder build failed' }
         $zstd = Get-Content "profiles/$Target.json" -Raw | ConvertFrom-Json -AsHashtable
