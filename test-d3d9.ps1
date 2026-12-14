@@ -5,7 +5,7 @@ try {
     $root = (New-Item -ItemType Directory -Path "out\dx-$([guid]::NewGuid().ToString('N'))").FullName
     Write-Host "Evidence $root"
     $src = Export-Engine $WindEngine $root
-    dotnet build "$src\$d9" -c Release -p:NuGetAudit=false
+    dotnet build "$src\$d9" -c Release -p:NuGetAudit=false -p:EnableSourceControlManagerQueries=false "-p:SourceRevisionId=$sha"
     Assert-Exit 'modern D3D9'
     $modern="$src\$d9\bin\Release\net10.0-windows"
     $legacy="$root\net35"
