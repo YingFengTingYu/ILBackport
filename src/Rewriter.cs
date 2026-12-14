@@ -257,7 +257,10 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
                 foreach (var arg in generic.GenericArguments) replacement.GenericArguments.Add(arg);
                 call = replacement;
             }
-            ins.OpCode = OpCodes.Call;
+            // A delegate constructor needs a method address, not the result
+            // of invoking the helper. Instance delegates require an adapter.
+            if (ins.OpCode.Code is Code.Call or Code.Callvirt) ins.OpCode = OpCodes.Call;
+            else if (ins.OpCode != OpCodes.Ldftn || def.HasThis || Key(match.ReturnType) != Key(def.ReturnType)) continue;
             ins.Operand = call;
             Changes++;
         }

@@ -87,6 +87,13 @@ namespace ILBackport
 {
     public static partial class Library
     {
+        public static string Concat(IEnumerable<string> values)
+        {
+            if (values == null) throw new ArgumentNullException("values");
+            var result = new System.Text.StringBuilder();
+            foreach (string value in values) result.Append(value);
+            return result.ToString();
+        }
         public static int ListIndexOf<T>(IList<T> list, T item)
         {
             for (int i = 0; i < list.Count; i++)
