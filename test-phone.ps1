@@ -23,7 +23,7 @@ try {
     if ($LASTEXITCODE) { throw "Pointer fixture build failed" }
     dotnet src/bin/Release/net10.0/ILBackport.dll "$out\source\Pointer.dll" $out $PhoneRefs $PhoneRefs wp7
     if ($LASTEXITCODE) { throw "Phone pointer conversion failed" }
-    & ./rebind-phone.ps1 -Out $out -Assemblies @('Legacy','Levels','NLayer','ICSharpCode.SharpZipLib','StbImageSharp','ILBackport.Png','ILBackport.Outlines','StbTrueTypeSharp','WindEngine.Fonts.Legacy','WindEngine','Flipside.Game','Pointer')
+    & ./rebind-phone.ps1 -Out $out -Assemblies @('Legacy','Levels','NLayer','ICSharpCode.SharpZipLib','StbImageSharp','ILBackport.Png','ILBackport.Zstd','ILBackport.Outlines','StbTrueTypeSharp','WindEngine.Fonts.Legacy','WindEngine','Flipside.Game','Pointer')
     & "$WindEngine\src\platforms\Build-Legacy.ps1" -Platform WinForms -Output $out
     $wpf = Join-Path (Split-Path $ref) 'v3.0'
     $base = @($csc,'/nologo','/noconfig','/nostdlib','/unsafe-','/langversion:12','/optimize+','/define:PHONE_RESOURCES')
@@ -42,7 +42,7 @@ try {
     $pv = Get-ChildItem "$([Environment]::GetFolderPath('ProgramFilesX86'))\Microsoft SDKs\Windows" -Recurse -Filter PEVerify.exe -ErrorAction SilentlyContinue |
         Sort-Object FullName -Descending | Select-Object -First 1
     if ($pv) {
-        foreach ($file in 'Pointer.dll','WindEngine.dll','ICSharpCode.SharpZipLib.dll','StbImageSharp.dll','ILBackport.Png.dll','ILBackport.Outlines.dll','StbTrueTypeSharp.dll','WindEngine.Fonts.Legacy.dll','Fonts.exe','NLayer.dll','Legacy.dll','Flipside.Game.dll','Levels.dll') {
+        foreach ($file in 'Pointer.dll','WindEngine.dll','ICSharpCode.SharpZipLib.dll','StbImageSharp.dll','ILBackport.Png.dll','ILBackport.Zstd.dll','ILBackport.Outlines.dll','StbTrueTypeSharp.dll','WindEngine.Fonts.Legacy.dll','Fonts.exe','NLayer.dll','Legacy.dll','Flipside.Game.dll','Levels.dll') {
             & $pv.FullName "$out\$file" /nologo
             if ($LASTEXITCODE) { throw "PEVerify failed on rebound $file" }
         }

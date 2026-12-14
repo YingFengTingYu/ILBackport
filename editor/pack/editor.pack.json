@@ -1,0 +1,9 @@
+{
+  "package": "editor",
+  "resources": [
+    { "id": "Latin", "type": "wind.font", "group": "text", "source": "Roboto-Variable.ttf" },
+    { "id": "Arabic", "type": "wind.font", "group": "text", "source": "NotoSansArabic-Regular.ttf" },
+    { "id": "Body", "type": "wind.fontstyle", "group": "text", "source": "body.json" },
+    { "id": "Sample", "type": "wind.binary", "group": "text", "source": "sample.txt" }
+  ]
+}

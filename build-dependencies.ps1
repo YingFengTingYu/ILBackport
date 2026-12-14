@@ -25,6 +25,12 @@ try {
         if ($LASTEXITCODE) { throw "Conversion failed for $InputPath" }
     }
 
+    dotnet build ports/Zstd -c Release -p:NuGetAudit=false
+    if ($LASTEXITCODE) { throw 'Zstandard decoder build failed' }
+    $zstd = Get-Content "profiles/$Target.json" -Raw | ConvertFrom-Json -AsHashtable
+    $zstd.CompatibleOnly = $false
+    Convert-Dependency "ports/Zstd/bin/Release/net10.0/ILBackport.Zstd.dll" $out $zstd
+
     # Compile the managed PNG implementation against the modern dependencies.
     # Resolve each real runtime asset from NuGet's result, then lower in dependency order.
     dotnet build ports/Png -c Release
