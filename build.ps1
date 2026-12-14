@@ -18,7 +18,7 @@ try {
     if (!$SkipInput) {
         Invoke-Checked @('build',"$game\Flipside.Game.csproj",'-c','Release','-p:NuGetAudit=false')
     }
-    $embedded = @(& ./text-assets.ps1 -WindEngine $WindEngine -Output $out)
+    $embedded = @(& ./text-assets.ps1 -WindEngine $WindEngine -Output $out -Profile 'profiles/wind.net35.json')
     Invoke-Checked (@($csc)+$common+$embedded+@('/target:library',"/out:$out\Legacy.dll")+(Get-ChildItem runtime\*.cs).FullName)
     Invoke-Checked (@($csc)+$common+@('/target:library',"/out:$out\Levels.dll","/r:$out\Legacy.dll",'flipside\Levels.cs'))
     Invoke-Checked @('build','src','-c','Release')
@@ -29,7 +29,7 @@ try {
     $wind="$WindEngine\src\WindEngine\bin\Release\net10.0\WindEngine.dll"
     if (!$SkipInput) { Invoke-Checked @('build',"$WindEngine\src\WindEngine",'-c','Release','-f','net10.0','-p:NuGetAudit=false') }
     & ./build-dependencies.ps1 net35 -WindEngine $WindEngine
-    Invoke-Checked @($tool,$wind,$out,$fx,$ref,'profiles/wind.net35.json')
+    Invoke-Checked @($tool,$wind,$out,$fx,$ref,"$out/wind-embedded.json")
     & "$WindEngine\src\platforms\Build-Legacy.ps1" -Platform WinForms -Output $out -BuildFonts
     Copy-Item "$Flipside\assets\levels" -Destination $out -Recurse -Force
     $playerRefs=@("/r:$out\Legacy.dll","/r:$out\Levels.dll","/r:$out\Flipside.Game.dll","/r:$out\WindEngine.dll")
