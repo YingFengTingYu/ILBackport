@@ -6,7 +6,7 @@
     <GameDir Condition="'$(GameDir)'==''">../../Flipside/src/Flipside.Game/bin/Release/net10.0</GameDir>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Remove="protocol/**/*.cs" />
+    <Compile Remove="protocol/**/*.cs;d3d9/**/*.cs" />
     <Reference Include="Flipside.Game" HintPath="$(GameDir)/Flipside.Game.dll" />
     <PackageReference Include="WindEngine" Version="$(EngineVersion)" />
     <None Include="$(GameDir)/wind-assets/*" Link="wind-assets/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
