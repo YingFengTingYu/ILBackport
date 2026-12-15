@@ -24,9 +24,7 @@
     "WindEngine.Fonts.Sources.FontFaceStore::LoadFace",
     "WindEngine.Graphics.Drawing.TexturedGeometry::PrepareTriangles",
     "WindEngine.Graphics.Rendering.RenderConstantCache::Update",
-    "WindEngine.Textures.Pixels.PixelBlock::Store",
-    "WindEngine.Textures.Pixels.PixelConverter::DecodePackedPixels",
-    "WindEngine.Textures.Pixels.PixelConverter::PrepareLayout"
+    "WindEngine.Textures.Pixels.PixelBlock::Store"
   ],
   "References": [
     "StbImageSharp",
@@ -62,9 +60,15 @@
     "System.Net"
   ],
   "WriteBackCasts": [
+    "WindEngine.Textures.Decoding.TextureDecoder::Decode"
+  ],
+  "ManagedPrimitiveViews": [
     "WindEngine.Textures.AssetImage::WindEngine.Graphics.Imaging.IImagePixelSource.Read",
-    "WindEngine.Textures.Decoding.TextureDecoder::Decode",
-    "WindEngine.Textures.Pixels.PixelConverter::PrepareLayout"
+    "WindEngine.Textures.Pixels.PixelConverter::PrepareLayout",
+    "WindEngine.Textures.Pixels.PixelConverter::DecodePackedPixels",
+    "WindEngine.Textures.Pixels.PixelConverter::Expand",
+    "WindEngine.Textures.Pixels.PixelConverter::ReorderWords",
+    "WindEngine.Textures.Pixels.PixelConverter::SwapRedBlue"
   ],
   "ManagedStreamWindows": [
     "System.Void WindEngine.Buffer::ReadBytes(System.Byte&,System.Int32)",

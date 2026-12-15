@@ -178,7 +178,7 @@ static class PhoneCore
 #endif
             Settings();
             Buffers();
-            string result = CacheBytes() + Markdown();
+            string result = CacheBytes() + Markdown() + "\nprimitive=" + PrimitiveViews.Run() + PhonePixels.Run();
             File.WriteAllBytes(args[0], System.Text.Encoding.UTF8.GetBytes(result));
             Console.WriteLine(result);
             return 0;

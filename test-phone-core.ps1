@@ -37,9 +37,9 @@ try {
     $flags=@($csc,'/nologo','/nostdlib','/noconfig','/optimize+','/unsafe-')
     $net10=(Get-ChildItem "$env:ProgramFiles/dotnet/packs/Microsoft.NETCore.App.Ref/10.*/ref/net10.0" -Directory | Select-Object -Last 1).FullName
     $refs=@(Get-ChildItem "$net10/*.dll"|ForEach-Object { "/r:$($_.FullName)" })
-    dotnet @flags @refs /target:library "/r:$modern/WindEngine.dll" "/out:$modern/ScalarCache.dll" tests/native/ScalarCache.cs
+    dotnet @flags @refs /target:library "/r:$modern/WindEngine.dll" "/out:$modern/ScalarCache.dll" tests/native/ScalarCache.cs tests/native/PrimitiveViews.cs
     if ($LASTEXITCODE) {throw 'Scalar caller build'}
-    '{"Target":"wp7","References":["WindEngine"]}'|Set-Content "$root/scalar-caller.json"
+    '{"Target":"wp7","References":["WindEngine"],"ManagedPrimitiveViews":["PrimitiveViews::Run","PrimitiveViews::Edit"]}'|Set-Content "$root/scalar-caller.json"
     Convert-PhoneInput "$modern/ScalarCache.dll" "$root/scalar-caller.json"
     $report=Get-Content "$dest/ScalarCache.dll.report.json" -Raw|ConvertFrom-Json -AsHashtable
     $special=$report.ScalarSpecializations
@@ -64,7 +64,7 @@ try {
             if ($status) {throw "PEVerify $name"}
         }
     }
-    dotnet @flags @refs "/r:$modern/WindEngine.dll" "/r:$modern/ScalarCache.dll" "/r:$modern/Markdig.dll" "/out:$modern/Probe.dll" tests/native/PhoneCore.cs
+    dotnet @flags @refs "/r:$modern/WindEngine.dll" "/r:$modern/ScalarCache.dll" "/r:$modern/Markdig.dll" "/out:$modern/Probe.dll" tests/native/PhoneCore.cs tests/native/PhonePixels.cs
     if ($LASTEXITCODE) {throw 'Modern build'}
     '{"runtimeOptions":{"tfm":"net10.0","framework":{"name":"Microsoft.NETCore.App","version":"10.0.0"}}}'|Set-Content "$modern/Probe.runtimeconfig.json"
     dotnet "$modern/Probe.dll" "$root/base.txt" 10
@@ -72,7 +72,7 @@ try {
     $fx="$env:WINDIR/Microsoft.NET/Framework/v2.0.50727"
     $ref="$([Environment]::GetFolderPath('ProgramFilesX86'))/Reference Assemblies/Microsoft/Framework/v3.5"
     foreach($arch in 'x86','x64'){
-        dotnet @flags "/platform:$arch" /define:PHONE "/r:$fx/mscorlib.dll" "/r:$fx/System.dll" "/r:$ref/System.Core.dll" "/r:$copy/Legacy.dll" "/r:$copy/WindEngine.dll" "/r:$copy/ScalarCache.dll" "/r:$copy/Markdig.dll" "/out:$copy/Probe-$arch.exe" tests/native/PhoneCore.cs
+        dotnet @flags "/platform:$arch" /define:PHONE "/r:$fx/mscorlib.dll" "/r:$fx/System.dll" "/r:$ref/System.Core.dll" "/r:$copy/Legacy.dll" "/r:$copy/WindEngine.dll" "/r:$copy/ScalarCache.dll" "/r:$copy/Markdig.dll" "/out:$copy/Probe-$arch.exe" tests/native/PhoneCore.cs tests/native/PhonePixels.cs
         if ($LASTEXITCODE) {throw "CLR 2 build $arch"}
         & "$copy/Probe-$arch.exe" "$root/$arch.txt" 2
         if ($LASTEXITCODE -or (Get-FileHash "$root/base.txt").Hash -ne (Get-FileHash "$root/$arch.txt").Hash){throw "CLR 2 run $arch"}
@@ -84,6 +84,10 @@ try {
     Copy-Item "$dest/Legacy.dll" $bad
     Copy-Item "$dest/WindEngine.dll" $bad
     $cases=@(
+        @('ViewReturn','using System;using System.Runtime.InteropServices; public class Sample {public static ref byte Leak(Span<int> v) => ref MemoryMarshal.AsBytes(v)[0];}', '{"Target":"wp7","ManagedPrimitiveViews":["Sample::Leak"]}', 'escaping reference'),
+        @('ViewBorrow','using System;using System.Runtime.InteropServices; public class Sample {static void Borrow(ref byte b){b++;} public static void Edit(Span<int> v) => Borrow(ref MemoryMarshal.AsBytes(v)[1]);}', '{"Target":"wp7","ManagedPrimitiveViews":["Sample::Edit"]}', 'escaping reference'),
+        @('ViewRecord','using System;using System.Runtime.InteropServices; public struct Sample {public int A;public static Span<byte> Edit(Span<Sample> v) => MemoryMarshal.AsBytes(v);}', '{"Target":"wp7","ManagedPrimitiveViews":["Sample::Edit"]}', 'Unsupported managed primitive'),
+        @('ViewMissing','public class Sample {public static int Other()=>3;}', '{"Target":"wp7","ManagedPrimitiveViews":["Sample::Edit"]}', 'Unmatched ManagedPrimitiveViews'),
         @('Duplicate', 'using WindEngine.Graphics.Rendering; public struct Packet<T> where T:unmanaged {public byte Flag; public T Payload; public void Set(T a) => Payload=a; public void Set(int x) => Flag=(byte)x;} public static class Sample {public static bool Use(RenderConstantCache c, Packet<int> value) => c.Update(in value);}', '{"Target":"wp7","References":["WindEngine"]}', 'Ambiguous specialized method'),
         @('OpenPacket', 'using WindEngine.Graphics.Rendering; public struct Packet<T> where T:unmanaged {public byte Flag; public T Payload;} public static class Sample {public static bool Use(RenderConstantCache c, Packet<int> value) => c.Update(in value); public static Packet<U> Create<U>() where U:unmanaged => default;}', '{"Target":"wp7","References":["WindEngine"]}', 'Open use of specialized scalar'),
         @('SharedState', 'using WindEngine.Graphics.Rendering; public struct Packet<T> where T:unmanaged {public static int Count; public byte Flag; public T Payload;} public static class Sample {public static bool Use(RenderConstantCache c, Packet<int> value) => c.Update(in value);}', '{"Target":"wp7","References":["WindEngine"]}', 'static fields'),
