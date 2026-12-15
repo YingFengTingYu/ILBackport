@@ -6,6 +6,7 @@ namespace ILBackport.Compression;
 // One bounded dictionary-free frame per blob, as written by WindPack.
 // Format and predefined entropy distributions: RFC 8878, sections 3 and 4.
 // Input and output remain borrowed only during Unwrap. Reuse the scratch space.
+[PhoneType("ZstdSharp", "ZstdSharp.Decompressor")]
 public sealed class Decompressor : IDisposable
 {
     readonly byte[] literals = new byte[131072];

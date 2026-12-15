@@ -9,6 +9,7 @@ namespace ILBackport
 #if WP7
     // An XAP need not have a filesystem location. Hosts which actually
     // mount a readable directory can supply it before loading the app.
+    [PhoneOperations("System.Runtime", "System.AppContext")]
     public static class PhonePaths
     {
         static string root;

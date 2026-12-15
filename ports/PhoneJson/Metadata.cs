@@ -89,6 +89,20 @@ namespace System.Text.Json.Serialization
         public JsonPropertyNameAttribute(string name) { Name = name; }
         public string Name { get; }
     }
+    [AttributeUsage(AttributeTargets.Property | AttributeTargets.Field)]
+    public sealed class JsonIgnoreAttribute : Attribute
+    {
+        public JsonIgnoreCondition Condition { get; set; } = JsonIgnoreCondition.Always;
+    }
+    [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct | AttributeTargets.Interface)]
+    public sealed class JsonUnmappedMemberHandlingAttribute : Attribute
+    {
+        public JsonUnmappedMemberHandlingAttribute(JsonUnmappedMemberHandling unmappedMemberHandling)
+        {
+            UnmappedMemberHandling = unmappedMemberHandling;
+        }
+        public JsonUnmappedMemberHandling UnmappedMemberHandling { get; }
+    }
     public enum JsonIgnoreCondition { Never, Always, WhenWritingDefault, WhenWritingNull, WhenWriting, WhenReading }
     [Flags] public enum JsonNumberHandling { Strict = 0, AllowReadingFromString = 1, WriteAsString = 2, AllowNamedFloatingPointLiterals = 4 }
     public enum JsonUnmappedMemberHandling { Skip, Disallow }

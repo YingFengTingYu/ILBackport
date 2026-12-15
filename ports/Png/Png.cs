@@ -7,6 +7,8 @@ namespace ILBackport.Images;
 
 // A narrowly scoped port for the RGBA requests issued by WindEngine. Each IDAT
 // is fed to one zlib decoder. Keep two scanlines instead of a second full image.
+[PhoneOperations("StbImageSharp", "StbImageSharp.ImageResult")]
+[PhoneOperations("StbImageSharp", "StbImageSharp.StbImage")]
 public sealed class Png
 {
     const int MaxPixels = 16 * 1024 * 1024;
@@ -333,6 +335,7 @@ public sealed class Png
     }
 }
 
+[PhoneType("StbImageSharp", "StbImageSharp.ImageInfo")]
 public struct ImageInfo
 {
     public int Width, Height;

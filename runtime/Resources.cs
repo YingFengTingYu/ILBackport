@@ -35,6 +35,9 @@ namespace ILBackport
 {
     // An opt-in read-only projection for an exclusively owned seekable file.
     // No OS handle escapes and the stream's sequential cursor is preserved.
+#if WP7
+    [PhoneType("System.Runtime", "Microsoft.Win32.SafeHandles.SafeFileHandle")]
+#endif
     public sealed class PositionedReader
     {
         internal readonly Stream Source;

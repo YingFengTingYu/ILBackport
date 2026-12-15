@@ -7,6 +7,7 @@ namespace ILBackport
     // Opt-in replacement for the named-color subset of System.Drawing.Color.
     // The phone has no desktop system palette. Recognize those names but never
     // substitute sampled build-machine colors for their channel values.
+    [PhoneType("System.Drawing.Primitives", "System.Drawing.Color")]
     public readonly struct NamedColor
     {
         readonly long argb;

@@ -7,6 +7,7 @@ static partial class ManagedDiscovery
 {
     public static Profile Plan(ModuleDefinition module, Target target, Profile profile)
     {
+        if (profile.Target == "wp7") profile = PhoneBindings.Apply(module, target, profile);
         var buffers = new Dictionary<string, string>(profile.ArrayBuffers);
         var imports = new Dictionary<string, string>(profile.AddressImports);
         var fixedCalls = profile.FixedCalls.ToHashSet();

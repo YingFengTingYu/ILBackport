@@ -3,7 +3,8 @@
 #define DEBUG
 namespace ILBackport
 {
-    // Opt in per signature through RedirectCalls. WP7 has no Trace listeners.
+    // WP7 has no Trace listeners.
+    [PhoneOperations("System.Diagnostics.TraceSource", "System.Diagnostics.Trace")]
     public static class PhoneDiagnostics
     {
         public static void WriteLine(string message) => System.Diagnostics.Debug.WriteLine(message);
