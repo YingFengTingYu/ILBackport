@@ -9,14 +9,34 @@ $env:WP71ReferenceAssemblies=(Resolve-Path $PhoneRefs).Path
 try {
     $lib=(New-Item -ItemType Directory "$root/BufferLab").FullName
     $child=(New-Item -ItemType Directory "$root/Counter").FullName
-    '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>' |
-        Set-Content "$child/Counter.csproj"
+    # Exercise a transitive package whose ID and assembly name differ.
+    $package=(New-Item -ItemType Directory "$root/Bounds").FullName
+    @'
+<Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup>
+        <TargetFramework>net10.0</TargetFramework>
+        <PackageId>Fixture.Numerics</PackageId>
+        <Version>1.2.3</Version>
+    </PropertyGroup>
+</Project>
+'@ | Set-Content "$package/Bounds.csproj"
+    'public static class Bounds { public static int Limit(int i) => System.Math.Clamp(i, 0, 20); }' |
+        Set-Content "$package/Bounds.cs"
+    dotnet pack $package --source $Feed -p:NuGetAudit=false -c Release -o "$root/local"
+    if ($LASTEXITCODE) {throw 'fixture package'}
+    @'
+<Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+    <ItemGroup><PackageReference Include="Fixture.Numerics" Version="[1.2.3]" /></ItemGroup>
+</Project>
+'@ | Set-Content "$child/Counter.csproj"
     'public class Counter { public static int Next(int i) => i + 1; }' | Set-Content "$child/Counter.cs"
     @'
 using System;
 public struct Pixel { public byte R, G, B, A; }
 public sealed class Inspector
 {
+    public int Limit(int value) => Bounds.Limit(value);
     public bool Test(ReadOnlySpan<byte> input) => input.Length == 4;
     public bool UnsafeConsumer(ReadOnlySpan<byte> input) => input[0] == 0;
 }
@@ -56,7 +76,7 @@ public static class Count
     }
 }
 '@ | Set-Content "$lib/Count.cs"
-    dotnet restore $lib --source $Feed --packages "$root/packages" -p:NuGetAudit=false
+    dotnet restore $lib --source $Feed --source "$root/local" --packages "$root/packages" -p:NuGetAudit=false
     if ($LASTEXITCODE) {throw 'restore'}
     $out="$lib/bin/Release/ilbackport/net10.0/wp7/BufferLab"
     $tool="$root/packages/ilbackport.build/$version/tools/net10.0/ILBackport.dll"
@@ -75,10 +95,34 @@ public static class Count
     Test-PhoneBuild design '' @('-p:DesignTimeBuild=true')
     if (Test-Path "$out/build.json") {throw 'unexpected design-time conversion'}
     Test-PhoneBuild clean 'converted WP7'
-    if ($hash -ne (Get-FileHash $modern).Hash -or (Compare-Object (Get-Content "$out/references.txt") @('BufferLab.dll','Counter.dll','Legacy.dll'))) {throw 'unexpected closure'}
+    if ($hash -ne (Get-FileHash $modern).Hash -or (Compare-Object (Get-Content "$out/references.txt") @('BufferLab.dll','Counter.dll','Bounds.dll','Legacy.dll'))) {throw 'unexpected closure'}
     $report=Get-Content "$out/BufferLab.dll.report.json" -Raw|ConvertFrom-Json -AsHashtable
     if (!$report.InferManaged -or $report.ArrayBuffers.Region -ne 'storage' -or $report.Blocked.Count) {throw 'missing discovery report'}
     Test-PhoneBuild incremental 'cached WP7'
+    # Feed deliberately invalid restore data to the same entry point without
+    # changing the actual SDK-generated file or invoking NuGet to repair it.
+    foreach ($case in 'missing','ambiguous','identity') {
+        $graph=Get-Content "$lib/obj/project.assets.json" -Raw|ConvertFrom-Json -AsHashtable
+        $packages=$graph.targets['net10.0']
+        $id='Fixture.Numerics/1.2.3'
+        $expected='Missing or ambiguous WP7 input in restore: Bounds'
+        if ($case -eq 'missing') { $packages.Remove($id) }
+        if ($case -eq 'ambiguous') {
+            $packages['Duplicate/1.2.3']=$packages[$id]
+            $graph.libraries['Duplicate/1.2.3']=$graph.libraries[$id]
+        }
+        if ($case -eq 'identity') {
+            $wrong=New-Item -ItemType Directory "$root/packages/wrong/lib/net10.0"
+            Copy-Item -LiteralPath $modern -Destination "$($wrong.FullName)/Bounds.dll"
+            $graph.libraries[$id].path='wrong'
+            $expected='Wrong dependency identity for Bounds'
+        }
+        $graph | ConvertTo-Json -Depth 64 | Set-Content "$root/$case.json"
+        dotnet $tool buildwp7 $modern "$root/$case.json" net10.0 $env:WP71ReferenceAssemblies "$root/$case" wp7 "$lib/bin/Release/net10.0/Counter.dll" *> "$root/$case.log"
+        if (!$LASTEXITCODE -or (Test-Path "$root/$case/references.txt") -or
+            !(Select-String -Path "$root/$case.log" -Pattern $expected -SimpleMatch)) {throw "Expected $case dependency failure"}
+        "PASS $case"
+    }
     $contract=Get-Content "$out/Counter.dll.report.json" -Raw|ConvertFrom-Json -AsHashtable
     if ($contract.ManagedPackedRecords -notcontains 'Pixel') {throw 'missing projected record across assemblies'}
     Test-PhoneBuild opaque 'indirect or redirected call' @('-p:DefineConstants=INDIRECT_READ') -Fail
@@ -117,7 +161,7 @@ public static class Count
     Test-PhoneBuild retry 'converted WP7'
     Remove-Item -LiteralPath "$lib/Count.cs"
     Test-PhoneBuild unused 'converted WP7'
-    if ((Test-Path "$out/Counter.dll") -or (Test-Path "$out/failed.report.json")) {throw 'stale dependency or diagnostic'}
+    if ((Test-Path "$out/Counter.dll") -or (Test-Path "$out/Bounds.dll") -or (Test-Path "$out/failed.report.json")) {throw 'stale dependency or diagnostic'}
     dotnet $tool verify $out $env:WP71ReferenceAssemblies Legacy BufferLab
     if ($LASTEXITCODE) {throw 'phone verification'}
 } finally { $env:WP71ReferenceAssemblies=$oldSdk }
