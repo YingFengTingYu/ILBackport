@@ -1,5 +1,27 @@
 # ILBackport 验收记录
 
+## 2026-12-15 WP7.1 Core 全程序集转换与 Flipside 离线验证
+
+ILBackport `5ebeefb` 对应的本地 `0.1.0-preview.15` 包 SHA256 为 `CE7A4AF185077F1388F514DB3CB495FD625EC96A6636AFD3D83C18F2889F70C0`。使用 WindEngine 独立工作树 `6d8e6c1e` 的 XNA 源文件和 Flipside `13f9320` 归档构建的 .NET 10 客户端、游戏、网络程序集。Core 输入来自启用 WindEngineWP7 的现代构建。先用上次审计的同一份输入复现 16 组直接阻塞和 430 组传递阻塞，再用新配置和转换器复测，最后重建 Core 再测。
+
+### 覆盖情况
+
+`profiles/engine-full.wp7.json` 不指定 MethodRoots、Include、Exclude、OmitMembers 或 RejectBodies，不启用 CompatibleOnly、DropResources 或 unsafe。原始 750 组全部通过依赖检查。Core 产出 13,195 个方法，转换后 CLR 2 可枚举 1,434 个类型，另有模块元数据类型。Markdig 1.6.0 net462 的 355 组、NLayer 3.0 net8.0 的 22 组和三个游戏程序集均无省略或抛错占位。单独的 WP7Smoke 仍采用小型配置。
+
+Core 报告明确列出 9 项因转换而移除的内部实现。数组代替私有 BufferHandle，两个内存管理器各移除 Pin 和 Unpin。重写调用点后移除 AsReadOnlySpan、PinReadOnly、Alloc、Free。测试逐项核对名称，禁止其他省略。两个原先接收任意 byte 引用的读写方法改为带长度边界的 Span 或 ReadOnlySpan 加计数。外部代码须按新签名重新编译。渲染常量的通用单值快照支持数值基元、布尔值、字符、Vector2/3/4 与 Matrix4x4。未知结构布局显式拒绝，需要调用方提供确切的字节视图。任意对象布局和原生指针语义没有保证。
+
+可编辑 JSON 节点使用可选 PhoneJson，手机端仍有 PNG、Zstd 和字体解码适配。没有将全部 System.Text.Json、StbImageSharp 或 StbTrueTypeSharp 转为手机安全代码。Markdig 采用不带签名的转换副本。链接主机格式化只支持 ASCII、常见预组合 Latin-1 字母及基本汉字，其他输入可能进入渲染器的无效主机回退。WP7 文件句柄使用同步模式，异步操作通过工作队列执行，仍受沙箱权限限制。
+
+### 实测
+
+- 以包内工具执行 `pwsh ./test-phone-core.ps1 -Core <WindEngine.dll>`。核验 11 个程序集的 WP7 SDK 引用。将副本换绑到 CLR 2.0.50727.9188，在 x86 和 x64 上读取所有 Core 和 Markdig 类型，执行原版 UserDataRegistry 失败回滚、字节窗口越界、正负零和矩阵缓存、NaN、Markdown 表格与标题、国际化域名及补充平面字符转义。文档测试输出与 .NET 10.0.16 逐字节一致。PEVerify 未报 IL 错误，Core 有一条 0x801312A0 元数据警告，指向 IMultisampleRenderTargetDriver.SampleCount 接口常量。还验证了三种拒绝路径。
+- 两份 XAP 均由临时手机壳加载原版 FlipsideApp 和 UserDataRegistry。WPR 0.2.21 使用隔离存档，安装记录、重写前的 16 个 DLL 和 5 份原版资源哈希一致。两份包各取 14 个非 XNA 程序集换绑，对照 121 帧的 53,645 条标题绘制命令。仅透明度有舍入差异，x64 最大 1.49e-8，x86 最大 1.19e-7。未做逐像素对照。
+- 普通版 `Full.xap` 的 SHA256 为 `5E19BE0D62694215E90EEAB64324B25DBF86DFD049AEA3CEB03C7DF0C810A4CD`。zh-CN 设置保存和还原，单人选关、第一关、暂停、结束并回到标题，2,663 帧退出。没有在普通包手动跑完三圈。
+- 诊断版 `FullRace.xap` 的 SHA256 为 `15BDC6E8BDA2F804541C8F1A1E5C2042988945EF253B5E934F6117D8004775AB`。从游戏菜单启动第一关。比赛中仅按 TrackOne 输入轨迹提供左、右、上键，仅读取界面和比赛进度，不写入赛果。三圈第一名，逻辑帧 1,979，1,354 分。63 字节 v2 存档记录最佳 1,819 帧。返回标题并退出，重启后单人选关页面显示第一关和第二关均可选。
+- 另外 16 组回归通过。使用独立配置的 net35 x86/x64、netstandard2.0/2.1 的第一关回放哈希均为 `9D52670FE9230D65539E2599705D716908CF6889DCFB27DDB8A921FA55EBC8A2`。普通包与诊断包均有非静音音频队列数据，未录制实际设备输出。
+
+WPR 会改写程序集，本次它重排了 Core 中 102 个方法的 175 个代码块。SDK 引用验证、CLR 2 换绑和 WPR 桌面运行分别成立。未运行 WP7 真机或官方模拟器，未验证手机内存预算、全部引擎功能或联网比赛。
+
 ## 2026-12-15 完整 Flipside.Client 离线入口与 WP7.1 XNA
 
 使用本地 ILBackport `ea3ff33` 的 `ILBackport.Build 0.1.0-preview.14`，包 SHA256 为 `E8A4AA6040F8C20D3A15561AED7B30B2B3E64E5011AC391D855C97A25E864FD8`。WindEngine 在独立工作树 `1deaf210`，游戏输入来自 Flipside `13f9320` 的归档构建。客户端、游戏逻辑、网络三个现代程序集均未使用成员筛选。三份报告的直接阻塞、传递阻塞、OmittedMembers 和 RejectBodies 均为零，AllowUnsafe 为 false。输出分别为 847、2,280 和 107 个方法。Game 包含自动生成的资源访问器。
