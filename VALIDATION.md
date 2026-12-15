@@ -1,5 +1,26 @@
 # ILBackport 验收记录
 
+## 2026-12-15 同一份 net9.0 ZstdSharp 的桌面转换
+
+实验分支为 ILBackport `codex/intrinsic-lowering` 的 `df8c03c` 和 WindEngine 工作树 `codex/ilbackport-simd` 的 `4da0a716`，游戏为未修改的 Flipside `13f9320`。本地 ILBackport.Build 0.1.0-preview.9 的 SHA256 为 `2C0FE4B2DFAAC029AA74C74C1B7453D23F4DCEE7C662540CFE44EE080D903724`。以下命令中的 `$tree` 指向包含 Windows.Legacy 的实验工作树。
+
+~~~powershell
+pwsh ./test-guards.ps1
+pwsh ./test-zstdsharp.ps1
+pwsh ./test-zstdsharp.ps1 -InputFramework net462
+pwsh ./test-package.ps1
+Copy-Item ./out/feed/ILBackport.Build.0.1.0-preview.9.nupkg "$tree/artifacts/packages/"
+pwsh ./test-client-assets.ps1 -WindEngine $tree
+pwsh ./test-legacy-host.ps1 -WindEngine $tree -Window Race
+pwsh "$tree/tests/WindowsLegacySmoke/Test-Desktop.ps1"
+~~~
+
+- 现代构建、脚本和 MSBuild 插件的 ZstdSharp.Port 0.8.8 输入均为 net9.0，SHA256 为 `B285BB9F59928BECB8E048BF2A75E872F6555F8773D7B72386A9F77F447F425C`。转换保留 287 个类型和 1,313 个方法。折叠 189 处硬件判断，删除 1,245 条不可达指令、12 个无用局部变量及一个私有 `ZSTD_row_getSSEMask`。没有提供通用 SIMD 模拟。存活调用、循环回边、取地址的局部变量和分支合流的反例均阻止输出。
+- 保留原库的标量压缩及解压。两种输入在 CLR 2 x86、x64 与 .NET 10 双向互解空帧、字典帧、单线程及双工作线程数据，另测 GC 后读取、截断拒绝、偏移和流式读写。去掉单方法 JIT 优化例外时 net9.0 输入仍在 x64 字典压缩中触发访问冲突。非密封 Stream 的数组重载转发曾造成栈溢出，已验证继承后的虚分派和显式基类调用。
+- `out/client-assets-3421eca1-2ac8-4ee9-bdb8-e2c7411ec97d` 中两份目录和三份 bundle 的离线缓存逐项通过，资源和纹理摘要与下节相同。窗口实测复用此次现代游戏输出，运行 `-Window Build -GameArtifacts <该目录下的 game>` 后分别启动两个 exe 的 `race` 和 `reload` 模式。宿主加载的 ZstdSharp.dll 与工作树 MSBuild 转换产物 SHA256 同为 `D6C17DB48B020B9D350AE8C2958FECF45A5B383DB0D823C1123E125474D998AB`。
+- `out/host-abb9cadf-1f7a-47f0-80ce-165053e4d496` 中，CLR 2.0.50727.9188 x86、x64 均从菜单正常跑完首关并解锁第二关，新进程读回 1,819 帧。D3D9 分别呈现 3,330 和 4,855 次。两张结算图均与下节第一名 1,354 分的截图逐字节相同。两种位数宿主的 PNG、输入、音频、JSON、回读和退出测试通过。本轮未重测联机，WP7 仅回归 SDK 引用及安全模式。
+- 另在独立工作树运行 test-native-game.ps1 -LastTrack 1。裁剪版 net35 x86、x64 和 .NET Core 3.1.27 加载的 netstandard2.0、netstandard2.1 回放摘要均与下节相同。此回放仍使用受限解码器，原版 ZstdSharp 的覆盖由上面的互解、资源和窗口测试提供。
+
 ## 2026-12-15 原版 ZstdSharp、JSON 和跨库内联数组视图
 
 Windows 本地构建使用 ILBackport `0a5a260`、WindEngine `a457cac3` 和未修改的 Flipside `13f9320`。本地 ILBackport.Build 0.1.0-preview.8 的 SHA256 为 `C0567053FFF2B19EE63FF813B04866B174D549158BE8E3C0480EEB3855E05493`。先运行 `pwsh ./test-package.ps1`，再将 nupkg 复制到相邻引擎的 `artifacts/packages`。使用 .NET 10.0.16 和桌面 CLR 2.0.50727.9188。宿主的现代游戏输入仍使用 WindEngine 0.1.0-dev.90，桌面引擎和图形后端来自相邻源码。

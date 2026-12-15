@@ -93,11 +93,17 @@ CLR 2 上 `IEqualityComparer<object>` 不能直接作为 `IEqualityComparer<TKey
 
 打包后运行 `./test-addresses.ps1 -Feed ./out/feed -PhoneRefs <SDK 引用目录>`，检查跨库调用、局部别名、`finally` 和切片边界。脚本在 CLR 2 执行用例，并对手机输出进行 SDK 检查。
 
+## 硬件分支优化
+
+net35 和 WP7 转换会把框架 `System.Runtime.Intrinsics` 中 x86、Arm 指令集的 `IsSupported` 以及固定宽度向量的 `IsHardwareAccelerated` 视为 false。仅识别匹配的框架程序集和签名。此规则不作用于 .NET Standard。优化器跟踪求值栈、未取地址的整型及布尔局部变量，只有所有到达路径都给出同一常量才折叠分支。保留条件表达式的副作用、异常处理入口和原有类型初始化。循环回边和引用写入会使结果退回未知。仍能到达的硬件指令需要正常通过目标 API 检查。
+
+对于没有反射调用私有硬件助手的库，可显式设置 `"PruneIntrinsicHelpers": true`。转换器检查被删除分支内的私有静态调用，只移除直接使用硬件指令且没有存活调用、方法地址或同名字符串的受支持助手。动态拼接的反射名称和外部反射无法静态判定。默认保留私有方法。报告的 `HardwareGuards` 列出优化计数和实际删除的助手，删除项同时计入 `OmittedMembers`。运行 `pwsh ./test-guards.ps1` 检查合流、循环、异常、引用写入和拒绝路径。
+
 ## Zstandard
 
-在还原 ZstdSharp.Port 0.8.8 后，使用 [zstdsharp.net35.json](../profiles/zstdsharp.net35.json) 转换同包的 `lib/net462/ZstdSharp.dll`。选择原库的标量版本可避免依赖 CLR 2 缺少的 SIMD 指令。应用的 `References` 中加入 `ZstdSharp`。桌面调用方和原库都需要 unsafe net35 运行库。手机和安全模式原有的受限解码器仍独立提供。
+在还原 ZstdSharp.Port 0.8.8 后，使用 [zstdsharp.net35.json](../profiles/zstdsharp.net35.json) 转换现代应用选用的 `lib/net9.0/ZstdSharp.dll`。CLR 2 使用原库内置的标量路径。配置允许移除一个私有 SSE 助手。应用的 `References` 中加入 `ZstdSharp`。桌面调用方和原库都需要 unsafe net35 运行库。类型关联的静态内存由当前应用域持有，直到域卸载再由 SafeHandle 释放。手机和安全模式原有的受限解码器仍独立提供。
 
-配置项 `NoOptimization` 列出需要关闭 CLR 2 JIT 优化的精确方法签名。每条必须唯一匹配一个方法体。当前只有原库的 `ZSTD_encodeSequences_body` 需要这个设置，在 CLR 2 x64 上使用字典压缩时可复现访问冲突。运行 `pwsh ./test-zstdsharp.ps1` 检查两种位数与现代原库的互解、截断输入和失效配置。
+配置项 `NoOptimization` 列出需要关闭 CLR 2 JIT 优化的精确方法签名。每条必须唯一匹配一个方法体。当前只有原库的 `ZSTD_encodeSequences_body` 需要这个设置，在 CLR 2 x64 上使用字典压缩时可复现访问冲突。运行 `pwsh ./test-zstdsharp.ps1` 检查两种位数与现代原库的互解、截断输入和失效配置。加 `-InputFramework net462` 复测之前的输入。
 
 ## 原库裁剪和 JSON
 
