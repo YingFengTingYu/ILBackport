@@ -8,7 +8,9 @@ static class ReadOnlyLists
     public static void Lower(TypeDefinition type, Target target, HashSet<TypeReference> mapped)
     {
         const string prefix = "System.Collections.Generic.";
-        if (!type.IsClass || !type.IsSealed || type.IsValueType || type.BaseType?.FullName != "System.Object") return;
+        if (!type.IsClass || type.IsValueType || type.BaseType?.FullName != "System.Object") return;
+        if (!type.IsSealed && (!type.IsNestedPrivate ||
+            type.Module.GetTypes().Any(t => t.BaseType?.GetElementType().FullName == type.FullName))) return;
         var module = type.Module;
         var ts = module.TypeSystem;
         var slots = type.Interfaces.Where(i => mapped.Contains(i.InterfaceType.GetElementType())).ToArray();

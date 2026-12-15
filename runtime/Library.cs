@@ -19,6 +19,7 @@ namespace System
         }
         public A Item1; public B Item2;
         public ValueTuple(A a, B b) { Item1 = a; Item2 = b; }
+        public override string ToString() => "(" + Item1 + ", " + Item2 + ")";
     }
     public struct ValueTuple<A, B, C> : IComparable<ValueTuple<A, B, C>>
     {
@@ -31,6 +32,7 @@ namespace System
         }
         public A Item1; public B Item2; public C Item3;
         public ValueTuple(A a, B b, C c) { Item1 = a; Item2 = b; Item3 = c; }
+        public override string ToString() => "(" + Item1 + ", " + Item2 + ", " + Item3 + ")";
     }
     public struct ValueTuple<A, B, C, D> : IComparable<ValueTuple<A, B, C, D>>
     {
@@ -44,6 +46,7 @@ namespace System
         }
         public A Item1; public B Item2; public C Item3; public D Item4;
         public ValueTuple(A a, B b, C c, D d) { Item1 = a; Item2 = b; Item3 = c; Item4 = d; }
+        public override string ToString() => "(" + Item1 + ", " + Item2 + ", " + Item3 + ", " + Item4 + ")";
     }
     public struct ValueTuple<A, B, C, D, E> : IComparable<ValueTuple<A,B,C,D,E>>
     {
@@ -57,11 +60,13 @@ namespace System
         }
         public A Item1; public B Item2; public C Item3; public D Item4; public E Item5;
         public ValueTuple(A a, B b, C c, D d, E e) { Item1 = a; Item2 = b; Item3 = c; Item4 = d; Item5 = e; }
+        public override string ToString() => "(" + Item1 + ", " + Item2 + ", " + Item3 + ", " + Item4 + ", " + Item5 + ")";
     }
     public struct ValueTuple<A, B, C, D, E, F>
     {
         public A Item1; public B Item2; public C Item3; public D Item4; public E Item5; public F Item6;
         public ValueTuple(A a, B b, C c, D d, E e, F f) { Item1 = a; Item2 = b; Item3 = c; Item4 = d; Item5 = e; Item6 = f; }
+        public override string ToString() => "(" + Item1 + ", " + Item2 + ", " + Item3 + ", " + Item4 + ", " + Item5 + ", " + Item6 + ")";
     }
 #endif
     public static class MathF

@@ -71,6 +71,19 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
                 continue;
             }
             if (ins.Operand is not MethodReference method) continue;
+            // Explicitly trade unchecked object reinterpretation for a runtime
+            // type check. Never apply this rule to arrays or byref overloads.
+            if (profile.CheckedObjectCasts && ins.OpCode == OpCodes.Call &&
+                method is GenericInstanceMethod { Name: "As", DeclaringType.FullName: "System.Runtime.CompilerServices.Unsafe",
+                    GenericArguments: [var requested], Parameters: [{ ParameterType.MetadataType: MetadataType.Object }] } cast &&
+                cast.ReturnType is GenericParameter { Position: 0, Type: GenericParameterType.Method } &&
+                requested is TypeDefinition { IsValueType: false } or GenericParameter { HasReferenceTypeConstraint: true })
+            {
+                ins.OpCode = OpCodes.Castclass;
+                ins.Operand = requested;
+                Changes++;
+                continue;
+            }
             if (method.FullName == "System.Void System.IO.FileStream::Flush(System.Boolean)" && LowerFlush(body, ins))
             {
                 Changes++;

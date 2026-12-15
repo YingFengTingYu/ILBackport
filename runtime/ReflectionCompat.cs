@@ -7,6 +7,8 @@ namespace System.Reflection
 {
     public static class CustomAttributeExtensions
     {
+        public static T GetCustomAttribute<T>(Assembly assembly) where T : Attribute =>
+            (T)Attribute.GetCustomAttribute(assembly, typeof(T));
         public static T GetCustomAttribute<T>(MemberInfo member) where T : Attribute =>
             (T)Attribute.GetCustomAttribute(member, typeof(T));
         public static T GetCustomAttribute<T>(MemberInfo member, bool inherit) where T : Attribute =>

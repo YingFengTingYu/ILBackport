@@ -27,6 +27,8 @@ sealed record Profile
         return result;
     }
     public bool DesktopInterop { get; init; }
+    public bool CheckedObjectCasts { get; init; }
+    public string[] PrivateReadOnlyContracts { get; init; } = [];
     public string[] SnapshotNativeBytes { get; init; } = [];
     public string[] CommitIntBytes { get; init; } = [];
     public string[] NativeImports { get; init; } = [];

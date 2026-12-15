@@ -203,6 +203,38 @@ namespace System
         }
         public static Text.SpanRuneEnumerator EnumerateRunes(ReadOnlySpan<char> text) => new Text.SpanRuneEnumerator(text);
         public static ReadOnlySpan<char> Trim(ReadOnlySpan<char> text) => TrimStart(TrimEnd(text));
+#if !WP7
+        public static ReadOnlySpan<char> Trim(ReadOnlySpan<char> text, char trim)
+        {
+            int start = 0;
+            while (start < text.Length && text[start] == trim) start++;
+            return TrimEnd(text.Slice(start), trim);
+        }
+        public static ReadOnlySpan<char> TrimEnd(ReadOnlySpan<char> text, char trim)
+        {
+            int end = text.Length;
+            while (end > 0 && text[end - 1] == trim) end--;
+            return text.Slice(0, end);
+        }
+        public static ReadOnlySpan<char> TrimStart(ReadOnlySpan<char> text, ReadOnlySpan<char> chars)
+        {
+            if (chars.IsEmpty) return TrimStart(text);
+            int start = 0;
+            while (start < text.Length && IndexOf(chars, text[start]) >= 0) start++;
+            return text.Slice(start);
+        }
+        public static bool EndsWith(ReadOnlySpan<char> x, ReadOnlySpan<char> y, StringComparison mode) =>
+            x.ToString().EndsWith(y.ToString(), mode);
+        public static int ToUpperInvariant(ReadOnlySpan<char> text, Span<char> result)
+        {
+            if (Overlaps<char>(text, result)) throw new InvalidOperationException("Overlapping spans");
+            if (result.Length < text.Length) return -1;
+            string upper = text.ToString().ToUpperInvariant();
+            if (upper.Length > result.Length) return -1;
+            for (int i = 0; i < upper.Length; i++) result[i] = upper[i];
+            return upper.Length;
+        }
+#endif
         public static ReadOnlySpan<char> TrimStart(ReadOnlySpan<char> text)
         {
             int i = 0;
