@@ -35,20 +35,7 @@
   "NativeImports": [
     "kernel32.dll!FlushFileBuffers"
   ],
-  "OmitMembers": {
-    "WindEngine.Graphics.Rendering.ColorTargetIds": [
-      "AsSpan",
-      "AsReadOnlySpan"
-    ],
-    "WindEngine.Graphics.Geometry.TriangleVertices": [
-      "AsSpan",
-      "AsReadOnlySpan"
-    ],
-    "WindEngine.Graphics.Rendering.ShaderTextureIds": [
-      "AsSpan",
-      "AsReadOnlySpan"
-    ]
-  },
+  "LowerSpanReturns": true,
   "NativeInlineBorrows": [
     "System.Boolean WindEngine.Textures.Basis.Uastc.UastcBlock::TryTranscodeBasisBc7(WindEngine.Textures.Basis.Uastc.UastcBlock/BasisUastcBlock&,WindEngine.Textures.Basis.Uastc.UastcBlock/Bc7Result&)",
     "System.Boolean WindEngine.Textures.Basis.Uastc.UastcBlock::TryUnpackBasisBlock(System.ReadOnlySpan`1<System.Byte>,WindEngine.Textures.Basis.Uastc.UastcBlock/BasisUastcBlock&)",

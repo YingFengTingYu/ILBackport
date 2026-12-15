@@ -58,14 +58,20 @@ try {
     Invoke-ClientBuild ($flags + $refs + @("/r:$modern/WindEngine.dll","/out:$modern/InlineClient.exe",'tests/native/InlineClient.cs'))
     Copy-Item "$modern/JsonTitle.runtimeconfig.json" "$modern/InlineClient.runtimeconfig.json"
     Invoke-ClientBuild @("$modern/InlineClient.exe",'10')
-    '{"Target":"net35","References":["WindEngine"]}' | Set-Content "$dest/view.json"
+    '{"Target":"net35","References":["WindEngine"],"LowerSpanReturns":true}' | Set-Content "$dest/view.json"
+    $coreReport = Get-Content "$dest/WindEngine.dll.report.json" -Raw | ConvertFrom-Json -AsHashtable
+    if ($coreReport.OmittedMembers.Count -or $coreReport.SpanReturns.Count -ne 57) { throw 'Core view return coverage' }
     Invoke-ClientBuild @($tool,"$modern/InlineClient.exe",$dest,$fx,$ref,"$dest/view.json")
-    Invoke-ClientBuild ($flags + $refs + @('/define:ESCAPE','/target:library',"/r:$modern/WindEngine.dll",
-        "/out:$modern/Escape.dll",'tests/native/InlineClient.cs'))
-    dotnet $tool "$modern/Escape.dll" $dest $fx $ref "$dest/view.json" *> "$root/escape.log"
-    if (!$LASTEXITCODE -or (Test-Path "$dest/Escape.dll") -or
-        !(Select-String -LiteralPath "$root/escape.log" -SimpleMatch 'Unsupported exported inline view')) {
-        throw 'Expected an escaping inline view to fail conversion'
+    '{"Target":"net35","References":["WindEngine"]}' | Set-Content "$dest/strict.json"
+    foreach ($case in 'ESCAPE','LOCAL_ESCAPE','CAPTURE') {
+        Invoke-ClientBuild ($flags + $refs + @("/define:$case",'/target:library',"/r:$modern/WindEngine.dll",
+            "/out:$modern/$case.dll",'tests/native/InlineClient.cs'))
+        $mode = if ($case -eq 'ESCAPE') { 'strict' } else { 'view' }
+        dotnet $tool "$modern/$case.dll" $dest $fx $ref "$dest/$mode.json" *> "$root/$case.log"
+        if (!$LASTEXITCODE -or (Test-Path "$dest/$case.dll") -or
+            !(Select-String -LiteralPath "$root/$case.log" -SimpleMatch 'Unsupported exported inline view')) {
+            throw "Expected unsupported inline return to fail conversion for $case"
+        }
     }
     'class ViewRunner { static int Main(string[] args) => InlineClient.Main(args); }' | Set-Content "$root/ViewRunner.cs"
     Invoke-ClientBuild @("$modern/Textures.exe","$modern/WindEngine.dll","$root/reference.tex",'10')
@@ -87,6 +93,10 @@ try {
             "/out:$dest/View-$arch.exe","$root/ViewRunner.cs"))
         & "$dest/View-$arch.exe" 2
         if ($LASTEXITCODE) { throw "Inline view mismatch on $arch" }
+        Invoke-ClientBuild ($flags + @("/platform:$arch","/r:$fx/mscorlib.dll",
+            "/out:$dest/CheckViews-$arch.exe",'tests/native/CheckSpanReturns.cs'))
+        & "$dest/CheckViews-$arch.exe" "$dest/WindEngine.dll"
+        if ($LASTEXITCODE) { throw "Core view address mismatch on $arch" }
         Invoke-ClientBuild ($flags + @("/platform:$arch","/r:$fx/mscorlib.dll","/r:$fx/System.dll",
             "/out:$dest/Textures-$arch.exe",'tests/native/TextureHost.cs'))
         & "$dest/Textures-$arch.exe" "$dest/WindEngine.dll" "$root/$arch.tex" 2
