@@ -10,6 +10,13 @@ static class PhoneCore
 {
 #if PHONE
     struct Custom { public byte First; public int Last; }
+    // A consumer compiled directly against the old DLLs can supply its own
+    // byte contract, even when the converter never sees this type.
+    struct External : ILBackport.IScalarSnapshot
+    {
+        public int Value;
+        public int WriteScalar(byte[] data, int offset) => ILBackport.Library.StoreScalar(data, offset, Value);
+    }
 #endif
     sealed class Saves : GameUserData
     {
@@ -76,6 +83,9 @@ static class PhoneCore
         var record = new Custom { First = 7, Last = 10 };
         try { Changed(ref record); throw new Exception("unexpected custom layout"); }
         catch (NotSupportedException) { }
+        var external = new External { Value = 42 };
+        int same = external.Value;
+        if (!Changed(ref external) || Changed(ref same)) throw new Exception("external writer");
 #endif
     }
 
@@ -85,6 +95,37 @@ static class PhoneCore
         foreach (var item in (IEnumerable)type.GetField(name, BindingFlags.NonPublic | BindingFlags.Instance).GetValue(owner)) list.Add(item);
         return list;
     }
+
+    static string CacheBytes()
+    {
+        var cache = new RenderConstantCache();
+        var output = new System.Text.StringBuilder();
+        const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
+        void Capture(string name)
+        {
+            var data = (byte[])typeof(RenderConstantCache).GetField("bytes", flags).GetValue(cache);
+            var size = (int)typeof(RenderConstantCache).GetField("length", flags).GetValue(cache);
+            output.AppendLine(name + "=" + BitConverter.ToString(data, 0, size));
+        }
+        ScalarCache.Run(cache, Capture);
+        var item = new ScalarCache.Padded { First = 1, Last = 123 };
+        ScalarCache.Put(cache, item);
+#if PHONE
+        // Set a real padding byte on the rebound CLR. Normal application code
+        // does not need, and on the phone cannot assume, private reflection.
+        object box = item;
+        typeof(ScalarCache.Padded).GetField("<ScalarPadding>2", flags).SetValue(box, (byte)0xED);
+        item = (ScalarCache.Padded)box;
+        if (!cache.Update(ref item) || cache.Update(ref item)) throw new Exception("padding");
+#else
+        System.Runtime.InteropServices.MemoryMarshal.AsBytes(
+            System.Runtime.InteropServices.MemoryMarshal.CreateSpan(ref item, 1))[2] = 0xED;
+        if (!cache.Update(in item) || cache.Update(in item)) throw new Exception("padding");
+#endif
+        Capture("dirty-padding");
+        return output.ToString();
+    }
+
     static string Markdown()
     {
         var type = typeof(UserDataRegistry).Assembly.GetType("WindEngine.UI.Controls.UiMarkdownDocument", true);
@@ -117,7 +158,7 @@ static class PhoneCore
 #endif
             Settings();
             Buffers();
-            string result = Markdown();
+            string result = CacheBytes() + Markdown();
             File.WriteAllBytes(args[0], System.Text.Encoding.UTF8.GetBytes(result));
             Console.WriteLine(result);
             return 0;

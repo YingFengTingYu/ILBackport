@@ -36,7 +36,8 @@ sealed record Profile
             throw new InvalidDataException("LowerInlineIndexes requires strict managed net35 or wp7.");
         if (NoOptimization.Length != 0 && Target != "net35")
             throw new InvalidDataException("NoOptimization requires net35.");
-        if ((LowerFixedByteBuffers || ManagedStreamWindows.Length != 0 || ManagedScalarSnapshots.Length != 0 || RetireAddressHelpers.Length != 0)
+        if ((LowerFixedByteBuffers || ManagedStreamWindows.Length != 0 || ManagedScalarSnapshots.Length != 0 ||
+             ManagedScalarRecords.Length != 0 || RetireAddressHelpers.Length != 0)
             && (result.UnsafeEnabled || Standard || CompatibleOnly))
             throw new InvalidDataException("Managed stream windows, scalar snapshots and address retirement require strict managed net35/wp7.");
         return result;
@@ -60,6 +61,7 @@ sealed record Profile
     public string[] ReadOnlyBytePins { get; init; } = [];
     public string[] ManagedStreamWindows { get; init; } = [];
     public string[] ManagedScalarSnapshots { get; init; } = [];
+    public string[] ManagedScalarRecords { get; init; } = [];
     public string[] RetireAddressHelpers { get; init; } = [];
     public string[] OpaqueTypeKeys { get; init; } = [];
     public bool LowerFixedByteBuffers { get; init; }

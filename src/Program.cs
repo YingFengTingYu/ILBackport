@@ -307,6 +307,7 @@ try
 {
     defaults += DefaultInterfaces.LowerReferences(module, target, profile);
     CallRedirects.Apply(module, target, profile);
+    if (!standard && !target.AllowUnsafe) ScalarRecords.Lower(module, target, profile);
 }
 catch (InvalidDataException error)
 {

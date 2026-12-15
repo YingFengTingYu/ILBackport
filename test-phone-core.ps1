@@ -31,6 +31,19 @@ try {
     Convert-PhoneInput "$cache/markdig/1.6.0/lib/net462/Markdig.dll" "$root/pkg/tools/profiles/markdig.wp7.json"
     Convert-PhoneInput "$cache/nlayer/3.0.0/lib/net8.0/NLayer.dll" "$root/pkg/tools/profiles/nlayer.wp7.json"
     Convert-PhoneInput $Core 'profiles/engine-full.wp7.json'
+    $modern=(New-Item -Type Directory "$root/modern").FullName
+    Copy-Item $Core,"$cache/markdig/1.6.0/lib/net10.0/Markdig.dll","$cache/nlayer/3.0.0/lib/net8.0/NLayer.dll" $modern
+    $csc="$env:ProgramFiles/dotnet/sdk/$(dotnet --version)/Roslyn/bincore/csc.dll"
+    $flags=@($csc,'/nologo','/nostdlib','/noconfig','/optimize+','/unsafe-')
+    $net10=(Get-ChildItem "$env:ProgramFiles/dotnet/packs/Microsoft.NETCore.App.Ref/10.*/ref/net10.0" -Directory | Select-Object -Last 1).FullName
+    $refs=@(Get-ChildItem "$net10/*.dll"|ForEach-Object { "/r:$($_.FullName)" })
+    dotnet @flags @refs /target:library "/r:$modern/WindEngine.dll" "/out:$modern/ScalarCache.dll" tests/native/ScalarCache.cs
+    if ($LASTEXITCODE) {throw 'Scalar caller build'}
+    '{"Target":"wp7","References":["WindEngine"]}'|Set-Content "$root/caller.json"
+    Convert-PhoneInput "$modern/ScalarCache.dll" "$root/caller.json"
+    $generated=(Get-Content "$dest/ScalarCache.dll.report.json" -Raw|ConvertFrom-Json).GeneratedScalarRecords
+    $expected='Constants','Packed','Padded','Pair`1','Sparse' | ForEach-Object {"ScalarCache/$_"}
+    if (Compare-Object $expected $generated) {throw 'Unexpected scalar writers'}
     $all=(Get-ChildItem "$dest/*.dll").BaseName
     dotnet $tool verify $dest $PhoneRefs @all
     if ($LASTEXITCODE) {throw 'SDK check'}
@@ -39,20 +52,14 @@ try {
     & ./rebind-phone.ps1 -Out $copy -Assemblies $all -Cecil "$root/pkg/tools/net10.0/Mono.Cecil.dll"
     $pe="$([Environment]::GetFolderPath('ProgramFilesX86'))/Microsoft SDKs/Windows/v10.0A/bin/NETFX 4.8 Tools/PEVerify.exe"
     if(Test-Path $pe){
-        foreach($name in 'Markdig','WindEngine','ILBackport.PhoneJson','Legacy'){
+        foreach($name in 'Markdig','WindEngine','ILBackport.PhoneJson','Legacy','ScalarCache'){
             & $pe "$copy/$name.dll" /nologo *> "$copy/$name.verify.txt"
             $status=$LASTEXITCODE
             Get-Content "$copy/$name.verify.txt" -First 5
             if ($status) {throw "PEVerify $name"}
         }
     }
-    $modern=(New-Item -Type Directory "$root/modern").FullName
-    Copy-Item $Core,"$cache/markdig/1.6.0/lib/net10.0/Markdig.dll","$cache/nlayer/3.0.0/lib/net8.0/NLayer.dll" $modern
-    $csc="$env:ProgramFiles/dotnet/sdk/$(dotnet --version)/Roslyn/bincore/csc.dll"
-    $flags=@($csc,'/nologo','/nostdlib','/noconfig','/optimize+','/unsafe-')
-    $net10=(Get-ChildItem "$env:ProgramFiles/dotnet/packs/Microsoft.NETCore.App.Ref/10.*/ref/net10.0" -Directory | Select-Object -Last 1).FullName
-    $refs=@(Get-ChildItem "$net10/*.dll"|ForEach-Object { "/r:$($_.FullName)" })
-    dotnet @flags @refs "/r:$modern/WindEngine.dll" "/r:$modern/Markdig.dll" "/out:$modern/Probe.dll" tests/native/PhoneCore.cs
+    dotnet @flags @refs "/r:$modern/WindEngine.dll" "/r:$modern/ScalarCache.dll" "/r:$modern/Markdig.dll" "/out:$modern/Probe.dll" tests/native/PhoneCore.cs
     if ($LASTEXITCODE) {throw 'Modern build'}
     '{"runtimeOptions":{"tfm":"net10.0","framework":{"name":"Microsoft.NETCore.App","version":"10.0.0"}}}'|Set-Content "$modern/Probe.runtimeconfig.json"
     dotnet "$modern/Probe.dll" "$root/base.txt" 10
@@ -60,17 +67,23 @@ try {
     $fx="$env:WINDIR/Microsoft.NET/Framework/v2.0.50727"
     $ref="$([Environment]::GetFolderPath('ProgramFilesX86'))/Reference Assemblies/Microsoft/Framework/v3.5"
     foreach($arch in 'x86','x64'){
-        dotnet @flags "/platform:$arch" /define:PHONE "/r:$fx/mscorlib.dll" "/r:$fx/System.dll" "/r:$ref/System.Core.dll" "/r:$copy/Legacy.dll" "/r:$copy/WindEngine.dll" "/r:$copy/Markdig.dll" "/out:$copy/Probe-$arch.exe" tests/native/PhoneCore.cs
+        dotnet @flags "/platform:$arch" /define:PHONE "/r:$fx/mscorlib.dll" "/r:$fx/System.dll" "/r:$ref/System.Core.dll" "/r:$copy/Legacy.dll" "/r:$copy/WindEngine.dll" "/r:$copy/ScalarCache.dll" "/r:$copy/Markdig.dll" "/out:$copy/Probe-$arch.exe" tests/native/PhoneCore.cs
         if ($LASTEXITCODE) {throw "CLR 2 build $arch"}
         & "$copy/Probe-$arch.exe" "$root/$arch.txt" 2
         if ($LASTEXITCODE -or (Get-FileHash "$root/base.txt").Hash -ne (Get-FileHash "$root/$arch.txt").Hash){throw "CLR 2 run $arch"}
-        "PASS $arch Markdown, URL output, settings rollback, byte windows, matrix and scalar cache"
+        "PASS $arch Markdown, URL output, settings rollback, byte windows, matrix and scalar cache bytes including nonzero padding"
     }
     # Reject a surviving caller of a changed byte& ABI, an unchecked fixed
     # field, and a thread priority setter with no platform fallback.
     $bad=(New-Item -Type Directory "$root/negative").FullName
     Copy-Item "$dest/Legacy.dll" $bad
+    Copy-Item "$dest/WindEngine.dll" $bad
     $cases=@(
+        @('GenericPadding', 'using WindEngine.Graphics.Rendering; public struct Packet<T> where T:unmanaged {public byte Flag; public T Payload;} public static class Sample {public static bool Use(RenderConstantCache c, Packet<int> value) => c.Update(in value);}', '{"Target":"wp7","References":["WindEngine"]}', 'padding requires'),
+        @('Overlap', 'using System.Runtime.InteropServices; [StructLayout(LayoutKind.Explicit)] public struct Sample { [FieldOffset(0)] public int A; [FieldOffset(1)] public byte B; }','{"Target":"wp7","ManagedScalarRecords":["Sample"]}', 'overlapping'),
+        @('Reference', 'public struct Sample { public string Name; }','{"Target":"wp7","ManagedScalarRecords":["Sample"]}', 'value type'),
+        @('Auto', 'using System.Runtime.InteropServices; [StructLayout(LayoutKind.Auto)] public struct Sample { public int A; }','{"Target":"wp7","ManagedScalarRecords":["Sample"]}', 'sequential or explicit'),
+        @('Address', 'public struct Sample { public System.IntPtr Ptr; }','{"Target":"wp7","ManagedScalarRecords":["Sample"]}', 'fixed-width'),
         @('Caller', 'using System; using System.IO; using System.Runtime.InteropServices; public class Sample { MemoryStream s = new(); public void Store(ref byte b,int n) { s.Read(MemoryMarshal.CreateSpan(ref b,n)); } public void Call(ref byte x) => Store(ref x,1); }', '{"Target":"wp7","ManagedStreamWindows":["System.Void Sample::Store(System.Byte&,System.Int32)"]}', 'unreferenced byte stream wrapper'),
         @('Fixed', 'public unsafe struct Sample { fixed byte f[4]; public byte Read(int x) => f[x + 1]; }', '{"Target":"wp7","LowerFixedByteBuffers":true}', 'Unproven fixed buffer index'),
         @('Priority', 'using System.Threading; public static class Sample { public static void Set(Thread t) => t.Priority=ThreadPriority.Normal; }', '{"Target":"wp7"}', 'blocked directly')
@@ -79,7 +92,7 @@ try {
         $name,$source,$profileJson,$reason=$case
         $source|Set-Content "$root/$name.cs"
         $profileJson|Set-Content "$root/$name.json"
-        dotnet @flags @refs /unsafe+ /target:library "/out:$root/$name.dll" "$root/$name.cs"
+        dotnet @flags @refs /unsafe+ /target:library "/r:$modern/WindEngine.dll" "/out:$root/$name.dll" "$root/$name.cs"
         if($LASTEXITCODE){throw "Negative input build $name"}
         dotnet $tool "$root/$name.dll" $bad $PhoneRefs $PhoneRefs "$root/$name.json" *> "$root/$name.log"
         if(!$LASTEXITCODE -or (Test-Path "$bad/$name.dll") -or !(Select-String "$root/$name.log" -Pattern $reason)){
