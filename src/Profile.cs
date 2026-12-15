@@ -10,8 +10,11 @@ sealed record PointerSubset
     public Dictionary<string, string> Redirect { get; init; } = [];
 }
 
+sealed record PackageAsset(string Id, string Version, string Asset);
+
 sealed record Profile
 {
+    public PackageAsset? PackageInput { get; init; }
     [JsonIgnore] public bool InferManaged { get; init; }
     [JsonIgnore] public ManagedViewPlan? InferredViews { get; init; }
     public bool? AllowUnsafe { get; init; }

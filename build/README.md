@@ -1,6 +1,6 @@
 # ILBackport.Build
 
-Build a .NET Framework 3.5 copy of a .NET 10 class library. The converter runs after the normal build and rewrites supported IL and framework calls for CLR 2. Your existing .NET 10 output stays in place.
+Build a .NET Framework 3.5 or Windows Phone 7.1 copy of a .NET 10 class library. The converter runs after the normal build and rewrites supported IL and framework calls. Your existing .NET 10 output stays in place.
 
 **Preview for Windows.** Install the .NET 10 SDK, enable .NET Framework 3.5, and install the 3.5 reference assemblies on the build machine. The target machine needs .NET Framework 3.5.
 
@@ -13,7 +13,7 @@ Run `dotnet new classlib -n Scores -f net10.0`. Add the following inside the `Pr
   <ILBackportTarget>net35</ILBackportTarget>
 </PropertyGroup>
 <ItemGroup>
-  <PackageReference Include="ILBackport.Build" Version="0.1.0-preview.21" PrivateAssets="all" />
+  <PackageReference Include="ILBackport.Build" Version="0.1.0-preview.22-local" PrivateAssets="all" />
 </ItemGroup>
 ```
 
@@ -76,7 +76,7 @@ Use `tools/profiles/json-net35` with the native-span desktop runtime and net462 
 
 For a trusted local binary relay, add `tools/net35/ILBackport.WebSockets.dll` to the native desktop project's `ILBackportSupport` items and list `ILBackport.WebSockets` under profile `References`. This optional client accepts plain `ws://` only. Messages are unencrypted. It supports one receive and one complete binary send at a time, up to 1 MiB per message. Cancellation closes the connection. Text, TLS, authentication, proxy settings, extensions and a general close API are unavailable. Use a separate modern transport for Internet services.
 
-## Windows Phone 7.1 (experimental CLI)
+## Phone file access and host visibility
 
 For packaged resources, have the host open a fresh seekable stream per request. The phone SDK does not provide a desktop application directory. If a library also contains a filesystem fallback, these optional profile entries let the same assembly run with either a stream provider or an explicitly mounted directory.
 
@@ -93,7 +93,28 @@ The handle mapping supports borrowing a readable, seekable FileStream for synchr
 
 `InternalsVisibleTo` adds friend attributes only to strict unsigned net35 or WP7 output. Specify simple assembly names and only grant access to trusted hosts. Leave the option out if the host uses public APIs.
 
-Use `GeneratePathProperty="true"` on the private package reference and leave `ILBackportTarget` unset. The package exposes the CLI at `$(PkgILBackport_Build)/tools/net10.0/ILBackport.dll`. The automatic target remains specific to .NET Framework 3.5.
+## Windows Phone 7.1
+
+For a `net10.0` class library, use the same private package reference as above and set `<ILBackportTarget>wp7</ILBackportTarget>`. Set `WP71ReferenceAssemblies` to the SDK reference directory or pass `-p:PhoneRefs=...` to the build. The SDK is supplied separately. The example produces a verified set of assemblies under `bin/Release/ilbackport/net10.0/wp7/Scores`. Use the files listed in `references.txt` after a successful build.
+
+A host that targets `wp71` directly can instead set the same property and private package reference in the host. Keep its SDK and platform settings and reference one modern library like this.
+
+```xml
+<ItemGroup>
+  <ProjectReference Include="../Scores/Scores.csproj" ReferenceOutputAssembly="false"
+                    BuildReference="false" SkipGetTargetFrameworkProperties="true" />
+</ItemGroup>
+```
+
+The package builds the library under the host's intermediate directory. Only the converted copy grants the host assembly access to its internals. References propagate to consumers of the host. Use this option with a trusted host. The normal library build remains independent of the phone target.
+
+The tool follows project references and restored runtime assets for the active framework. It uses bundled contracts for supported library versions and rejects missing or conflicting inputs. The host and library both require safe output. The converter infers supported allocation, byte-window, fixed-call and view patterns. Unverified pointer operations, escapes and unsupported APIs fail the build. The log identifies the failing conversion. When a compatibility report is available, it is saved as `failed.report.json`. Each successful conversion checks the SDK references. Cache reuse checks content hashes of inputs, tools and outputs.
+
+Use `ILBackportProfile` for additional mappings in a complete WP7 conversion and `ILBackportSupport` for extra target DLLs. The MSBuild path rejects partial selection, omitted members and replacement exception bodies. Check the CLI section for explicit subset experiments.
+
+### Manual CLI usage
+
+Use `GeneratePathProperty="true"` on the private package reference and leave `ILBackportTarget` unset. The package exposes the CLI at `$(PkgILBackport_Build)/tools/net10.0/ILBackport.dll`.
 
 Copy the DLLs from `tools/wp7` into a new output directory. Use a directory of Windows Phone 7.1 SDK reference assemblies for both reference arguments. The SDK is not included.
 
@@ -101,7 +122,7 @@ Copy the DLLs from `tools/wp7` into a new output directory. Use a directory of W
 dotnet "$package/tools/net10.0/ILBackport.dll" $inputDll $output $phoneRefs $phoneRefs wp7
 ```
 
-Supply a JSON profile in place of `wp7` to opt into dependency mappings. The phone folder contains the array-backed compatibility runtime, restricted PNG and Zstandard decoders and unsigned subsets of SharpZipLib, StbImageSharp and StbTrueTypeSharp. These subsets do not implement the full upstream APIs. Pointer conversion requires explicit profiles and a compatible caller and callee. Verify application behavior on the intended runtime. Include the runtime license and the notices from `tools/wp7` when redistributing.
+Supply a JSON profile in place of `wp7` to opt into dependency mappings. Append `--infer-managed` for the same managed IL analysis used by the automatic target. The phone folder contains the array-backed compatibility runtime, restricted PNG and Zstandard decoders and unsigned subsets of SharpZipLib, StbImageSharp and StbTrueTypeSharp. These subsets do not implement the full upstream APIs. The automatic target rejects unresolved calls to those libraries. Verify application behavior on the intended runtime. Include the runtime license and the notices from `tools/wp7` when redistributing.
 
 For WP7 and managed net35, `"LowerInlineIndexes": true` in a strict producer profile changes the binary interface of supported inline arrays. A forwarding method `Span<int> Edit()` becomes `int Edit(int index)` and `void Edit(int index, int value)`. Read-only views have only a getter. Both access the original fields with bounds checks. Compile callers against the new signatures or convert them with the producer in `References`. Converted callers can use single-assignment local views, simple indexing, lengths, empty checks and simple slices. Escaping views are rejected. See `SpanReturns` for the retained getters.
 

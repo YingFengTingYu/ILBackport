@@ -5,13 +5,15 @@
     <ILBackportClrDir Condition="'$(ILBackportClrDir)' == ''">$(WINDIR)\Microsoft.NET\Framework\v2.0.50727</ILBackportClrDir>
     <ILBackportRefDir Condition="'$(ILBackportRefDir)' == ''">$(MSBuildProgramFiles32)\Reference Assemblies\Microsoft\Framework\v3.5</ILBackportRefDir>
     <_ILBackportTools>$(MSBuildThisFileDirectory)..\tools</_ILBackportTools>
+    <_ILBackportTargets>$(MSBuildThisFileFullPath)</_ILBackportTargets>
+    <PhoneRefs Condition="'$(PhoneRefs)' == ''">$(WP71ReferenceAssemblies)</PhoneRefs>
     <_ILBackportDotnet Condition="'$(DotNetHostPath)' != ''">$(DotNetHostPath)</_ILBackportDotnet>
     <_ILBackportDotnet Condition="'$(_ILBackportDotnet)' == ''">dotnet</_ILBackportDotnet>
   </PropertyGroup>
   <Target Name="ILBackportConvert" AfterTargets="Build"
-          Condition="'$(ILBackportTarget)' != '' and '$(DesignTimeBuild)' != 'true' and '$(IsCrossTargetingBuild)' != 'true' and
+          Condition="'$(ILBackportTarget)' != '' and '$(ILBackportTarget)' != 'wp7' and '$(DesignTimeBuild)' != 'true' and '$(IsCrossTargetingBuild)' != 'true' and
                      ('$(TargetFrameworks)' == '' or '$(TargetFramework)' == 'net10.0' or '$(TargetFramework)' == 'net10.0-windows')">
-    <Error Condition="'$(ILBackportTarget)' != 'net35'" Text="ILBackport.Build supports net35 only." />
+    <Error Condition="'$(ILBackportTarget)' != 'net35'" Text="ILBackport.Build supports net35 and wp7." />
     <Error Condition="'$(TargetFramework)' != 'net10.0' and '$(TargetFramework)' != 'net10.0-windows'"
            Text="Expected a net10.0 or net10.0-windows input, got $(TargetFramework)." />
     <Error Condition="'$(ILBackportAllowUnsafe)' != '' and '$(ILBackportAllowUnsafe)' != 'true' and '$(ILBackportAllowUnsafe)' != 'false'"
@@ -26,5 +28,70 @@
     </ItemGroup>
     <Exec WorkingDirectory="$(MSBuildProjectDirectory)"
           Command="&quot;$(_ILBackportDotnet)&quot; &quot;$(_ILBackportTools)\net10.0\ILBackport.dll&quot; build35 &quot;$(TargetPath)&quot; &quot;$(ILBackportProfile)&quot; &quot;$(ILBackportClrDir)&quot; &quot;$(ILBackportRefDir)&quot; $(_ILBackportUnsafe) @(ILBackportSupport->'&quot;--support=%(FullPath)&quot;', ' ') @(_ILBackportProject->'&quot;%(FullPath)&quot;', ' ')" />
+  </Target>
+
+  <!-- A wp71 host can consume a modern build-only ProjectReference. The
+       nested build imports this file without editing the library project. -->
+  <Target Name="ILBackportPhoneHost" BeforeTargets="ResolveAssemblyReferences"
+          Condition="'$(ILBackportTarget)' == 'wp7' and '$(TargetFramework)' == 'wp71' and '$(DesignTimeBuild)' != 'true'">
+    <ItemGroup>
+      <_PhoneInput Include="@(ProjectReference)" Condition="'%(ProjectReference.ReferenceOutputAssembly)' == 'false' and '%(ProjectReference.BuildReference)' == 'false'" />
+    </ItemGroup>
+    <Error Condition="'@(_PhoneInput->Count())' != '1'" Text="Expected one build-only modern ProjectReference (ReferenceOutputAssembly=false and BuildReference=false)." />
+    <Error Condition="!Exists('$(PhoneRefs)/mscorlib.dll')" Text="Set PhoneRefs or WP71ReferenceAssemblies to the WP7.1 SDK reference directory." />
+    <Error Condition="'$(ILBackportAllowUnsafe)' != '' and '$(ILBackportAllowUnsafe)' != 'false'" Text="WP7 requires safe IL." />
+    <PropertyGroup>
+      <_PhoneStage>$([System.IO.Path]::GetFullPath('$(IntermediateOutputPath)ilbackport', '$(MSBuildProjectDirectory)'))</_PhoneStage>
+      <_PhoneSdk>$([System.IO.Path]::GetFullPath('$(PhoneRefs)', '$(MSBuildProjectDirectory)'))</_PhoneSdk>
+      <_PhoneOverrides Condition="'$(ILBackportProfile)' != ''">"-p:ILBackportProfile=$([System.IO.Path]::GetFullPath('$(ILBackportProfile)', '$(MSBuildProjectDirectory)'))"</_PhoneOverrides>
+      <_PhoneOverrides Condition="'@(ILBackportSupport)' != ''">$(_PhoneOverrides) "-p:_PhoneSupportList=$(_PhoneStage)/support.txt"</_PhoneOverrides>
+    </PropertyGroup>
+    <WriteLinesToFile Condition="'@(ILBackportSupport)' != ''" File="$(_PhoneStage)/support.txt"
+                      Lines="@(ILBackportSupport->'%(FullPath)')" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <Exec WorkingDirectory="$(MSBuildProjectDirectory)" StdOutEncoding="UTF-8" StdErrEncoding="UTF-8"
+          Command="&quot;$(_ILBackportDotnet)&quot; build &quot;%(_PhoneInput.FullPath)&quot; -c &quot;$(Configuration)&quot; -f net10.0 --artifacts-path &quot;$(_PhoneStage)/modern&quot; &quot;-p:CustomAfterMicrosoftCommonTargets=$(_ILBackportTargets)&quot; &quot;-p:_ILBackportEntry=%(_PhoneInput.FullPath)&quot; -p:ILBackportTarget=wp7 &quot;-p:_ILBackportHost=$(AssemblyName)&quot; &quot;-p:PhoneRefs=$(_PhoneSdk)&quot; &quot;-p:ILBackportOutput=$(_PhoneStage)/phone&quot; $(_PhoneOverrides)" />
+    <ReadLinesFromFile File="$(_PhoneStage)/phone/references.txt">
+      <Output TaskParameter="Lines" ItemName="_ILBackportPhoneFiles" />
+    </ReadLinesFromFile>
+    <Error Condition="'@(_ILBackportPhoneFiles)' == ''" Text="Missing converted phone references." />
+    <ItemGroup>
+      <Reference Include="@(_ILBackportPhoneFiles->'$(_PhoneStage)/phone/%(Identity)')" Private="true" />
+    </ItemGroup>
+  </Target>
+
+  <!-- Expose the verified closure to projects which reference the phone host.
+       MSBuild uses this same item list for Build and GetTargetPath. -->
+  <Target Name="ILBackportPhoneOutputs" AfterTargets="GetTargetPathWithTargetPlatformMoniker"
+          DependsOnTargets="ILBackportPhoneHost"
+          Condition="'$(ILBackportTarget)' == 'wp7' and '$(TargetFramework)' == 'wp71' and '$(DesignTimeBuild)' != 'true'">
+    <ItemGroup>
+      <TargetPathWithTargetPlatformMoniker Include="@(_ILBackportPhoneFiles->'$(_PhoneStage)/phone/%(Identity)')">
+        <TargetFrameworkIdentifier>$(TargetFrameworkIdentifier)</TargetFrameworkIdentifier>
+        <TargetFrameworkVersion>$(TargetFrameworkVersion)</TargetFrameworkVersion>
+        <TargetPlatformMoniker>$(TargetPlatformMoniker)</TargetPlatformMoniker>
+      </TargetPathWithTargetPlatformMoniker>
+    </ItemGroup>
+  </Target>
+
+  <Target Name="ILBackportConvertPhone" AfterTargets="Build"
+          Condition="'$(ILBackportTarget)' == 'wp7' and '$(TargetFramework)' != 'wp71' and '$(DesignTimeBuild)' != 'true' and
+                     '$(IsCrossTargetingBuild)' != 'true' and ('$(TargetFrameworks)' == '' or '$(TargetFramework)' == 'net10.0') and
+                     ('$(_ILBackportEntry)' == '' or '$(_ILBackportEntry)' == '$(MSBuildProjectFullPath)')">
+    <Error Condition="'$(TargetFramework)' != 'net10.0'" Text="Expected a net10.0 input for wp7." />
+    <Error Condition="'$(PhoneRefs)' == ''" Text="Set PhoneRefs or WP71ReferenceAssemblies for wp7." />
+    <Error Condition="'$(ILBackportAllowUnsafe)' != '' and '$(ILBackportAllowUnsafe)' != 'false'" Text="WP7 requires safe IL." />
+    <PropertyGroup>
+      <ILBackportProfile Condition="'$(ILBackportProfile)' == ''">wp7</ILBackportProfile>
+      <ILBackportOutput Condition="'$(ILBackportOutput)' == ''">-</ILBackportOutput>
+      <_ILBackportFriend Condition="'$(_ILBackportHost)' != ''">"--host=$(_ILBackportHost)"</_ILBackportFriend>
+    </PropertyGroup>
+    <ReadLinesFromFile Condition="'$(_PhoneSupportList)' != ''" File="$(_PhoneSupportList)">
+      <Output TaskParameter="Lines" ItemName="ILBackportSupport" />
+    </ReadLinesFromFile>
+    <ItemGroup>
+      <_PhoneProject Include="@(ReferenceCopyLocalPaths)" Condition="'%(ReferenceCopyLocalPaths.ReferenceSourceTarget)' == 'ProjectReference' and '%(ReferenceCopyLocalPaths.Extension)' == '.dll' and '%(ReferenceCopyLocalPaths.Culture)' == ''" />
+    </ItemGroup>
+    <Exec WorkingDirectory="$(MSBuildProjectDirectory)" StdOutEncoding="UTF-8" StdErrEncoding="UTF-8"
+          Command="&quot;$(_ILBackportDotnet)&quot; &quot;$(_ILBackportTools)\net10.0\ILBackport.dll&quot; buildwp7 &quot;$(TargetPath)&quot; &quot;$(ProjectAssetsFile)&quot; &quot;$(TargetFramework)&quot; &quot;$(PhoneRefs)&quot; &quot;$(ILBackportOutput)&quot; &quot;$(ILBackportProfile)&quot; $(_ILBackportFriend) @(ILBackportSupport->'&quot;--support=%(FullPath)&quot;', ' ') @(_PhoneProject->'&quot;%(FullPath)&quot;', ' ')" />
   </Target>
 </Project>

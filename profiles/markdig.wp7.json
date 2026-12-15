@@ -1,5 +1,6 @@
 {
   "Target": "wp7",
+  "PackageInput": { "Id": "Markdig", "Version": "1.6.0", "Asset": "lib/net462/Markdig.dll" },
   "LowerFixedByteBuffers": true,
   "CompatibleOnly": false,
   "DropResources": false,

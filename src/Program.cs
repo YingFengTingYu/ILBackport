@@ -1,9 +1,10 @@
 using Mono.Cecil;
 
-if (args is ["build35", .. var request]) return Build35.Run(request, ConvertAssembly);
+if (args is ["build35", .. var request]) return Build35.Run(request, a => ConvertAssembly(a));
+if (args is ["buildwp7", .. var phone]) return BuildPhone.Run(phone, ConvertAssembly);
 return ConvertAssembly(args);
 
-static int ConvertAssembly(string[] args)
+static int ConvertAssembly(string[] args, Profile? supplied = null)
 {
 
 if (args is ["verify", var directory, var framework, .. var assemblies] && assemblies.Length > 0)
@@ -39,7 +40,7 @@ if (args.Length != 5)
 }
 var (file, output, clr, refs) = (args[0], args[1], args[2], args[3]);
 Profile profile;
-try { profile = (Profile.Load(args[4]) with { InferManaged = infer }).WithPolicy(policy); }
+try { profile = ((supplied ?? Profile.Load(args[4])) with { InferManaged = infer }).WithPolicy(policy); }
 catch (Exception ex) when (ex is InvalidDataException or FormatException)
 { Console.Error.WriteLine(ex.Message); return 1; }
 if (profile.Target is not ("net35" or "wp7" or "netstandard2.0" or "netstandard2.1")) throw new InvalidDataException(profile.Target);

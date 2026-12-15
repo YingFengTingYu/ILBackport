@@ -1,26 +1,25 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using Mono.Cecil;
+using static BuildCache;
 
-// Each project publishes its own closed set. A modern project reference is
-// accepted only with a successful conversion of the same bytes and toolchain.
-static class Build35
+static class BuildCache
 {
-    sealed record Stamp(string Source, string Tool, Dictionary<string, string> Inputs, Dictionary<string, string> Outputs);
+    internal sealed record Stamp(string Source, string Tool, Dictionary<string, string> Inputs, Dictionary<string, string> Outputs);
 
-    static string Hash(string path)
+    internal static string Hash(string path)
     {
         using var file = File.OpenRead(path);
         return Convert.ToHexString(SHA256.HashData(file));
     }
 
-    static string Output(string source)
+    internal static string Output(string source, string target = "net35")
     {
         var directory = new DirectoryInfo(Path.GetDirectoryName(source)!);
-        return Path.Combine(directory.Parent!.FullName, "ilbackport", directory.Name, "net35", Path.GetFileNameWithoutExtension(source));
+        return Path.Combine(directory.Parent!.FullName, "ilbackport", directory.Name, target, Path.GetFileNameWithoutExtension(source));
     }
 
-    static Stamp? Read(string directory)
+    internal static Stamp? Read(string directory)
     {
         var path = Path.Combine(directory, "build.json");
         if (!File.Exists(path)) return null;
@@ -28,7 +27,7 @@ static class Build35
         catch (JsonException) { return null; }
     }
 
-    static bool Matches(Dictionary<string, string> hashes, string? directory = null) =>
+    internal static bool Matches(Dictionary<string, string> hashes, string? directory = null) =>
         hashes.Count > 0 && hashes.All(pair =>
         {
             if (directory != null && Path.GetFileName(pair.Key) != pair.Key) return false;
@@ -36,6 +35,12 @@ static class Build35
             return File.Exists(path) && Hash(path) == pair.Value;
         });
 
+}
+
+// Each project publishes its own closed set. A modern project reference is
+// accepted only with a successful conversion of the same bytes and toolchain.
+static class Build35
+{
     public static int Run(string[] args, Func<string[], int> convert)
     {
         if (args.Length < 4) return 2;

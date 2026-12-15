@@ -1,5 +1,6 @@
 {
   "Target": "wp7",
+  "PackageInput": { "Id": "NLayer", "Version": "3.0.0", "Asset": "lib/net8.0/NLayer.dll" },
   "CompatibleOnly": false,
   "DropResources": false,
   "Types": {
