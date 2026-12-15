@@ -336,13 +336,14 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
                 }
                 string key = owner.DeclaringType.FullName + "::" + owner.Name;
                 bool write = profile.WriteBackCasts.Contains(key);
-                if (!target.AllowUnsafe && (write || profile.CopyCasts.Contains(key)) &&
-                    PackedProjection(owner, ins, bytes, write, profile.CopyCasts.Contains(key)))
+                bool copy = profile.CopyCasts.Contains(key) || profile.InferredViews?.Snapshots.Contains(ins) == true;
+                if (!target.AllowUnsafe && (write || copy) &&
+                    PackedProjection(owner, ins, bytes, write, copy))
                 {
                     Changes++;
                     continue;
                 }
-                if (write || profile.CopyCasts.Contains(key))
+                if (write || copy)
                 {
                     // CopyCasts selects a name, so it may also match overloads with
                     // an open element type. The float snapshot rule cannot prove

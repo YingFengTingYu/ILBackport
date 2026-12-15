@@ -461,7 +461,8 @@ static partial class InlineArrays
         {
             if (wrappers.ContainsKey(method) || i.Operand is not GenericInstanceMethod spec) continue;
             if (spec.Name == "Cast" && spec.DeclaringType.FullName == "System.Runtime.InteropServices.MemoryMarshal" &&
-                profile.CopyCasts.Contains(type.FullName + "::" + method.Name) &&
+                (profile.CopyCasts.Contains(type.FullName + "::" + method.Name) ||
+                    profile.InferredViews?.Snapshots.Contains(i) == true) &&
                 spec.GenericArguments[1] is TypeDefinition dst && buffers.TryGetValue(dst, out var fields))
             {
                 Pack(method, i, spec, fields);

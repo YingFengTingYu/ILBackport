@@ -10,7 +10,7 @@ static class ScopedStreams
 
     // Accept the receiver of a length, copy or comparison only when no
     // operand above it can capture the span on the evaluation stack.
-    static bool ReadsOnly(MethodDefinition method)
+    internal static bool ReadsOnly(MethodDefinition method)
     {
         if (!method.HasBody || method.IsVirtual || method.Parameters.Count != 1 ||
             method.ReturnType.MetadataType != MetadataType.Boolean || !IsReadOnlySpan(method.Parameters[0].ParameterType) ||

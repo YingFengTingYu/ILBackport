@@ -73,7 +73,8 @@ public static class StorageProbe
         catch (ObjectDisposedException) { }
         var checker = new Checker(new byte[] { 4, 3, 2, 1 });
         if (!checker.Forward(0x01020304) || checker.Forward(7)) return 3;
-        Console.WriteLine("PASS array aliasing, disposal and generic scalar reads");
+        if (DetectedViews.Check() != 0) return 4;
+        Console.WriteLine("PASS array aliasing, disposal, scalar reads, grouped reads and projected writes");
         return 0;
     }
 }

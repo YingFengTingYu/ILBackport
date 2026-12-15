@@ -190,6 +190,7 @@ sealed class Compatibility(ModuleDefinition module, Target target, HashSet<TypeR
             profile.InferNativeInlineBorrows, InlineBorrows = inlineBorrows,
             profile.PruneIntrinsicHelpers, HardwareGuards = guards,
             profile.InferManaged, profile.ArrayBuffers, profile.CopyCasts, profile.ManagedPrimitiveViews, profile.ManagedPackedRecords,
+            SnapshotSites = profile.InferredViews?.SnapshotSites, ProjectionSites = profile.InferredViews?.ProjectionSites,
             profile.ManagedStreamWindows, profile.ManagedScalarSnapshots, profile.RetireAddressHelpers, profile.OpaqueTypeKeys, profile.LowerFixedByteBuffers,
             profile.ManagedScalarRecords, GeneratedScalarRecords = ScalarRecords.Report(module),
             ScalarSpecializations = scalarSpecializations,

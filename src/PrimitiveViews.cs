@@ -8,19 +8,21 @@ sealed partial class Rewriter
     public void LowerPrimitiveViews()
     {
         if (profile.ManagedPackedRecords.Length != 0) BindPackedRecords();
-        if (profile.ManagedPrimitiveViews.Length == 0) return;
+        if (profile.ManagedPrimitiveViews.Length == 0 && profile.InferredViews == null) return;
+        var inferred = profile.InferredViews?.Projected;
         var pending = profile.ManagedPrimitiveViews.ToHashSet(StringComparer.Ordinal);
         foreach (var method in module.GetTypes().SelectMany(t => t.Methods).Where(m => m.HasBody))
         {
             string key = method.DeclaringType.FullName + "::" + method.Name;
-            if (!profile.ManagedPrimitiveViews.Contains(key) && !profile.ManagedPrimitiveViews.Contains(method.FullName))
-                continue;
+            bool explicitMethod = profile.ManagedPrimitiveViews.Contains(key) || profile.ManagedPrimitiveViews.Contains(method.FullName);
+            if (!explicitMethod && (inferred == null || !method.Body.Instructions.Any(inferred.Contains))) continue;
             int before = Changes;
-            LowerPrimitiveViews(method);
+            LowerPrimitiveViews(method, explicitMethod ? null : inferred);
             if (Changes == before) continue;
             pending.Remove(key);
             pending.Remove(method.FullName);
         }
+        if (inferred is { Count: > 0 }) throw new InvalidDataException("Unlowered projected access: " + inferred.First());
         if (pending.Count != 0) throw new InvalidDataException("Unmatched ManagedPrimitiveViews: " + string.Join(", ", pending));
     }
 
@@ -28,9 +30,9 @@ sealed partial class Rewriter
 
     // A verifiable four-instruction wrapper over the readonly indexer. Do
     // not bypass arbitrary user code, static initialization or virtual calls.
-    bool ReadForwarder(GenericInstanceMethod call)
+    internal static bool ReadForwarder(GenericInstanceMethod call)
     {
-        if (call.GenericArguments.Count != 1 || !ViewElement(call.GenericArguments[0]) ||
+        if (call.GenericArguments.Count != 1 ||
             call.ElementMethod is not MethodDefinition { IsStatic: true, HasBody: true } method ||
             method.DeclaringType.HasGenericParameters || method.DeclaringType.Methods.Any(m => m.IsConstructor && m.IsStatic) ||
             method.IsSynchronized || method.Body.HasExceptionHandlers || method.Parameters.Count != 2 ||
@@ -46,7 +48,7 @@ sealed partial class Rewriter
             ops[3].OpCode.Code == Code.Ret;
     }
 
-    void LowerPrimitiveViews(MethodDefinition method)
+    void LowerPrimitiveViews(MethodDefinition method, HashSet<Instruction>? inferred)
     {
         var body = method.Body;
         var edits = new Dictionary<Instruction, MethodReference?>();
@@ -78,7 +80,8 @@ sealed partial class Rewriter
         }
         foreach (var i in body.Instructions)
         {
-            if (i.OpCode.Code != Code.Call || i.Operand is not MethodReference call) continue;
+            if (i.OpCode.Code != Code.Call || i.Operand is not MethodReference call ||
+                inferred != null && !inferred.Contains(i)) continue;
             if (call is GenericInstanceMethod projection && call.Name is "AsBytes" or "Cast" &&
                 call.DeclaringType.FullName == "System.Runtime.InteropServices.MemoryMarshal")
             {
@@ -102,7 +105,7 @@ sealed partial class Rewriter
                 edits.Add(i, Helper(readOnly ? "ReadOnlyElementAt" : "ElementAt", item));
                 Trace(i, item, readOnly);
             }
-            else if (call is GenericInstanceMethod forward && ReadForwarder(forward))
+            else if (call is GenericInstanceMethod forward && ReadForwarder(forward) && ViewElement(forward.GenericArguments[0]))
             {
                 var item = forward.GenericArguments[0];
                 if (!Access(i.Next, item, false) || OtherEntry(body, i.Next)) throw Fail(i);
@@ -113,6 +116,7 @@ sealed partial class Rewriter
         foreach (var (variable, type) in locals) variable.VariableType = type;
         foreach (var (i, replacement) in edits)
         {
+            profile.InferredViews?.Projected.Remove(i);
             if (fields.TryGetValue(i, out int offset))
             {
                 i.OpCode = OpCodes.Ldc_I4;

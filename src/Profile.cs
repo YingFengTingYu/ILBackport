@@ -13,6 +13,7 @@ sealed record PointerSubset
 sealed record Profile
 {
     [JsonIgnore] public bool InferManaged { get; init; }
+    [JsonIgnore] public ManagedViewPlan? InferredViews { get; init; }
     public bool? AllowUnsafe { get; init; }
     [JsonIgnore] public bool Standard => Target is "netstandard2.0" or "netstandard2.1";
     [JsonIgnore] public bool ManagedAddresses => PointerSubset != null || FixedCalls.Length != 0 ||

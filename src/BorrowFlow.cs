@@ -6,7 +6,10 @@ static partial class InlineArrays
     // A borrowed span, the address of a span variable, and an address into
     // the underlying elements have different legal uses. Track each until
     // the value is consumed. No proof relies on a callee returning void.
-    sealed class BorrowFlow(Profile profile, BorrowReport report)
+    enum ViewMode { Borrow, ReadOnlyGroup, Projected }
+
+    sealed class BorrowFlow(Profile profile, BorrowReport report, ViewMode mode = ViewMode.Borrow,
+        HashSet<Instruction>? projectedAccesses = null)
     {
         enum Kind : byte { Plain, View, Slot, Element }
 
@@ -17,13 +20,17 @@ static partial class InlineArrays
         readonly Queue<MethodDefinition> pending = new();
         readonly HashSet<MethodDefinition> queued = [];
         readonly Dictionary<MethodDefinition, string> paths = [];
+        readonly Dictionary<TypeDefinition, MethodDefinition[]> delegates = [];
 
         void Schedule(MethodDefinition m)
         {
             if (queued.Add(m)) pending.Enqueue(m);
         }
 
-        public void Verify(IEnumerable<BorrowSite> sites)
+        public void Verify(IEnumerable<BorrowSite> sites) =>
+            Verify(sites.Select(s => (s.Caller, s.Call)));
+
+        public void Verify(IEnumerable<(MethodDefinition Caller, Instruction Call)> sites)
         {
             foreach (var group in sites.GroupBy(s => s.Caller))
             {
@@ -52,7 +59,8 @@ static partial class InlineArrays
         }
 
         InvalidDataException Reject(MethodDefinition m, Instruction i, string reason) =>
-            new("Unproven inline borrow: " + reason + " in " + paths[m] + " at " + i);
+            new((mode == ViewMode.Borrow ? "Unproven inline borrow" : "Unproven " + mode + " view") +
+                ": " + reason + " in " + paths[m] + " at " + i);
 
         static bool Span(TypeReference t) => t is GenericInstanceType view &&
             view.ElementType.FullName is SpanName or ReadName;
@@ -95,13 +103,57 @@ static partial class InlineArrays
         {
             if (sources.TryGetValue(m, out var sites) && sites.Contains(site))
             {
-                if (args.Any(k => k != Kind.Plain)) throw Reject(m, site, "borrow through an alias");
+                if (args.Any(k => k != Kind.Plain) && !(mode == ViewMode.Projected && args is [Kind.View]))
+                    throw Reject(m, site, "borrow through an alias");
                 return call.ReturnType is ByReferenceType ? Kind.Element : Kind.View;
             }
             if (args.All(k => k == Kind.Plain)) return Kind.Plain;
-            if (site.OpCode.Code != Code.Call || profile.RedirectCalls.ContainsKey(call.GetElementMethod().FullName))
+            if (mode == ViewMode.Projected && site.OpCode.Code == Code.Callvirt &&
+                call is MethodDefinition { Name: "Invoke", ReturnType.MetadataType: MetadataType.Void,
+                    DeclaringType.BaseType.FullName: "System.MulticastDelegate" } invoke && args[0] == Kind.Plain)
+            {
+                foreach (var handler in DelegateTargets(m, site, invoke))
+                    Pass(m, site, handler, handler.HasThis ? args : args[1..]);
+                return Kind.Plain;
+            }
+            if (site.OpCode.Code != Code.Call && !(mode != ViewMode.Borrow && site.OpCode.Code == Code.Callvirt &&
+                call is MethodDefinition { IsVirtual: false }) || profile.RedirectCalls.ContainsKey(call.GetElementMethod().FullName))
                 throw Reject(m, site, "indirect or redirected call");
-            if (SpanCall(m, call, args) is { } result) return result;
+            if (mode == ViewMode.Projected && call is GenericInstanceMethod forward && Rewriter.ReadForwarder(forward))
+            {
+                projectedAccesses!.Add(site);
+                return Kind.Element;
+            }
+            if (mode == ViewMode.Projected && call is { Name: "ReverseEndianness", HasThis: false,
+                    DeclaringType.FullName: "System.Buffers.Binary.BinaryPrimitives",
+                    ReturnType.MetadataType: MetadataType.Void } && call.DeclaringType.Scope is AssemblyNameReference &&
+                call.Parameters is [{ ParameterType: GenericInstanceType { ElementType.FullName: ReadName } source },
+                    { ParameterType: GenericInstanceType { ElementType.FullName: SpanName } dest }] &&
+                source.GenericArguments[0].MetadataType is MetadataType.UInt16 or MetadataType.Int32 or MetadataType.UInt32 &&
+                source.GenericArguments[0].MetadataType == dest.GenericArguments[0].MetadataType)
+                return Kind.Plain;
+            if (SpanCall(m, call, args) is { } result)
+            {
+                if (mode == ViewMode.ReadOnlyGroup && (call.Name is "Fill" or "Clear" ||
+                    call.Name is "CopyTo" or "TryCopyTo" && args[1] == Kind.View))
+                    throw Reject(m, site, "write through grouped span");
+                if (result == Kind.Element) projectedAccesses?.Add(site);
+                return result;
+            }
+            if (mode == ViewMode.ReadOnlyGroup && args is [Kind.Element, Kind.Plain] &&
+                call is GenericInstanceMethod { Name: "InlineArrayAsSpan" or "InlineArrayAsReadOnlySpan",
+                    DeclaringType.Name: "<PrivateImplementationDetails>" } view && CompilerView(view))
+                return Kind.View;
+            if (mode == ViewMode.ReadOnlyGroup && args is [Kind.Element] or [Kind.Element, Kind.Plain] &&
+                call is GenericInstanceMethod { DeclaringType.Name: "<PrivateImplementationDetails>",
+                    Name: "InlineArrayElementRef" or "InlineArrayFirstElementRef" or "InlineArrayElementRefReadOnly" or
+                        "InlineArrayFirstElementRefReadOnly", ElementMethod: MethodDefinition { IsStatic: true },
+                    GenericArguments: [TypeDefinition group, var element] } &&
+                group.CustomAttributes.Any(a => a.AttributeType.FullName == "System.Runtime.CompilerServices.InlineArrayAttribute") &&
+                group.Fields.Single(f => !f.IsStatic).FieldType.FullName == element.FullName)
+                return Kind.Element;
+            if (mode == ViewMode.ReadOnlyGroup && args.Contains(Kind.Element))
+                throw Reject(m, site, "group element passed by reference");
             if (call.GetElementMethod() is not MethodDefinition callee || callee.Module != m.Module || !callee.HasBody ||
                 callee.IsVirtual || callee.IsConstructor || callee.DeclaringType.HasGenericParameters ||
                 callee.HasGenericParameters && (call is not GenericInstanceMethod generic ||
@@ -109,6 +161,38 @@ static partial class InlineArrays
                     !generic.GenericArguments.All(t => PlainValue(t))))
                 throw Reject(m, site, "unknown consumer");
 
+            return Pass(m, site, callee, args);
+        }
+
+        // For a private delegate follow every construction, never guess the
+        // implementation from the Invoke signature. Reject open dispatch.
+        MethodDefinition[] DelegateTargets(MethodDefinition m, Instruction site, MethodDefinition invoke)
+        {
+            var type = invoke.DeclaringType;
+            if (delegates.TryGetValue(type, out var known)) return known;
+            if (type.Module != m.Module || type.HasGenericParameters || !(type.IsNotPublic || type.IsNestedPrivate))
+                throw Reject(m, site, "open delegate");
+            var handlers = new HashSet<MethodDefinition>();
+            foreach (var caller in m.Module.GetTypes().SelectMany(t => t.Methods).Where(t => t.HasBody))
+            foreach (var i in caller.Body.Instructions)
+            {
+                if (i.Operand is not MethodReference reference || reference.DeclaringType != type ||
+                    reference.Name != ".ctor") continue;
+                if (i.OpCode.Code != Code.Newobj || HasOtherEntry(caller.Body, i) ||
+                    i.Previous is not { OpCode.Code: Code.Ldftn, Operand: MethodDefinition target } ||
+                    !target.HasBody || target.IsVirtual || target.HasGenericParameters || target.DeclaringType.HasGenericParameters ||
+                    target.ReturnType.MetadataType != MetadataType.Void ||
+                    !target.Parameters.Select(p => p.ParameterType.FullName)
+                        .SequenceEqual(invoke.Parameters.Select(p => p.ParameterType.FullName)))
+                    throw Reject(m, site, "unknown delegate construction in " + caller);
+                handlers.Add(target);
+            }
+            if (handlers.Count == 0) throw Reject(m, site, "no delegate targets");
+            return delegates[type] = handlers.ToArray();
+        }
+
+        Kind Pass(MethodDefinition m, Instruction site, MethodDefinition callee, Kind[] args)
+        {
             if (!inputs.TryGetValue(callee, out var existing))
             {
                 inputs.Add(callee, existing = new Kind[args.Length]);
@@ -141,7 +225,9 @@ static partial class InlineArrays
         {
             var body = m.Body;
             var code = body.Instructions;
-            if (body.HasExceptionHandlers || m.CallingConvention == MethodCallingConvention.VarArg)
+            if (body.HasExceptionHandlers && (mode != ViewMode.Projected ||
+                    body.ExceptionHandlers.Any(h => h.HandlerType != ExceptionHandlerType.Finally)) ||
+                m.CallingConvention == MethodCallingConvention.VarArg)
                 throw Reject(m, code[0], "unsupported control flow or calling convention");
             var args = inputs[m];
             var locals = new Kind[body.Variables.Count];
@@ -175,6 +261,7 @@ static partial class InlineArrays
             };
 
             Visit(code[0], []);
+            foreach (var h in body.ExceptionHandlers) Visit(h.HandlerStart, []);
             while (work.TryDequeue(out var i))
             {
                 var stack = new List<Kind>(states[i]);
@@ -188,6 +275,12 @@ static partial class InlineArrays
                 var op = i.OpCode.Code;
                 switch (op)
                 {
+                    case Code.Endfinally when mode == ViewMode.Projected:
+                        if (stack.Count != 0) throw Reject(m, i, "invalid finally stack");
+                        continue;
+                    case Code.Leave or Code.Leave_S when mode == ViewMode.Projected:
+                        stack.Clear();
+                        break;
                     case Code.Tail or Code.Calli or Code.Jmp or Code.Arglist:
                         throw Reject(m, i, "unsupported instruction");
                     case Code.Ret:
@@ -250,13 +343,16 @@ static partial class InlineArrays
                         else throw Reject(m, i, "unsupported indirect read");
                         break;
                     case Code.Stobj or Code.Stfld or Code.Stind_I or >= Code.Stind_Ref and <= Code.Stind_R8:
-                        if (Pop() != Kind.Plain || Pop() is not (Kind.Plain or Kind.Element))
+                        if (Pop() != Kind.Plain || Pop() is not (Kind.Plain or Kind.Element) ||
+                            mode == ViewMode.ReadOnlyGroup && states[i][^2] == Kind.Element)
                             throw Reject(m, i, "stored alias");
                         break;
                     case Code.Initobj:
                         // Zeroing a span slot cannot publish its old value.
                         // Keep tracking aliases taken before the reset.
-                        if (Pop() == Kind.View) throw Reject(m, i, "invalid initobj receiver");
+                        var initialized = Pop();
+                        if (initialized == Kind.View || initialized == Kind.Element && mode == ViewMode.ReadOnlyGroup)
+                            throw Reject(m, i, "invalid initobj receiver");
                         break;
                     default:
                         int pop = CilStack.PopCount(i);

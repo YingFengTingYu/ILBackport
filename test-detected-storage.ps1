@@ -12,8 +12,8 @@ $refs=Get-ChildItem "$modern/*.dll"|ForEach-Object {"/r:$($_.FullName)"}
 $flags=@($csc,'/nologo','/noconfig','/nostdlib','/optimize+')
 dotnet build "$PSScriptRoot/src" -c Release
 if ($LASTEXITCODE) {throw 'compiler build'}
-foreach($mode in 'SIDE_EFFECT','ESCAPE','Probe') {
-    dotnet @flags @refs /unsafe+ "/define:$mode" "/out:$root/$mode.dll" "$PSScriptRoot/tests/native/DetectedStorage.cs" "$PSScriptRoot/tests/native/ScalarLibrary.cs"
+foreach($mode in 'SIDE_EFFECT','ESCAPE','WRITTEN','RETURNED','INDIRECT','MUTATE','Probe') {
+    dotnet @flags @refs /unsafe+ "/define:$mode" "/out:$root/$mode.dll" "$PSScriptRoot/tests/native/DetectedStorage.cs" "$PSScriptRoot/tests/native/DetectedViews.cs" "$PSScriptRoot/tests/native/ScalarLibrary.cs"
     if ($LASTEXITCODE) {throw 'fixture'}
     if ($mode -eq 'Probe') {
         '{"runtimeOptions":{"tfm":"net10.0","framework":{"name":"Microsoft.NETCore.App","version":"10.0.0"}}}'|Set-Content "$root/Probe.runtimeconfig.json"
@@ -27,13 +27,19 @@ foreach($mode in 'SIDE_EFFECT','ESCAPE','Probe') {
         if (!$rc -or (Test-Path "$out/$mode.dll")) {throw "Expected rejection of $mode"}
         if ($mode -eq 'SIDE_EFFECT' -and !(Select-String 'release or side effects' "$root/$mode.log")) {throw 'wrong cleanup error'}
         if ($mode -eq 'ESCAPE' -and !(Select-String 'CreateSpan' "$out/$mode.dll.report.json")) {throw 'wrong escape error'}
+        if ($mode -eq 'WRITTEN' -and !(Select-String 'stored alias' "$root/$mode.log")) {throw 'wrong grouped write error'}
+        if ($mode -eq 'RETURNED' -and !(Select-String 'returned alias' "$root/$mode.log")) {throw 'wrong grouped escape error'}
+        if ($mode -eq 'INDIRECT' -and !(Select-String 'open delegate' "$root/$mode.log")) {throw 'wrong callback error'}
+        if ($mode -eq 'MUTATE' -and !(Select-String 'source alias' "$root/$mode.log")) {throw 'wrong alias error'}
         continue
     }
     if ($rc) {throw 'automatic conversion'}
 }
 $report=Get-Content "$out/Probe.dll.report.json" -Raw|ConvertFrom-Json -AsHashtable
 if (!$report.InferManaged -or $report.ArrayBuffers.Region -ne 'storage' -or
-    $report.ManagedStreamWindows.Count -ne 2 -or $report.ManagedScalarSnapshots.Count -ne 1) {throw 'discovery report'}
+    $report.ManagedStreamWindows.Count -ne 2 -or $report.ManagedScalarSnapshots.Count -ne 1 -or
+    $report.ManagedPackedRecords -notcontains 'Texel' -or $report.SnapshotSites.Count -eq 0 -or
+    $report.ProjectionSites.Count -lt 2) {throw 'discovery report'}
 dotnet $tool verify $out $PhoneRefs Legacy Probe
 if ($LASTEXITCODE) {throw 'verify'}
 $copy=(New-Item -ItemType Directory "$root/rebound").FullName
