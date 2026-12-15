@@ -123,8 +123,10 @@ var coreName = standard ? "netstandard" : "mscorlib";
 var mscorlib = target.Assemblies[coreName].Name;
 core.Name = mscorlib.Name; core.Version = mscorlib.Version; core.PublicKeyToken = mscorlib.PublicKeyToken;
 string[] unselected;
+var guards = new HardwareGuards();
 try
 {
+    guards.Apply(module, profile);
     // The dependency closure starts at the explicitly selected bodies.
     if (profile.MethodRoots.Length > 0) MemberSelection.RejectBodies(module, target, profile);
     unselected = new MethodSlice(module, target).Apply(profile);
@@ -177,6 +179,7 @@ if (profile.AddressImports.Count != 0)
     catch (InvalidDataException error) { Console.Error.WriteLine(error.Message); return 1; }
 }
 var removed = ArrayBuffers.Lower(module, target, profile, unsupported, consumers)
+    .Concat(guards.PrivateHelpersRemoved)
     .Concat(privateForwarders)
     .Concat(unselected)
     .Concat(ScopedStreams.Lower(module, target, profile))
@@ -281,7 +284,7 @@ catch (InvalidDataException error)
 // An unsupported type could still have its source scope. Only accept references
 // that resolve in the selected target, including calls on paths not executed in a smoke run.
 var dest = Path.Combine(output, Path.GetFileName(file));
-if (!Compatibility.Check(module, target, dest + ".report.json", profile, mapped, unsupported, removed)) return 1;
+if (!Compatibility.Check(module, target, dest + ".report.json", profile, mapped, unsupported, removed, guards)) return 1;
 using var buffer = new MemoryStream();
 module.Write(buffer);
 buffer.Position = 0;

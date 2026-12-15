@@ -31,6 +31,7 @@ sealed record Profile
         return result;
     }
     public bool DesktopInterop { get; init; }
+    public bool PruneIntrinsicHelpers { get; init; }
     public bool CheckedObjectCasts { get; init; }
     public string[] PrivateReadOnlyContracts { get; init; } = [];
     public string[] NativeInlineBorrows { get; init; } = [];
