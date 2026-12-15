@@ -7,6 +7,25 @@ namespace ILBackport
     // use the native byte order and discard a trailing incomplete element.
     public static partial class Library
     {
+        public static Span<byte> WritablePrefix(Span<byte> data, int length) => data.Slice(0, length);
+        public static ReadOnlySpan<byte> ReadablePrefix(ReadOnlySpan<byte> data, int length) => data.Slice(0, length);
+
+        // Opt-in, synchronous snapshots only. Never infer offsets, padding or
+        // field order from reflection, especially on a sandboxed runtime.
+        public static ReadOnlySpan<byte> ScalarBytes<T>(T value) where T : struct
+        {
+            if (value is System.Numerics.Matrix4x4 matrix) return FloatBytes(matrix.Elements());
+            if (value is System.Numerics.Vector4 v4) return FloatBytes(new float[] { v4.X, v4.Y, v4.Z, v4.W });
+            if (value is System.Numerics.Vector3 v3) return FloatBytes(new float[] { v3.X, v3.Y, v3.Z });
+            if (value is System.Numerics.Vector2 v2) return FloatBytes(new float[] { v2.X, v2.Y });
+            if (!typeof(T).IsPrimitive || typeof(T) == typeof(IntPtr) || typeof(T) == typeof(UIntPtr))
+                throw new NotSupportedException("No managed byte layout for " + typeof(T).FullName);
+            T[] input = { value };
+            byte[] result = new byte[Buffer.ByteLength(input)];
+            Buffer.BlockCopy(input, 0, result, 0, result.Length);
+            return result;
+        }
+
         public static Span<byte> IntBytes(Span<int> data)
         {
             var bytes = new byte[checked(data.Length * 4)];

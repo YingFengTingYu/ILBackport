@@ -189,6 +189,7 @@ sealed class Compatibility(ModuleDefinition module, Target target, HashSet<TypeR
             profile.LowerSpanReturns, profile.LowerInlineIndexes, SpanReturns = spanReturns,
             profile.InferNativeInlineBorrows, InlineBorrows = inlineBorrows,
             profile.PruneIntrinsicHelpers, HardwareGuards = guards,
+            profile.ManagedStreamWindows, profile.ManagedScalarSnapshots, profile.RetireAddressHelpers, profile.OpaqueTypeKeys, profile.LowerFixedByteBuffers,
             Dependencies = edges.ToDictionary(e => e.Key, e => e.Value.Where(v => v != e.Key).Order().ToArray()) }, new JsonSerializerOptions { WriteIndented = true }));
         if (reasons.Count == 0) return true;
         Console.Error.WriteLine($"Compatible families {kept.Length}/{edges.Count}. {direct} blocked directly. Details in {report}");

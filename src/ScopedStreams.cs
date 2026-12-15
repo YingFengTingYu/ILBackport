@@ -64,7 +64,8 @@ static class ScopedStreams
         return true;
     }
 
-    static bool PinScalar(ModuleDefinition module, MethodDefinition method, Instruction site, GenericInstanceMethod factory)
+    static bool ProjectScalar(ModuleDefinition module, MethodDefinition method, Instruction site, GenericInstanceMethod factory,
+        TypeDefinition? managed)
     {
         if (method.ReturnType.MetadataType != MetadataType.Boolean || method.Body.HasExceptionHandlers ||
             site.Previous?.OpCode != OpCodes.Ldc_I4_1 || site.Next is not { OpCode.Code: Code.Call,
@@ -82,6 +83,29 @@ static class ScopedStreams
             !ReadLoop(method.Body, consume)) return false;
 
         var element = factory.GenericArguments[0];
+        if (managed != null)
+        {
+            if (cast.HasThis || cast.Parameters.Count != 1 || !IsReadOnlySpan(cast.Parameters[0].ParameterType)) return false;
+            MethodReference helper;
+            if (cast.Name == "Cast" && element.FullName == "System.Numerics.Matrix4x4" &&
+                cast.GenericArguments is [_, { MetadataType: MetadataType.Single }] && cast.ReturnType.FullName == "System.ReadOnlySpan`1<!!1>")
+                helper = module.ImportReference(managed.Methods.Single(m => m.Name == "MatrixValues"));
+            else if (cast.Name == "AsBytes" && cast.GenericArguments.Count == 1 &&
+                cast.ReturnType.FullName == "System.ReadOnlySpan`1<System.Byte>" && element is GenericParameter g &&
+                g.Owner == method && g.HasNotNullableValueTypeConstraint)
+            {
+                var bytes = new GenericInstanceMethod(module.ImportReference(managed.Methods.Single(m => m.Name == "ScalarBytes")));
+                bytes.GenericArguments.Add(element);
+                helper = bytes;
+            }
+            else return false;
+            site.Previous.OpCode = OpCodes.Ldobj;
+            site.Previous.Operand = element;
+            site.OpCode = OpCodes.Nop;
+            site.Operand = null;
+            site.Next.Operand = helper;
+            return true;
+        }
         var type = new GenericInstanceType(factory.ReturnType.GetElementType());
         type.GenericArguments.Add(element);
         var ctor = new MethodReference(".ctor", module.TypeSystem.Void, type) { HasThis = true };
@@ -106,9 +130,66 @@ static class ScopedStreams
         return true;
     }
 
+    static bool Referenced(ModuleDefinition module, MethodDefinition method)
+    {
+        if (method == module.EntryPoint) return true;
+        foreach (var caller in module.GetTypes().SelectMany(t => t.Methods))
+        {
+            if (caller.Overrides.Any(o => o.FullName == method.FullName)) return true;
+            if (!caller.HasBody) continue;
+            foreach (var i in caller.Body.Instructions)
+                if (i.Operand is MethodReference r && r.GetElementMethod().FullName == method.FullName) return true;
+        }
+        return false;
+    }
+
+    // A naked byte& carries no bound. Require callers to recompile against a
+    // window with a known length. Never infer an array from an arbitrary ref.
+    static void ManagedWindow(ModuleDefinition module, TypeDefinition library, MethodDefinition m, Instruction site, bool read)
+    {
+        var code = m.Body.Instructions;
+        if (m.IsStatic || m.IsVirtual || m.HasGenericParameters || m.DeclaringType.HasGenericParameters ||
+            m.IsSpecialName || m.HasOverrides || m.Body.HasExceptionHandlers ||
+            m.ReturnType.MetadataType != MetadataType.Void ||
+            m.Parameters is not [{ ParameterType: ByReferenceType { ElementType.MetadataType: MetadataType.Byte } },
+                { ParameterType.MetadataType: MetadataType.Int32 }] ||
+            code.Count != (read ? 8 : 7) || code[0].OpCode.Code != Code.Ldarg_0 || code[1].OpCode.Code != Code.Ldfld ||
+            code[2].OpCode.Code != Code.Ldarg_1 || code[3].OpCode.Code != Code.Ldarg_2 || code[4] != site ||
+            read && code[6].OpCode.Code != Code.Pop || code[^1].OpCode.Code != Code.Ret || Referenced(module, m))
+            throw new InvalidDataException("Expected an unreferenced byte stream wrapper: " + m);
+        var prefix = module.ImportReference(library.Methods.Single(f => f.Name == (read ? "WritablePrefix" : "ReadablePrefix")));
+        var first = m.Parameters[0];
+        var original = m.FullName;
+        first.ParameterType = prefix.Parameters[0].ParameterType;
+        first.IsIn = false;
+        first.IsOut = false;
+        if (m.DeclaringType.Methods.Any(other => other != m && other.FullName == m.FullName))
+            throw new InvalidDataException("Managed stream overload would collide: " + original);
+        site.Operand = prefix;
+    }
+
+    static void RetireAddressHelpers(ModuleDefinition module, Profile profile, List<string> removed)
+    {
+        foreach (var name in profile.RetireAddressHelpers)
+        {
+            var matches = module.GetTypes().SelectMany(t => t.Methods).Where(m => m.FullName == name).ToArray();
+            if (matches is not [var m] || !m.HasBody || !m.IsStatic || m.IsSpecialName || m.IsVirtual ||
+                m.DeclaringType.HasGenericParameters ||
+                !(m.IsPrivate || m.IsAssembly || m.DeclaringType.IsNotPublic || m.DeclaringType.IsNestedPrivate) ||
+                !(m.ReturnType.IsPointer || m.Parameters.Any(p => p.ParameterType.IsPointer) ||
+                    profile.ReadOnlyBytePins.Contains(m.DeclaringType.FullName + "::" + m.Name)) ||
+                Referenced(module, m))
+                throw new InvalidDataException("Not an unused internal address helper: " + name);
+            removed.Add(name);
+            m.DeclaringType.Methods.Remove(m);
+        }
+    }
+
     public static string[] Lower(ModuleDefinition module, Target target, Profile profile, Dictionary<string,string> spanReturns)
     {
-        if (!target.AllowUnsafe || profile.Target != "net35") return [];
+        bool native = target.AllowUnsafe && profile.Target == "net35";
+        if (!native && profile.ManagedStreamWindows.Length == 0 && profile.ManagedScalarSnapshots.Length == 0 &&
+            profile.RetireAddressHelpers.Length == 0) return [];
         const string marshal = "System.Runtime.InteropServices.MemoryMarshal";
         const string read = "System.Int32 System.IO.Stream::Read(System.Span`1<System.Byte>)";
         const string write = "System.Void System.IO.Stream::Write(System.ReadOnlySpan`1<System.Byte>)";
@@ -132,6 +213,7 @@ static class ScopedStreams
         }
         var library = target.Assemblies["Legacy"].MainModule.GetType("ILBackport.Library");
         var retained = new HashSet<MethodDefinition>();
+        var selected = new HashSet<string>(profile.ManagedStreamWindows.Concat(profile.ManagedScalarSnapshots));
         foreach (var owner in module.GetTypes().SelectMany(t => t.Methods).Where(m => m.HasBody))
         foreach (var i in owner.Body.Instructions.ToArray())
         {
@@ -142,8 +224,10 @@ static class ScopedStreams
                 method.Name is not ("CreateSpan" or "CreateReadOnlySpan"))) continue;
             bool mutable = method.Name == "CreateSpan";
             if (!mutable && i.OpCode.Code == Code.Call && method is GenericInstanceMethod factory &&
-                PinScalar(module, owner, i, factory))
+                (native || profile.ManagedScalarSnapshots.Contains(owner.FullName) && selected.Contains(owner.FullName)) &&
+                ProjectScalar(module, owner, i, factory, native ? null : library))
             {
+                selected.Remove(owner.FullName);
                 if (forward) wrappers[wrapper!] = true;
                 continue;
             }
@@ -155,6 +239,17 @@ static class ScopedStreams
                 owner.Body.ExceptionHandlers.Any(h => h.HandlerStart == i.Next || h.TryStart == i.Next || h.FilterStart == i.Next))
             {
                 if (forward) retained.Add(wrapper!);
+                continue;
+            }
+            if (!native)
+            {
+                if (profile.ManagedStreamWindows.Contains(owner.FullName) && selected.Contains(owner.FullName))
+                {
+                    selected.Remove(owner.FullName);
+                    ManagedWindow(module, library, owner, i, mutable);
+                    if (forward) wrappers[wrapper!] = true;
+                }
+                else if (forward) retained.Add(wrapper!);
                 continue;
             }
             var helper = library.Methods.SingleOrDefault(m => m.Name == (mutable ? "ReadScoped" : "WriteScoped"));
@@ -170,9 +265,11 @@ static class ScopedStreams
             if (forward) wrappers[wrapper!] = true;
         }
         var removed = new List<string>();
+        if (selected.Count > 0) throw new InvalidDataException("Unproven managed projection: " + string.Join(", ", selected));
+        RetireAddressHelpers(module, profile, removed);
         foreach (var (method, called) in wrappers)
         {
-            if (retained.Contains(method) || !called && !profile.LowerSpanReturns) continue;
+            if (retained.Contains(method) || !called && !profile.LowerSpanReturns || !native && Referenced(module, method)) continue;
             if (profile.LowerSpanReturns)
                 InlineArrays.LowerScalarView(method, target, spanReturns);
             else
