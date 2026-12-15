@@ -77,6 +77,42 @@ net35 和 wp7 会保留结构体的值复制语义。一般的内联数组展开
 
 ## CLR 2 的部分基础库适配
 
-`./test-backfills.ps1` 从同一份源码构建现代基线与两种 net35 输入，检查 SHA-256 分段追加和复位、内存切片相等性、排序、数值和枚举、路径、目录枚举、原子读写及任务状态。兼容库按签名提供子集，`IncrementalHash` 仅支持 SHA-256。目录枚举在开始遍历时用旧版 `GetFiles` 读取整个结果集。桌面 unsafe 模式可保留 `Unsafe.AsRef<T>(in T)` 的同类型托管引用，这项规则不适用于指针重载和跨类型的 `Unsafe.As<TFrom,TTo>`。
+`./test-backfills.ps1` 从同一份源码构建现代基线与两种 net35 输入，检查 SHA-256 分段追加和复位、内存切片相等性、排序、数值和枚举、路径、目录枚举、原子读写及任务状态。兼容库按签名提供子集，`IncrementalHash` 仅支持 SHA-256。目录枚举在开始遍历时用旧版 `GetFiles` 读取整个结果集。
+
+桌面 unsafe 模式保留 `Unsafe.AsRef<T>(in T)` 的同类型托管引用。`Unsafe.Add` 和 `AddByteOffset` 的受支持重载在托管引用上做偏移计算。`Unsafe.As<TFrom,TTo>(ref value)` 只接受通过布局检查的同宽整数或顺序布局的整数字段组合。对 `Unsafe.As<T>(object)` 显式启用 `CheckedObjectCasts` 才会对特定类和带引用类型约束的泛型参数生成 `castclass`。不兼容的对象会抛出异常。数组重解释和任意泛型指针转换仍受限。
+
+异步方法继续使用编译器生成的状态机。兼容库用任务实现部分 `ValueTask` 构建器和等待器，用线程池执行缺少异步重载的同步流操作。取消可阻止尚未开始的工作，已经在进行的同步系统调用可能要等到它返回。并行遍历接受并发上限和取消令牌。有界通道只提供非阻塞的尝试读取、写入和结束操作。HTTP 适配只覆盖绝对地址的 GET、缓冲读取和按响应头返回的流，使用系统的 `HttpWebRequest`。它不提供 WebSocket。数值向量的兼容实现使用标量运算。
+
+需要持久化写盘的 Windows 程序可以显式启用 `DesktopInterop` 并在 `NativeImports` 中允许 `kernel32.dll!FlushFileBuffers`。转换器在调用程序集里生成该导入。`FileStream.Flush(true)` 会先刷新托管缓冲并在持有文件句柄时请求系统刷新。未授权该导入的配置仍会报告缺失的重载。
 
 打包后运行 `./test-addresses.ps1 -Feed ./out/feed -PhoneRefs <SDK 引用目录>`，检查跨库调用、局部别名、`finally` 和切片边界。脚本在 CLR 2 执行用例，并对手机输出进行 SDK 检查。
+
+## 原库裁剪和 JSON
+
+在装有 .NET 10 SDK 和 CLR 2 引用的 Windows 上运行以下命令。脚本从固定版本 NuGet 包的 `lib/net462` 读取输入，在独立目录生成无强名称的副本和报告。建议每次用新的输出目录。
+
+```powershell
+pwsh ./build-json.ps1 -Output ./out/json-example
+```
+
+输出包含 `Legacy.dll`、`System.Memory`、`System.Text.Encodings.Web`、`Microsoft.Bcl.AsyncInterfaces`、`System.IO.Pipelines` 和 `System.Text.Json`。把它们放在同一目录，在调用方的 `References` 中列出依赖的程序集名。选择同一个 net35 unsafe 配置构建调用方。普通构建包不自动附带这组实验性端口。
+
+JSON 解析、DOM 和源生成元数据驱动的反序列化由原库执行。支持的入口见 [serializer.json](../profiles/json-net35/serializer.json)。其中的整数文本匹配只接受已验证的固定模式、选项和超时形状。任意反射序列化、新的转换器、任意正则表达式和完整管道 API 没有兼容性保证。
+
+| 配置项 | 作用和使用条件 |
+| --- | --- |
+| `MethodRoots` | 为严格转换的库列出方法完整签名，或用 `类型::方法名` 选取全部公开重载。静态追踪调用、字段类型、初始化器、虚方法和接口槽。反射访问和源生成入口需显式列出。 |
+| `StaticContainers` | 仅为选定的密封类保留静态存储和方法。遇到需要其实例的调用就报错。 |
+| `ExternalTypes` | 将库内指定类型改绑到目标中的同名定义。需检查布局及两边的调用约定。 |
+| `EmptyArrayFields` | 把只由类型初始化器建立的特定泛型空数组缓存改写为共享空数组。转换器检查写入次数和读取形状。 |
+| `RejectBodies` | 明确指定不可用操作，在运行时抛出 `NotSupportedException`。启用 `RejectAsPlatformUnsupported` 会改用 `PlatformNotSupportedException`。与方法裁剪并用时先替换方法体，再计算依赖。 |
+| `PrivateReadOnlyContracts` | 在指定的内部密封类上保留只读接口槽。只适用于已经检查过的隐式实现，调用方不能把该类型当作可变接口使用。 |
+
+## 桌面特定的转换选项
+
+- `ExportInlineArrays` 显式公开列出的顺序布局内联数组实例字段。消费方通过 `References` 加载已转换的生产者，核对字段顺序、元素类型和程序集归属。可处理下标访问及已识别的临时 Span 下标模式。公开字段改变了旧版副本的可见性。
+- `NativeInlineBorrows` 要求使用 net35 unsafe，按完整签名选择已审查的同步方法。局部值直接取址，传入的结构体引用在当前调用内固定。只接受私有嵌套结构、可验证长度和受支持的地址来源。配置方须检查传递调用不会保存地址。该选项不为返回任意 Span 的公开方法提供生命周期保证。
+- `RoundSingles` 用于 CLR 2 x86 的扩展精度差异。在列出的计算方法中，对识别到单精度右操作数的部分算术结果插入 `conv.r4`。它不保证任意浮点程序与现代运行时逐位一致。
+- `SnapshotDictionaries` 在指定方法中对字典快照进行枚举。适用于处理后移除当前键的循环。会额外分配字典，后续键的修改不会反映到快照中。
+
+配置中的方法签名和类型名依赖输入版本。升级输入后检查 `.report.json` 中的裁剪、重定向和拒绝操作，并在实际运行时测试。静态引用解析无法验证所有的访问权限、反射行为和运行时语义。

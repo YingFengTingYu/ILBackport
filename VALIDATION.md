@@ -1,5 +1,37 @@
 # ILBackport 验收记录
 
+## 2026-12-15 原版 System.Text.Json 与 Flipside.Client 桌面单人赛
+
+ILBackport 从 `d7b70c7` 到 `befac52`，WindEngine `a4000465`，Flipside `13f9320`。这轮只改 ILBackport。桌面使用 net35 unsafe，基线为 .NET 10.0.16。以下命令在 Windows 的 ILBackport 仓库根目录运行，游戏和引擎使用相邻检出。
+
+### 复现和结果
+
+1. `pwsh ./test-json.ps1` 从 NuGet 包的 net462 资产转换 System.Text.Json 10.0.16、System.Text.Encodings.Web、Microsoft.Bcl.AsyncInterfaces、System.IO.Pipelines 和 System.Memory 4.6.3。JSON 按[方法入口](profiles/json-net35/serializer.json)裁剪，保留 381 个类型和 3341 个方法。原库负责 UTF-8 解析、DOM 和源生成元数据反序列化。CLR 2 x86 和 x64 对菜单、资源索引、片头共 26137 个节点的结果均与现代基线一致。另测 Clone、转义、指数和非法输入。未覆盖任意反射序列化和自定义转换器。
+2. `pwsh ./test-client-assets.ps1 -Window Race` 在独立目录重建程序集。AssetDelivery 从本机 HTTP 服务获取两个 catalog 和三个 bundle，校验 404、取消、五个文件的原始字节和离线缓存重开。通过 ResourceManager 和原客户端读取 20 个菜单、481 个精灵、9 个音效和 2 首音乐的索引。原版 TitleFrameJson 读出 93 条原始绘制命令和 541 条世界绘制命令。三组结构化快照 SHA256 均为 `20B1F8B5FBC7966FF8FEDA8455FD605303E16926FB04782B1F81DEC5E50EA311`。同时检查存档覆写、固定槽损坏恢复、归档发布及恢复。
+3. 同一脚本比较 ASTC、BC6H、BC7、ETC2、UASTC 解码及 UASTC 转 BC7，每组 512 块。计入无效块标记后，.NET 10、CLR 2 x86 和 x64 的 SHA256 均为 `B35268B7AFB729BB38E9FC93AC65FB58B113BD349EA1B3B08CEEF6618409CBB1`。x86 最初有 146 字节差异，现对两个已审查方法启用 `RoundSingles`。
+4. `-Window Race` 另起两个真正的 WinForms 进程，使用原 WindowInput、FlipsideApp.Initialize/Tick 和降级后的 WindEngine.Graphics.Direct3D9。自动化在窗体上触发鼠标和按键事件，从片头进入标题、模式、单人选关及第一关，按比赛帧跳跃和转向。反射读取界面和比赛进度以安排输入，未修改比赛状态。固定步长 40 ms，未测性能。直接在 Present 前回读 D3D9 后缓冲。CLR 2.0.50727.9188 x86 和 x64 分别 Present 2330 和 2327 次，均三圈第一名、1354 分、解锁第二关，游戏写出 63 字节存档。分别重启新进程读回第一关 1819 帧纪录。
+5. 不带参数启动本次输出目录中的 `net35/play-x64.exe` 或 `net35/play-x86.exe` 可手动操作。手动模式用实时时钟和程序目录下的 `local-test-data`。另外以隐藏窗口无参数启动两个程序，均初始化客户端、保持运行，向各自的窗体发送 WM_CLOSE 后退出码均为 0。整局验证使用自动输入和各自的 `play-x86`、`play-x64` 目录。窗口宿主只用于实验，未接音频设备、全屏或联机。
+
+本次重建的两种位数比赛截图、结算截图和存档逐字节一致。标题画面的背景赛车位置随抓帧时点变化。没有做 .NET 10 窗口逐像素比较。
+
+| 文件 | SHA256 |
+| --- | --- |
+| race.png | `901A5457E839C74BFF5625248FC67D7E9F0B2F84F6FA64CFDD4016EE8D2F8DFB` |
+| complete.png | `26CC2C0D4AF2682B90C244B683A1A150DA58D8C0381B19BC9ADAFAB15719B64A` |
+| userdata/flipside.bin | `A47185E725785FD0E05909935C92ABBEBC365E0825DFCAC67405DE8F24BE8C9F` |
+| net35/WindEngine.dll | `C59563991F82A933F0AF2D646BB65A617DDB2D18B41B4A18DB052473AEA74612` |
+| net35/WindEngine.Graphics.Direct3D9.dll | `2F08B821E591772FAFF5380D31791EB88DEAEFC3082DEB416AB320376D7FED78` |
+| net35/Flipside.Game.dll | `66CB9EE9094FDB43DE4ADF7438F7B0ADCF292123AFFDDE64D178D5F560A7AD63` |
+| net35/Flipside.Client.dll | `8CF4EB7CC4B1748A0B3E923F4C1B7184FB795BA767805AB0B4629C6AC3E12FBD` |
+
+### 覆盖范围与回归
+
+- Flipside.Client 保留 64 个类型、847 个方法，两个边枚举边删除的资源清理循环使用字典快照。Flipside.Game 包含 FlipsideResources，共 145 个类型、2280 个方法。客户端和游戏均未按入口裁剪。Flipside.Network 使用[离线配置](flipside/offline.net35.json)，只保留客户端依赖的 10 个类型、55 个方法。Connect 明确抛出 PlatformNotSupportedException。尚缺 WebSocket 传输、完整异步通道和池化异步构建器。
+- WindEngine 保留 1437 个类型、13119 个方法。TriangleVertices、ColorTargetIds、ShaderTextureIds 上共六个公开的 AsSpan 和 AsReadOnlySpan 方法仍被排除，无法保证返回地址在 GC 后有效。部分内部转发方法折叠到调用点。跨库内联数组字段可见性、固定引用和同步借用限制见[转换说明](docs/conversion.md)。D3D9 保留 109 个类型、506 个方法，测试移除了旧配置的拒绝方法和解码重定向。使用系统 d3d9.dll，无 SharpDX 和整帧软件光栅上传。
+- `pwsh ./test-media.ps1` 检查原版 Markdig 的引擎 Markdown 输出和 NLayer、Vorbis 解码、定位与混音。40960 个音频样本与 .NET 10 的最大绝对差为 x86 约 9.69 × 10⁻⁸、x64 约 2.24 × 10⁻⁸。
+- `pwsh ./test-native-game.ps1 -LastTrack 1` 仍用独立的精简回放配置。CLR 2 x86、x64 及 .NET Core 3.1.27 承载的 netstandard2.0、2.1 与 .NET 10 的逻辑回放 SHA256 均为 `9D52670FE9230D65539E2599705D716908CF6889DCFB27DDB8A921FA55EBC8A2`。
+- 另通过 test-package、test-native、test-protocol、test-inline-atc、test-addresses、test-backfills、test-inline、test-views。用隔离的 `out/dom-feed` 验证 MSBuild 在 native、safe、native 之间切换且现代输出不变。未发布新包。WP7 只检查部分用例编译和 SDK 引用，未验证这套桌面 JSON 与客户端配置在 WP7 的运行情况。
+
 ## 2026-12-15 局部 InlineArray、跨类型字节访问与 ATC 解码
 
 ILBackport 本地提交 `d5b6cfe`、`205796e`、`b4dd035` 和 `c65064c`。WindEngine `a4000465`，Flipside `13f9320`。本次只修改降级器。用独立的 `out/alias-feed` 测试本地构建包，未覆盖工程正在使用的 preview.3 包。
