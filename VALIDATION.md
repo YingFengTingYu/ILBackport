@@ -1,5 +1,21 @@
 # ILBackport 验收记录
 
+## 2026-12-15 Flipside WP7.1 XNA 在 WPR 0.2.21 上的验证
+
+使用 ILBackport `975f54d` 对应的本地 preview.12、WindEngine 独立工作树 `03bec466`、Flipside `13f9320` 的临时源文件副本。正常发布配置未修改。将已有的普通 XAP 构建和回放构建脚本指向工作树，通过当前构建进程的 `CustomAfterMicrosoftCommonTargets` 选择本地包。三个包均使用 WP7.1 SDK 引用检查 10 个程序集，在各自全新的离线 AppContainer 中启动 WPR 0.2.21，导入后选择普通 Play。Flipside.Game 经过降级，Flipside.WP7 是手机 XNA 壳。手机 Core 仍使用受限配置。桌面 Flipside.Client 没有装入手机包。
+
+| 包 | SHA256 | 验收 |
+|---|---|---|
+| Flipside | `687E52CEF21BD66432A9E63432C8E331B55824E66F94E7DBCB71312946817A64` | 普通版经两段片头、图文混排标题、中文设置、触屏布局、模式、单人选关进入第一关。改变摇杆大小至 110%，切换固定位置，记录右、左、跳跃、暂停与恢复，从菜单结束比赛并退出。该次没有跑完三圈。 |
+| Flipside-Replay | `4C04DBD04F1976B6022070C123FDBC70514EB39CD4EEC960B23B98ED5C3E7399` | 经菜单手动进入第一关，比赛中由已有的 TrackOne 输入序列驱动。第 1979 个逻辑时点进入正常结算，第一名，存档记录 1819 帧，解锁第二关，Back 返回标题并退出。 |
+| Flipside-Capture | `63BD8A10EE9CFA246DA64BCFE1BC6FA7D4308A2E9F0BEF286DAE5B2ACA26E08C` | 单独诊断版在回放壳的 EndDraw 中读回 XNA 后缓冲区和离屏目标。9 组图像涵盖标题、设置、模式、选关、四个比赛时点和结算。结算第一名，1354 分。两次回放的 17 个比赛与结算检查点按 tick、滚动位置、圈数和排名逐项相同，63 字节存档也相同。 |
+
+所有包均通过原项目的 Test-WprResult.ps1 检查 XAP 哈希、10 个原始 DLL 和安装资源。跨包仅 Flipside.WP7.dll 在 DLL 及资源中不同，9 个依赖和 5 个资源文件相同。普通版另通过 CheckFonts、CheckTouchLayout 和默认输入检查。Test-Content.ps1 在桌面加载手机程序集，对照 1,054 项游戏内容、65 项引擎内容，检查五项字宽和本地化。WPR 本身运行时会重写程序集。
+
+Windows 窗口抓图在普通版看到标题和中文设置后停在布局页，另两次游戏窗口抓图为黑色。同期游戏继续处理输入并更新。单独诊断版在提交前调用 GraphicsDevice.GetBackBufferData 得到正常的 800×480 图像，结算 PNG SHA256 为 `2B1B0AF0C4AD43C4216095CBA175C6F9946B2D5408F3C5BCE60DEF3A15444055`。未确定是 Windows 捕获还是最终显示环节异常，不能由读回结果推断窗口持续可见。WPR 在退出游戏后报告加载上下文卸载失败，各轮均完全退出 WPR。未实测微软官方模拟器和手机硬件。
+
+本机证据在 `out/wpr12`。可用 `pwsh ./out/wpr12/Verify.ps1` 复核，`results.log` 保存结果，`evidence` 包含各次运行记录与独立存档，`frames` 包含 XNA 读回图。诊断壳和测试脚本仅存于该临时目录。
+
 ## 2026-12-15 同步借用自动分析，preview.12
 
 ILBackport 实验分支 `codex/intrinsic-lowering` 上的 `fb28e26` 加入分析和用例，`317c890` 启用桌面配置，`abb43ef` 扩充纹理对照。WindEngine 独立工作树 `codex/ilbackport-simd` 提交 `03bec466` 仅涉及 Windows.Legacy 的两个配置文件和说明。Flipside 为未改动的 `13f9320`。以下命令从 ILBackport 运行，`$tree` 指向独立工作树。
