@@ -61,6 +61,11 @@ try {
     '{"Target":"net35","References":["WindEngine"],"LowerSpanReturns":true}' | Set-Content "$dest/view.json"
     $coreReport = Get-Content "$dest/WindEngine.dll.report.json" -Raw | ConvertFrom-Json -AsHashtable
     if ($coreReport.OmittedMembers.Count -or $coreReport.SpanReturns.Count -ne 57) { throw 'Core view return coverage' }
+    $borrows = $coreReport.InlineBorrows
+    if (!$coreReport.InferNativeInlineBorrows -or $coreReport.NativeInlineBorrows.Count -or
+        $borrows.Sites.Count -lt 28 -or $borrows.StackSites -lt 150 -or $borrows.PinnedSites -lt 72 -or
+        $borrows.PinLocals -ne 9 -or $borrows.CheckedParameters.Count -lt 36) { throw 'Core borrow coverage' }
+    "Inline borrows $($borrows.Sites.Count) methods, $($borrows.StackSites) stack, $($borrows.PinnedSites) pinned sites, $($borrows.PinLocals) pins"
     Invoke-ClientBuild @($tool,"$modern/InlineClient.exe",$dest,$fx,$ref,"$dest/view.json")
     '{"Target":"net35","References":["WindEngine"]}' | Set-Content "$dest/strict.json"
     foreach ($case in 'ESCAPE','LOCAL_ESCAPE','CAPTURE') {

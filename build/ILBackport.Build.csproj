@@ -2,7 +2,7 @@
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <PackageId>ILBackport.Build</PackageId>
-    <Version>0.1.0-preview.11</Version>
+    <Version>0.1.0-preview.12</Version>
     <Authors>YingFengTingYu</Authors>
     <Copyright>Copyright (c) 2026 YingFengTingYu</Copyright>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
@@ -11,7 +11,7 @@
     <RepositoryType>git</RepositoryType>
     <PackageTags>msbuild;il;cil;backport;net35;wp7;dotnet-framework;clr2</PackageTags>
     <Description>Opt-in MSBuild task for rewriting supported .NET 10 libraries to run on .NET Framework 3.5 (CLR 2). Includes command-line support for Windows Phone 7.1 with SDK reference checks.</Description>
-    <PackageReleaseNotes>Opt-in managed ref and out length returns for supported inline arrays on native net35. Rewrites callers across assemblies, checks slice bounds and rejects unproven escapes.</PackageReleaseNotes>
+    <PackageReleaseNotes>Infer synchronous inline array borrows on native net35. Follow aliases across branches, loops, direct calls and returned views. Explicit borrow lists now require the same lifetime checks.</PackageReleaseNotes>
     <IncludeBuildOutput>false</IncludeBuildOutput>
     <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
     <NuGetAudit>false</NuGetAudit>
