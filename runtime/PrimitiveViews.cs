@@ -3,7 +3,7 @@ using System;
 
 namespace ILBackport
 {
-    // Implemented explicitly on verified, consecutive byte-field records.
+    // Implemented explicitly on records with a verified numeric layout.
     // Single values use constrained calls. The boxed type descriptor is used
     // only to report the width and dispatch array transfers.
     public interface IPackedRecord
@@ -81,7 +81,7 @@ namespace System
         }
 
         static int Width => Primitive.Size > 0 && Primitive.Size <= 64 ? Primitive.Size :
-            throw new NotSupportedException("Expected a fixed-width numeric primitive or a packed byte record.");
+            throw new NotSupportedException("Expected a fixed-width numeric primitive or a verified record.");
         int ByteOffset => start < 0 ? ~start : checked(start * Width);
 
         Span(object storage, int start, int count)
@@ -242,6 +242,29 @@ namespace ILBackport
         public static byte LoadFieldByte<T>(Element<T> address, int offset) => LoadElement(FieldAddress(address, offset));
         public static void StoreFieldByte<T>(Element<T> address, byte value, int offset) =>
             StoreElement(FieldAddress(address, offset), value);
+        public static Element<F> NumericFieldAddress<T, F>(Element<T> address, int offset) =>
+            new Element<F>(address.View.Slice(address.Index, 1).Project<byte>().Slice(offset).Project<F>(), 0);
+        public static F LoadField<T, F>(Element<T> address, int offset) => LoadElement(NumericFieldAddress<T, F>(address, offset));
+        public static void StoreField<T, F>(Element<T> address, F value, int offset) =>
+            StoreElement(NumericFieldAddress<T, F>(address, offset), value);
+
+        // Only emitted for a checked primitive field. Keep numeric fields in
+        // their native representation, including unaligned and private fields.
+        public static void TransferField<F>(ref F field, byte[] bytes, int offset, bool load) where F : struct
+        {
+            var cell = ScalarCell<F>.Input ?? (ScalarCell<F>.Input = new F[1]);
+            int width = Buffer.ByteLength(cell);
+            if (load)
+            {
+                Buffer.BlockCopy(bytes, offset, cell, 0, width);
+                field = cell[0];
+            }
+            else
+            {
+                cell[0] = field;
+                Buffer.BlockCopy(cell, 0, bytes, offset, width);
+            }
+        }
     }
 }
 #endif

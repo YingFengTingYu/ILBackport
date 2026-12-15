@@ -32,9 +32,8 @@ sealed record Profile
             throw new InvalidDataException("Choose inferred or explicit native inline borrows.");
         if (LowerSpanReturns && (Target != "net35" || !result.UnsafeEnabled || CompatibleOnly))
             throw new InvalidDataException("LowerSpanReturns requires strict unsafe net35.");
-        if (ManagedPackedRecords.Length != 0 && ManagedPrimitiveViews.Length == 0)
-            throw new InvalidDataException("ManagedPackedRecords requires ManagedPrimitiveViews consumers.");
-        if (ManagedPrimitiveViews.Length != 0 && (result.UnsafeEnabled || Standard || CompatibleOnly))
+        if ((ManagedPrimitiveViews.Length != 0 || ManagedPackedRecords.Length != 0) &&
+            (result.UnsafeEnabled || Standard || CompatibleOnly))
             throw new InvalidDataException("ManagedPrimitiveViews requires strict managed net35/wp7.");
         if (LowerInlineIndexes && (Target is not ("net35" or "wp7") || result.UnsafeEnabled || CompatibleOnly))
             throw new InvalidDataException("LowerInlineIndexes requires strict managed net35 or wp7.");

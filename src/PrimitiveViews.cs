@@ -7,8 +7,8 @@ sealed partial class Rewriter
     // can require a real T&, which a differently typed array cannot supply.
     public void LowerPrimitiveViews()
     {
+        if (profile.ManagedPackedRecords.Length != 0) BindPackedRecords();
         if (profile.ManagedPrimitiveViews.Length == 0) return;
-        BindPackedRecords();
         var pending = profile.ManagedPrimitiveViews.ToHashSet(StringComparer.Ordinal);
         foreach (var method in module.GetTypes().SelectMany(t => t.Methods).Where(m => m.HasBody))
         {
@@ -24,10 +24,7 @@ sealed partial class Rewriter
         if (pending.Count != 0) throw new InvalidDataException("Unmatched ManagedPrimitiveViews: " + string.Join(", ", pending));
     }
 
-    static bool Numeric(TypeReference type) => type.MetadataType is
-        MetadataType.SByte or MetadataType.Byte or MetadataType.Int16 or MetadataType.UInt16 or
-        MetadataType.Int32 or MetadataType.UInt32 or MetadataType.Int64 or MetadataType.UInt64 or
-        MetadataType.Single or MetadataType.Double;
+    static bool Numeric(TypeReference type) => NumericWidth(type) != 0;
 
     // A verifiable four-instruction wrapper over the readonly indexer. Do
     // not bypass arbitrary user code, static initialization or virtual calls.
@@ -192,13 +189,16 @@ sealed partial class Rewriter
                         continue;
                     }
                     if ((above == 0 && code is Code.Ldfld or Code.Ldflda || above == 1 && !readOnly && code == Code.Stfld) &&
-                        item is TypeDefinition record && packedRecords.TryGetValue(record, out var members) &&
-                        i.Operand is FieldDefinition field && Array.IndexOf(members, field) is int index && index >= 0)
+                        i.Operand is FieldReference field && TryFieldOffset(item, field, out int offset))
                     {
-                        fields.Add(i, index);
-                        edits.Add(i, Helper(code == Code.Ldflda ? "FieldAddress" :
-                            code == Code.Ldfld ? "LoadFieldByte" : "StoreFieldByte", item));
-                        if (code == Code.Ldflda) Trace(i, module.TypeSystem.Byte, readOnly);
+                        fields.Add(i, offset);
+                        if (field.FieldType.MetadataType == MetadataType.Byte)
+                            edits.Add(i, Helper(code == Code.Ldflda ? "FieldAddress" :
+                                code == Code.Ldfld ? "LoadFieldByte" : "StoreFieldByte", item));
+                        else
+                            edits.Add(i, Helper(code == Code.Ldflda ? "NumericFieldAddress" :
+                                code == Code.Ldfld ? "LoadField" : "StoreField", item, field.FieldType));
+                        if (code == Code.Ldflda) Trace(i, field.FieldType, readOnly);
                         continue;
                     }
                     int pop, push;
