@@ -20,8 +20,7 @@ try {
     $build=@('build','-c','Release','-p:NuGetAudit=false')
     Invoke-Checked ($build+@("$Flipside/src/Flipside.Game","-p:WindEngineVersion=$EngineVersion",'--artifacts-path',"$root/game"))
     Invoke-Checked ($build+@('tests/Replay.csproj',"-p:EngineVersion=$EngineVersion","-p:GameDir=$game",'--artifacts-path',"$root/modern"))
-    Invoke-Checked ($build+@("$WindEngine/src/WindEngine",'-f','net10.0','--artifacts-path',"$root/engine"))
-    Invoke-Checked ($build+@('ports/Zstd'))
+    Invoke-Checked ($build+@("$WindEngine/src/WindEngine",'-f','net10.0','-p:CopyLocalLockFileAssemblies=true','--artifacts-path',"$root/engine"))
     $reference="$root/modern/bin/Replay/release/Replay.dll"
     $options=@('0',"$LastTrack",'1',$fixtures)
     dotnet $reference @options > "$root/baseline.txt"
@@ -48,9 +47,13 @@ try {
     $fx="$env:WINDIR\Microsoft.NET\Framework\v2.0.50727"
     $ref="$([Environment]::GetFolderPath('ProgramFilesX86'))\Reference Assemblies\Microsoft\Framework\v3.5"
     $tool='src/bin/Release/net10.0/ILBackport.dll'
-    & ./convert.ps1 ports/Zstd/bin/Release/net10.0/ILBackport.Zstd.dll $dir net35
-    Invoke-Checked @($tool,$core,$dir,$fx,$ref,'profiles/resources.net35.json')
+    & ./build-engine-desktop.ps1 -Output $dir -Core $core -WindEngine $WindEngine
+    $report=Get-Content "$dir/WindEngine.dll.report.json" -Raw|ConvertFrom-Json -AsHashtable
+    if ($report.Total -ne $report.Compatible.Count -or $report.Blocked.Count -or
+        $report.OmittedMembers.Count -or $report.RejectBodies.Count) { throw 'Incomplete desktop engine' }
+    "PASS full CLR 2 Core $($report.Compatible.Count)/$($report.Total)"
     $profile=Get-Content flipside/net35.json -Raw|ConvertFrom-Json -AsHashtable
+    $profile.Remove('Exclude')
     $profile.References=@('WindEngine')
     $profile|ConvertTo-Json -Depth 8|Set-Content "$dir/game.json"
     Invoke-Checked @($tool,"$game/Flipside.Game.dll",$dir,$fx,$ref,"$dir/game.json")

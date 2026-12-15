@@ -6,7 +6,9 @@
 
 运行 `pwsh ./test-native-game.ps1 -LastTrack 2`。脚本默认使用同级工作区和本地的 WindEngine dev.90 包，在 `out/game-*/` 中生成独立输出。现代打包器生成一次资源，测试将那份 `wind-assets` 复制给所有目标。每个目标都通过降级后的 WindEngine 资源管理器加载原始目录及 bundle。使用受支持的 Zstandard 解码器，游戏不依赖 `Levels.dll`。测试比较 .NET 10、CLR 2 x86/x64、.NET Core 3.1 承载的 Standard 2.0/2.1 的完整回放输出，包含逐帧校验值、定期绘制命令摘要和结算。它不检查游戏窗口的逐像素输出。
 
-`profiles/resources.net35.json` 和 `profiles/resources.netstandard2.1.json` 只选择资源管理、二进制加载器和常驻缓冲区的依赖闭包。2.0 用同一份 Standard 配置加上 System.Buffers 4.6.1 和 System.Threading.Tasks.Extensions 4.6.3 引用。配置中排除了没有用到的引擎功能，范围以生成的报告为准。`test-d3d9.ps1` 是独立的固定版本图形回归。
+CLR 2 回放和 `test-media.ps1` 均用 `build-engine-desktop.ps1` 转换整个 Core，保留 AppLoop 和应用生命周期，使用实际的 ZstdSharp、System.Text.Json、Markdig、NLayer 和 stb 库。传入自己的 `-Core` 路径时，先用 `-p:CopyLocalLockFileAssemblies=true` 构建同目录的依赖。回放还会检查 Core 报告中没有被阻断的类型、移除的成员或替换成异常的方法。
+
+`profiles/resources.netstandard2.1.json` 仍只选择资源管理、二进制加载器和常驻缓冲区的依赖闭包。2.0 用同一份 Standard 配置加上 System.Buffers 4.6.1 和 System.Threading.Tasks.Extensions 4.6.3 引用。`test-d3d9.ps1` 是独立的固定版本图形回归。
 
 ## MSBuild 与 Direct3D 9
 
