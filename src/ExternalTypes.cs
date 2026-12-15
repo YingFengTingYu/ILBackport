@@ -2,8 +2,11 @@ using Mono.Cecil;
 
 // A package can contain both API definitions supplied by Legacy and other
 // implementations we need. Rebind the retained IL to a single type identity.
-sealed class ExternalTypes(ModuleDefinition module, Dictionary<TypeDefinition, TypeDefinition> map)
+sealed class ExternalTypes(ModuleDefinition module, Dictionary<TypeDefinition, TypeDefinition> map,
+    ScalarSpecializations? records = null)
 {
+    TypeDefinition? owner;
+
     TypeReference Bind(TypeReference t)
     {
         if (t is TypeDefinition d && map.TryGetValue(d, out var to)) return module.ImportReference(to);
@@ -12,8 +15,11 @@ sealed class ExternalTypes(ModuleDefinition module, Dictionary<TypeDefinition, T
         var item = Bind(s.ElementType);
         if (s is GenericInstanceType g)
         {
+            if (records?.Find(g, owner) is { } closed) return closed;
             var result = new GenericInstanceType(item);
             foreach (var arg in g.GenericArguments) result.GenericArguments.Add(Bind(arg));
+            if (records != null && item == g.ElementType && result.GenericArguments.SequenceEqual(g.GenericArguments))
+                return g;
             return result;
         }
         if (item == s.ElementType && s is not IModifierType) return t;
@@ -44,6 +50,7 @@ sealed class ExternalTypes(ModuleDefinition module, Dictionary<TypeDefinition, T
             if (resolved == null) throw new InvalidDataException("Missing external method " + def.FullName);
             return module.ImportReference(resolved);
         }
+        if (records?.Find(m.DeclaringType, owner) is { } closed) return records.Method(closed, m);
         m.DeclaringType = Bind(m.DeclaringType);
         m.ReturnType = Bind(m.ReturnType);
         foreach (var p in m.Parameters) p.ParameterType = Bind(p.ParameterType);
@@ -54,6 +61,13 @@ sealed class ExternalTypes(ModuleDefinition module, Dictionary<TypeDefinition, T
     {
         foreach (var t in types)
         {
+            owner = t;
+            if (records != null)
+            {
+                foreach (var p in t.Properties)
+                    foreach (var a in p.Parameters) a.ParameterType = Bind(a.ParameterType);
+                Constraints(t);
+            }
             if (t.BaseType != null) t.BaseType = Bind(t.BaseType);
             foreach (var i in t.Interfaces) i.InterfaceType = Bind(i.InterfaceType);
             foreach (var f in t.Fields) f.FieldType = Bind(f.FieldType);
@@ -62,6 +76,8 @@ sealed class ExternalTypes(ModuleDefinition module, Dictionary<TypeDefinition, T
         }
         foreach (var m in methods)
         {
+            owner = m.DeclaringType;
+            if (records != null) Constraints(m);
             m.ReturnType = Bind(m.ReturnType);
             foreach (var p in m.Parameters) p.ParameterType = Bind(p.ParameterType);
             for (int i = 0; i < m.Overrides.Count; i++) m.Overrides[i] = BindMethod(m.Overrides[i]);
@@ -78,11 +94,21 @@ sealed class ExternalTypes(ModuleDefinition module, Dictionary<TypeDefinition, T
                     case FieldDefinition f when map.ContainsKey(f.DeclaringType):
                         throw new InvalidDataException("Cannot redirect field " + f);
                     case FieldReference f when f is not FieldDefinition:
+                        if (records?.Find(f.DeclaringType, owner) is { } closed)
+                        {
+                            ins.Operand = records.Field(closed, f);
+                            break;
+                        }
                         f.DeclaringType = Bind(f.DeclaringType);
                         f.FieldType = Bind(f.FieldType);
                         break;
                 }
             }
+        }
+        void Constraints(IGenericParameterProvider provider)
+        {
+            foreach (var p in provider.GenericParameters)
+            foreach (var constraint in p.Constraints) constraint.ConstraintType = Bind(constraint.ConstraintType);
         }
     }
 }

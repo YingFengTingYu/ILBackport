@@ -41,9 +41,14 @@ try {
     if ($LASTEXITCODE) {throw 'Scalar caller build'}
     '{"Target":"wp7","References":["WindEngine"]}'|Set-Content "$root/scalar-caller.json"
     Convert-PhoneInput "$modern/ScalarCache.dll" "$root/scalar-caller.json"
-    $generated=(Get-Content "$dest/ScalarCache.dll.report.json" -Raw|ConvertFrom-Json).GeneratedScalarRecords
-    $expected='Constants','Packed','Padded','Pair`1','Sparse' | ForEach-Object {"ScalarCache/$_"}
-    if (Compare-Object $expected $generated) {throw 'Unexpected scalar writers'}
+    $report=Get-Content "$dest/ScalarCache.dll.report.json" -Raw|ConvertFrom-Json -AsHashtable
+    $special=$report.ScalarSpecializations
+    $closed='System.Int32','System.Int64','ScalarCache/Padded'|ForEach-Object {'ScalarCache/Packet`1<'+$_+'>'}
+    if ((Compare-Object $closed @($special.Keys)) -or @($special.Values|Sort-Object -Unique).Count -ne 3) {
+        throw 'Expected three fixed Packet layouts with distinct identities'
+    }
+    $expected='Constants','Envelope','Packed','Packet`1','Padded','Pair`1','Sparse' | ForEach-Object {"ScalarCache/$_"}
+    if (Compare-Object ($expected+@($special.Values)) $report.GeneratedScalarRecords) {throw 'Unexpected scalar writers'}
     $all=(Get-ChildItem "$dest/*.dll").BaseName
     dotnet $tool verify $dest $PhoneRefs @all
     if ($LASTEXITCODE) {throw 'SDK check'}
@@ -79,7 +84,9 @@ try {
     Copy-Item "$dest/Legacy.dll" $bad
     Copy-Item "$dest/WindEngine.dll" $bad
     $cases=@(
-        @('GenericPadding', 'using WindEngine.Graphics.Rendering; public struct Packet<T> where T:unmanaged {public byte Flag; public T Payload;} public static class Sample {public static bool Use(RenderConstantCache c, Packet<int> value) => c.Update(in value);}', '{"Target":"wp7","References":["WindEngine"]}', 'padding requires'),
+        @('Duplicate', 'using WindEngine.Graphics.Rendering; public struct Packet<T> where T:unmanaged {public byte Flag; public T Payload; public void Set(T a) => Payload=a; public void Set(int x) => Flag=(byte)x;} public static class Sample {public static bool Use(RenderConstantCache c, Packet<int> value) => c.Update(in value);}', '{"Target":"wp7","References":["WindEngine"]}', 'Ambiguous specialized method'),
+        @('OpenPacket', 'using WindEngine.Graphics.Rendering; public struct Packet<T> where T:unmanaged {public byte Flag; public T Payload;} public static class Sample {public static bool Use(RenderConstantCache c, Packet<int> value) => c.Update(in value); public static Packet<U> Create<U>() where U:unmanaged => default;}', '{"Target":"wp7","References":["WindEngine"]}', 'Open use of specialized scalar'),
+        @('SharedState', 'using WindEngine.Graphics.Rendering; public struct Packet<T> where T:unmanaged {public static int Count; public byte Flag; public T Payload;} public static class Sample {public static bool Use(RenderConstantCache c, Packet<int> value) => c.Update(in value);}', '{"Target":"wp7","References":["WindEngine"]}', 'static fields'),
         @('Overlap', 'using System.Runtime.InteropServices; [StructLayout(LayoutKind.Explicit)] public struct Sample { [FieldOffset(0)] public int A; [FieldOffset(1)] public byte B; }','{"Target":"wp7","ManagedScalarRecords":["Sample"]}', 'overlapping'),
         @('Reference', 'public struct Sample { public string Name; }','{"Target":"wp7","ManagedScalarRecords":["Sample"]}', 'value type'),
         @('Auto', 'using System.Runtime.InteropServices; [StructLayout(LayoutKind.Auto)] public struct Sample { public int A; }','{"Target":"wp7","ManagedScalarRecords":["Sample"]}', 'sequential or explicit'),

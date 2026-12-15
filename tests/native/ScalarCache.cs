@@ -39,6 +39,30 @@ public static class ScalarCache
         public T B;
     }
 
+    public struct Packet<T> where T : unmanaged
+    {
+        public byte Tag;
+        public T Payload { get; }
+        public byte End;
+
+        public Packet(T value)
+        {
+            Tag = 0xA1;
+            Payload = value;
+            End = 0xFE;
+        }
+
+        public T Read() => Payload;
+    }
+
+    public static Packet<int> MakePacket() => new Packet<int>(0x12345678);
+
+    struct Envelope
+    {
+        public byte Version;
+        public Packet<int> Data;
+    }
+
     struct Constants
     {
         public Matrix4x4 Projection;
@@ -89,5 +113,21 @@ public static class ScalarCache
         capture("nested-pair");
         Put(cache, Signed.Min);
         capture("enum");
+        Put(cache, new Packet<byte>(0x3F));
+        capture("packet-byte");
+        var packets = new Packet<int>[] { MakePacket(), new Packet<int>(7) };
+        if (packets[0].Read() != 0x12345678 || packets[1].Payload != 7) throw new Exception("specialized accessor");
+        Put(cache, packets[0]);
+        capture("packet-int");
+        packets[0].Tag = 0x5B;
+        if (!Forward(cache, in packets[0]) || Forward(cache, in packets[0])) throw new Exception("specialized field");
+        Put(cache, new Packet<long>(0x0102030405060708L));
+        capture("packet-long");
+        Put(cache, new Packet<Padded>(p));
+        capture("packet-padded");
+        Put(cache, new Envelope { Version = 3, Data = packets[0] });
+        capture("envelope");
+        Put(cache, new Pair<Packet<int>> { A = packets[0], B = packets[1] });
+        capture("packet-pair");
     }
 }

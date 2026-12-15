@@ -9,6 +9,12 @@ struct Message
     public ushort Count;
 }
 
+struct Packet<T> where T : unmanaged
+{
+    public byte Tag;
+    public T Payload;
+}
+
 public static class Client
 {
     public static int Main()
@@ -20,7 +26,11 @@ public static class Client
         msg.Header = new Header(0x01020305);
         if (test.Forward(in msg)) return 2;
         if (!new Checker(new byte[] { 1,0,0,0,4,3,2,1 }).Check(in header)) return 3;
-        Console.WriteLine("PASS independent record owner, forwarded generic call and nested field change");
+        var packet = new Packet<int> { Tag = 1, Payload = 0x01020304 };
+        if (!new Checker(new byte[] { 1,0,0,0,4,3,2,1 }).Forward(in packet)) return 4;
+        var small = new Packet<byte> { Tag = 7, Payload = 8 };
+        if (!new Checker(new byte[] { 7,8 }).Check(in small)) return 5;
+        Console.WriteLine("PASS independent record owner, forwarded generic call, dense and padded records");
         return 0;
     }
 }

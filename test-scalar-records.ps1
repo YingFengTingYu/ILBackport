@@ -42,9 +42,14 @@ try {
         }
         if($status){throw 'Client conversion'}
         foreach($file in 'Records.dll','Client.exe'){
-            $report=Get-Content "$dest/$file.report.json" -Raw|ConvertFrom-Json
-            $expected=if($file -eq 'Records.dll'){'Header'}else{'Message'}
-            if($report.AllowUnsafe -or ($report.GeneratedScalarRecords -join ',') -ne $expected){throw "Unexpected writers in $file"}
+            $report=Get-Content "$dest/$file.report.json" -Raw|ConvertFrom-Json -AsHashtable
+            $expected=@('Header')
+            if($file -eq 'Client.exe'){
+                $name=$report.ScalarSpecializations['Packet`1<System.Int32>']
+                if(!$name -or $report.ScalarSpecializations.Count -ne 1){throw 'Specialization count'}
+                $expected=@('Message','Packet`1',$name)
+            }
+            if($report.AllowUnsafe -or (Compare-Object $expected $report.GeneratedScalarRecords)){throw "Unexpected writers in $file"}
             if(Test-Path $pe){
                 & $pe "$dest/$file" /nologo
                 if($LASTEXITCODE){throw "PEVerify $file"}

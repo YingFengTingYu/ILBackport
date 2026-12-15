@@ -303,11 +303,12 @@ foreach (var type in module.GetTypes())
     }
     if (!standard) ReadOnlyLists.Lower(type, target, mapped);
 }
+Dictionary<string, string> scalarSpecializations = [];
 try
 {
     defaults += DefaultInterfaces.LowerReferences(module, target, profile);
     CallRedirects.Apply(module, target, profile);
-    if (!standard && !target.AllowUnsafe) ScalarRecords.Lower(module, target, profile);
+    if (!standard && !target.AllowUnsafe) scalarSpecializations = ScalarRecords.Lower(module, target, profile);
 }
 catch (InvalidDataException error)
 {
@@ -317,7 +318,7 @@ catch (InvalidDataException error)
 // An unsupported type could still have its source scope. Only accept references
 // that resolve in the selected target, including calls on paths not executed in a smoke run.
 var dest = Path.Combine(output, Path.GetFileName(file));
-if (!Compatibility.Check(module, target, dest + ".report.json", profile, mapped, unsupported, removed, guards, spanReturns, inlineBorrows)) return 1;
+if (!Compatibility.Check(module, target, dest + ".report.json", profile, mapped, unsupported, removed, guards, spanReturns, inlineBorrows, scalarSpecializations)) return 1;
 using var buffer = new MemoryStream();
 module.Write(buffer);
 buffer.Position = 0;

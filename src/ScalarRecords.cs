@@ -13,11 +13,12 @@ sealed class ScalarRecords(ModuleDefinition module, TypeDefinition contract)
     readonly Dictionary<string, Layout> layouts = [];
     readonly HashSet<string> visiting = [];
     readonly HashSet<TypeDefinition> emitted = [];
+    readonly ScalarSpecializations closedRecords = new(module);
 
     public static string[] Report(ModuleDefinition module) => module.GetTypes()
         .Where(t => t.Methods.Any(m => m.Name == Writer)).Select(t => t.FullName).Order().ToArray();
 
-    public static void Lower(ModuleDefinition module, Target target, Profile profile)
+    public static Dictionary<string, string> Lower(ModuleDefinition module, Target target, Profile profile)
     {
         var legacy = target.Assemblies["Legacy"].MainModule;
         var contract = legacy.GetType(Contract);
@@ -25,7 +26,7 @@ sealed class ScalarRecords(ModuleDefinition module, TypeDefinition contract)
         {
             if (profile.ManagedScalarRecords.Length != 0 || profile.ManagedScalarSnapshots.Length != 0)
                 throw new InvalidDataException("Managed scalar snapshots require the matching Legacy runtime.");
-            return;
+            return [];
         }
         var pass = new ScalarRecords(module, contract);
         foreach (var name in profile.ManagedScalarRecords)
@@ -35,7 +36,8 @@ sealed class ScalarRecords(ModuleDefinition module, TypeDefinition contract)
                 throw new InvalidDataException("Expected a local scalar record: " + name);
             pass.Plan(type);
         }
-        if (profile.ManagedScalarSnapshots.Length == 0 && profile.References.Length == 0) return;
+        if (profile.ManagedScalarSnapshots.Length == 0 && profile.References.Length == 0)
+            return pass.closedRecords.Apply();
         var helper = pass.library.Methods.Single(m => m.Name == "ScalarBytes");
         var callers = new Dictionary<MethodDefinition, List<(MethodDefinition Owner, GenericInstanceMethod Call)>>();
         var modules = profile.References.Select(n => target.Assemblies[n].MainModule).Prepend(module);
@@ -73,6 +75,7 @@ sealed class ScalarRecords(ModuleDefinition module, TypeDefinition contract)
                 }
             }
         }
+        return pass.closedRecords.Apply();
     }
 
     readonly record struct Layout(int Size, int Alignment);
@@ -132,6 +135,7 @@ sealed class ScalarRecords(ModuleDefinition module, TypeDefinition contract)
         if (fields.Length > 1024) throw Bad(type, "too many fields");
         if (def.IsExplicitLayout) fields = fields.OrderBy(f => f.Offset).ToArray();
         int end = 0, align = 1;
+        bool padded = false;
         var ordered = new List<FieldDefinition>();
         foreach (var field in fields)
         {
@@ -148,6 +152,15 @@ sealed class ScalarRecords(ModuleDefinition module, TypeDefinition contract)
         int size = def.ClassSize > 0 ? def.ClassSize : Math.Max(1, Align(end, align));
         if (size < end || size > 65535) throw Bad(type, "invalid class size");
         Fill(size);
+        if (padded)
+        {
+            // A generic definition has one field list. Putting the padding of
+            // Packet<int> there would also move the fields of Packet<byte>.
+            var closed = closedRecords.Create((GenericInstanceType)type, def, Bind, emitted.Contains(def));
+            var actual = Plan(closed);
+            if (actual != new Layout(size, align)) throw Bad(type, "specialized layout mismatch");
+            return actual;
+        }
         if (local && emitted.Add(def))
         {
             if (def.Methods.Any(m => m.Name == Writer) || def.Interfaces.Any(i => i.InterfaceType.FullName == Contract))
@@ -178,12 +191,12 @@ sealed class ScalarRecords(ModuleDefinition module, TypeDefinition contract)
         }
 
         // Name the actual padding bytes. Inventing zero bytes changes a bitwise
-        // comparison. Padding is never added to an open generic definition:
-        // a different instantiation can have a different set of gaps.
+        // comparison. A closed generic with holes gets its own fixed record.
         void Fill(int until)
         {
             if (end == until) return;
-            if (generic || !local) throw Bad(type, "padding requires a local non-generic owner");
+            if (!local) throw Bad(type, "padding requires a local owner");
+            if (generic) { padded = true; return; }
             if (until - end > 256 || ordered.Count + until - end > 1024) throw Bad(type, "excessive padding");
             while (end < until)
             {

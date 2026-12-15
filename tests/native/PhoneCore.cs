@@ -123,6 +123,26 @@ static class PhoneCore
         if (!cache.Update(in item) || cache.Update(in item)) throw new Exception("padding");
 #endif
         Capture("dirty-padding");
+        var packet = ScalarCache.MakePacket();
+        ScalarCache.Put(cache, packet);
+#if PHONE
+        void Dirty<T>(ref T value) where T : struct
+        {
+            object obj = value;
+            typeof(T).GetField("<ScalarPadding>1", flags).SetValue(obj, (byte)0x55);
+            typeof(T).GetField("<ScalarPadding>11", flags).SetValue(obj, (byte)0xAB);
+            value = (T)obj;
+        }
+        Dirty(ref packet);
+        if (!cache.Update(ref packet) || cache.Update(ref packet)) throw new Exception("generic padding");
+#else
+        var raw = System.Runtime.InteropServices.MemoryMarshal.AsBytes(
+            System.Runtime.InteropServices.MemoryMarshal.CreateSpan(ref packet, 1));
+        raw[1] = 0x55;
+        raw[11] = 0xAB;
+        if (!cache.Update(in packet) || cache.Update(in packet)) throw new Exception("generic padding");
+#endif
+        Capture("dirty-generic-padding");
         return output.ToString();
     }
 

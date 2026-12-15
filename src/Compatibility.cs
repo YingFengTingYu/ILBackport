@@ -130,7 +130,7 @@ sealed class Compatibility(ModuleDefinition module, Target target, HashSet<TypeR
 
     public static bool Check(ModuleDefinition module, Target target, string report, Profile profile, HashSet<TypeReference> mapped,
         Dictionary<TypeDefinition, string> unsupported, string[] removed, HardwareGuards guards,
-        Dictionary<string,string> spanReturns, InlineArrays.BorrowReport inlineBorrows)
+        Dictionary<string,string> spanReturns, InlineArrays.BorrowReport inlineBorrows, Dictionary<string,string> scalarSpecializations)
     {
         var reasons = new SortedDictionary<string, string[]>();
         var edges = new Dictionary<string, HashSet<string>>();
@@ -191,6 +191,7 @@ sealed class Compatibility(ModuleDefinition module, Target target, HashSet<TypeR
             profile.PruneIntrinsicHelpers, HardwareGuards = guards,
             profile.ManagedStreamWindows, profile.ManagedScalarSnapshots, profile.RetireAddressHelpers, profile.OpaqueTypeKeys, profile.LowerFixedByteBuffers,
             profile.ManagedScalarRecords, GeneratedScalarRecords = ScalarRecords.Report(module),
+            ScalarSpecializations = scalarSpecializations,
             Dependencies = edges.ToDictionary(e => e.Key, e => e.Value.Where(v => v != e.Key).Order().ToArray()) }, new JsonSerializerOptions { WriteIndented = true }));
         if (reasons.Count == 0) return true;
         Console.Error.WriteLine($"Compatible families {kept.Length}/{edges.Count}. {direct} blocked directly. Details in {report}");
