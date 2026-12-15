@@ -1,5 +1,11 @@
 # ILBackport 验收记录
 
+## 2026-12-16 WP7.1 自动转换
+
+本地 `0.1.0-preview.22-local` 配合 WindEngine `d2db6a6d` 从普通 Core 项目构建。平台入口和独立调用方均已取消应用专用转换配置。详见[复现步骤、日志和覆盖边界](docs/automatic-wp7.md)。
+
+干净构建与缓存命中的 XAP 哈希相同。WPR 0.2.21 校验 12 份原始 DLL、两条资源流、两帧 14 个像素、左右输入和 Back。独立类库 23 项及手机调用方 25 个负例通过。Flipside 前两条赛道在 .NET 10、CLR 2 x86/x64 和 .NET Core 3.1 承载的 Standard 2.0/2.1 上结算一致。微软官方模拟器和真机未测。下文保留以前版本的记录。
+
 ## 2026-12-15 跨程序集混合字段视图
 
 本地 `ILBackport.Build 0.1.0-preview.20` 的版本提交为 `988b076`，包 SHA256 为 `C4D9D87BB51DA6CFED767983139BF0C9E1C2DDE3169B6E9F1F46F5679FB3E284`。独立 WindEngine 工作树 `73341ed2` 只改实验 WP7 引用与说明。游戏沿用 Flipside `13f9320` 的归档，未改动游戏仓库。

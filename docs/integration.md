@@ -2,9 +2,15 @@
 
 这些脚本复现特定应用的移植和回归测试。以下命令均从 ILBackport 仓库根目录执行，默认需要同级的 WindEngine 和 Flipside 工作区。应用配置、图片和字体适配、关卡加载器、平台宿主都由测试单独准备。安装 `ILBackport.Build` 无需这些项目或资源。
 
+## 当前 WP7.1 入口
+
+使用 WindEngine 的 `tests/WP7Smoke/Build-Xap.ps1`。WP7 平台项目用 `ILBackportTarget=wp7` 触发普通 Core 编译和完整转换。[构建步骤及实测范围](automatic-wp7.md) 也包括独立类库、负例和 WPR 的操作。下文中 `build-wp7.ps1`、`build-editor.ps1` 和 `profiles/wind.*.json` 属于历史实验，仍依赖当时的源代码和资源，当前入口不读取这些文件。
+
 ## 当前桌面与 Standard 资源回放
 
 运行 `pwsh ./test-native-game.ps1 -LastTrack 2`。脚本默认使用同级工作区和本地的 WindEngine dev.90 包，在 `out/game-*/` 中生成独立输出。现代打包器生成一次资源，测试将那份 `wind-assets` 复制给所有目标。每个目标都通过降级后的 WindEngine 资源管理器加载原始目录及 bundle。使用受支持的 Zstandard 解码器，游戏不依赖 `Levels.dll`。测试比较 .NET 10、CLR 2 x86/x64、.NET Core 3.1 承载的 Standard 2.0/2.1 的完整回放输出，包含逐帧校验值、定期绘制命令摘要和结算。它不检查游戏窗口的逐像素输出。
+
+现代回放先用游戏还原的 NuGet 版本，再用送入转换器的 Core 原件。第二次运行前会核对游戏、Core、依赖及安装资源的哈希。两个输出必须一致，后续目标再与这一基线比对。
 
 CLR 2 回放和 `test-media.ps1` 均用 `build-engine-desktop.ps1` 转换整个 Core，保留 AppLoop 和应用生命周期，使用实际的 ZstdSharp、System.Text.Json、Markdig、NLayer 和 stb 库。传入自己的 `-Core` 路径时，先用 `-p:CopyLocalLockFileAssemblies=true` 构建同目录的依赖。回放还会检查 Core 报告中没有被阻断的类型、移除的成员或替换成异常的方法。
 
