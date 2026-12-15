@@ -124,12 +124,13 @@ var mscorlib = target.Assemblies[coreName].Name;
 core.Name = mscorlib.Name; core.Version = mscorlib.Version; core.PublicKeyToken = mscorlib.PublicKeyToken;
 string[] unselected;
 var guards = new HardwareGuards();
+var slice = new MethodSlice(module, target);
 try
 {
     guards.Apply(module, profile);
     // Apply explicit rejections before walking the selected API closure.
     if (profile.SelectMethods) MemberSelection.RejectBodies(module, target, profile);
-    unselected = new MethodSlice(module, target).Apply(profile);
+    unselected = slice.Apply(profile);
 }
 catch (InvalidDataException error) { Console.Error.WriteLine(error.Message); return 1; }
 if (profile.DropResources) module.Resources.Clear();
@@ -186,6 +187,7 @@ var arrayRemoved = ArrayBuffers.Lower(module, target, profile, unsupported, cons
 try { privateForwarders.AddRange(ScopedStreams.Lower(module, target, profile, spanReturns)); }
 catch (InvalidDataException error) { Console.Error.WriteLine(error.Message); return 1; }
 var removed = arrayRemoved
+    .Concat(slice.RetireBufferHelpers(profile))
     .Concat(guards.PrivateHelpersRemoved)
     .Concat(privateForwarders)
     .Concat(unselected)
@@ -259,6 +261,23 @@ foreach (var tr in types.Where(t => t.DeclaringType == null))
         module.AssemblyReferences.Add(scope);
     }
     tr.Scope = scope;
+}
+// ExportedType rows are separate from the TypeRef table. A forwarder must
+// point at the same target assembly as its users after retargeting.
+foreach (var forward in module.ExportedTypes.Where(t => t.IsForwarder && t.DeclaringType == null))
+{
+    if (!target.Owners.TryGetValue(forward.FullName, out var owner))
+    {
+        Console.Error.WriteLine("Unresolved type forwarder " + forward.FullName);
+        return 1;
+    }
+    if (!scopes.TryGetValue(owner.Name, out var scope))
+    {
+        scope = AssemblyNameReference.Parse(owner.FullName);
+        scopes.Add(owner.Name, scope);
+        module.AssemblyReferences.Add(scope);
+    }
+    forward.Scope = scope;
 }
 // Nested type names cache the original declaring type in Cecil.
 foreach (var nested in types.Where(t => t.DeclaringType != null)) nested.Name = nested.Name;

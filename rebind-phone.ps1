@@ -17,7 +17,11 @@ foreach ($file in $classic) {
 }
 foreach ($name in $Assemblies) {
     $file = "$out\$name.dll"
-    $m = [Mono.Cecil.ModuleDefinition]::ReadModule([IO.MemoryStream]::new([IO.File]::ReadAllBytes($file)))
+    $resolver = [Mono.Cecil.DefaultAssemblyResolver]::new()
+    $resolver.AddSearchDirectory((Resolve-Path $out).Path)
+    $reader = [Mono.Cecil.ReaderParameters]::new()
+    $reader.AssemblyResolver = $resolver
+    $m = [Mono.Cecil.ModuleDefinition]::ReadModule([IO.MemoryStream]::new([IO.File]::ReadAllBytes($file)), $reader)
     try {
         if (($m.AssemblyReferences | Where-Object Name -eq mscorlib).Version.ToString() -ne '2.0.5.0') { throw "Expected WP7 core in $name" }
         foreach ($t in $m.GetTypes()) { foreach ($method in $t.Methods) { $null = $method.Body } }
@@ -88,5 +92,5 @@ foreach ($name in $Assemblies) {
             $t.Scope = $refs[$owner]
         }
         $m.Write($file)
-    } finally { $m.Dispose() }
+    } finally { $m.Dispose(); $resolver.Dispose() }
 }

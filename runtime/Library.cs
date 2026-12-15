@@ -130,6 +130,13 @@ namespace System.Threading
         public static void Write(ref int field, int value) => Interlocked.Exchange(ref field, value);
         public static void Write<T>(ref T field, T value) where T : class { Interlocked.Exchange(ref field, value); }
         public static T Read<T>(ref T field) where T : class => Interlocked.CompareExchange(ref field, null, null);
+        public static T ReadArray<T>(T[] items, int index) where T : class
+        {
+            // A covariant array permits reads but not a writable T&. Acquire
+            // after the reference load without taking the element's address.
+            T value = items[index];
+            return Interlocked.CompareExchange(ref value, null, null);
+        }
     }
 }
 #endif

@@ -37,8 +37,33 @@ sealed partial class Rewriter
     {
         if (alloc.Previous.OpCode != OpCodes.Conv_U || Constant(alloc.Previous.Previous) is not int bytes ||
             bytes <= 0 || bytes > 4096) return false;
-        var writes = new List<(Instruction Dup, Instruction Store)>();
+        var writes = new List<(Instruction Dup, Instruction Store, Instruction Value)>();
         var cursor = alloc.Next;
+        if (cursor?.OpCode == OpCodes.Dup && Constant(cursor.Next) is int fill &&
+            Constant(cursor.Next.Next) == bytes && cursor.Next.Next.Next.OpCode == OpCodes.Initblk &&
+            Constant(cursor.Next.Next.Next.Next) is int n && n == bytes / 4 && bytes % 4 == 0 &&
+            cursor.Next.Next.Next.Next.Next is { OpCode.Code: Code.Newobj, Operand: MethodReference init } create &&
+            init.DeclaringType is GenericInstanceType ints && ints.FullName == "System.Span`1<System.Int32>" &&
+            init.Parameters.Count == 2 && init.Parameters[0].ParameterType.IsPointer && StraightLine(owner, alloc, create))
+        {
+            var countLoad = alloc.Previous.Previous;
+            countLoad.OpCode = OpCodes.Ldc_I4;
+            countLoad.Operand = n;
+            alloc.Previous.OpCode = OpCodes.Nop;
+            alloc.OpCode = OpCodes.Newarr;
+            alloc.Operand = ints.GenericArguments[0];
+            for (var i = cursor; i != create; i = i.Next) { i.OpCode = OpCodes.Nop; i.Operand = null; }
+            var emit = owner.Body.GetILProcessor();
+            for (int index = 0; index < n; index++)
+            {
+                emit.InsertBefore(create, Instruction.Create(OpCodes.Dup));
+                emit.InsertBefore(create, Instruction.Create(OpCodes.Ldc_I4, index));
+                emit.InsertBefore(create, Instruction.Create(OpCodes.Ldc_I4, unchecked((byte)fill * 0x01010101)));
+                emit.InsertBefore(create, Instruction.Create(OpCodes.Stelem_I4));
+            }
+            create.Operand = InlineArrays.ArrayConstructor(ints);
+            return true;
+        }
         int stride = 0;
         while (cursor?.OpCode == OpCodes.Dup)
         {
@@ -46,14 +71,23 @@ sealed partial class Rewriter
             cursor = dup.Next;
             if (writes.Count != 0)
             {
-                if (Constant(cursor) != stride * writes.Count || cursor.Next.OpCode != OpCodes.Add) return false;
-                cursor = cursor.Next.Next;
+                if (Constant(cursor) == stride * writes.Count && cursor.Next.OpCode == OpCodes.Add)
+                    cursor = cursor.Next.Next;
+                else if (Constant(cursor) == writes.Count && cursor.Next.OpCode == OpCodes.Conv_I &&
+                    Constant(cursor.Next.Next) == stride && cursor.Next.Next.Next.OpCode == OpCodes.Mul &&
+                    cursor.Next.Next.Next.Next.OpCode == OpCodes.Add) cursor = cursor.Next.Next.Next.Next.Next;
+                else return false;
             }
+            var value = cursor;
             if (cursor.OpCode.Code is not (Code.Ldarg or Code.Ldarg_S or >= Code.Ldarg_0 and <= Code.Ldarg_3 or
                 Code.Ldloc or Code.Ldloc_S or >= Code.Ldloc_0 and <= Code.Ldloc_3 or >= Code.Ldc_I4_M1 and <= Code.Ldc_R8 or
                 Code.Ldsfld)) return false;
             cursor = cursor.Next;
-            while (cursor?.OpCode == OpCodes.Ldfld) cursor = cursor.Next;
+            while (cursor?.OpCode.Code is Code.Ldfld or Code.Ldflda or Code.Nop) cursor = cursor.Next;
+            if (cursor?.OpCode == OpCodes.Ldind_U1) cursor = cursor.Next;
+            if (cursor?.OpCode == OpCodes.Conv_R4) cursor = cursor.Next;
+            if (cursor != null && (Constant(cursor) != null || cursor.OpCode == OpCodes.Ldc_R4) &&
+                cursor.Next.OpCode.Code is Code.Mul or Code.Div) cursor = cursor.Next.Next;
             if (cursor == null || writes.Count != 0 && cursor.OpCode != writes[0].Store.OpCode) return false;
             stride = cursor.OpCode.Code switch
             {
@@ -61,7 +95,7 @@ sealed partial class Rewriter
                 Code.Stind_I8 or Code.Stind_R8 => 8, _ => 0
             };
             if (stride == 0) return false;
-            writes.Add((dup, cursor));
+            writes.Add((dup, cursor, value));
             cursor = cursor.Next;
         }
         if (cursor == null || writes.Count * stride != bytes || Constant(cursor) != writes.Count ||
@@ -77,7 +111,7 @@ sealed partial class Rewriter
             MetadataType.Int64 or MetadataType.UInt64 => Code.Stind_I8,
             MetadataType.Single => Code.Stind_R4, MetadataType.Double => Code.Stind_R8, _ => Code.Nop
         };
-        if (writes[0].Store.OpCode.Code != store) return false;
+        if (writes[0].Store.OpCode.Code != store || !StraightLine(owner, alloc, cursor.Next)) return false;
         var count = alloc.Previous.Previous;
         count.OpCode = OpCodes.Ldc_I4;
         count.Operand = writes.Count;
@@ -87,13 +121,13 @@ sealed partial class Rewriter
         var il = owner.Body.GetILProcessor();
         for (int i = 0; i < writes.Count; i++)
         {
-            var (dup, write) = writes[i];
+            var (dup, write, value) = writes[i];
             if (i == 0) il.InsertAfter(dup, Instruction.Create(OpCodes.Ldc_I4_0));
             else
             {
                 dup.Next.OpCode = OpCodes.Ldc_I4;
                 dup.Next.Operand = i;
-                dup.Next.Next.OpCode = OpCodes.Nop;
+                for (var old = dup.Next.Next; old != value; old = old.Next) { old.OpCode = OpCodes.Nop; old.Operand = null; }
             }
             write.OpCode = OpCodes.Stelem_Any;
             write.Operand = element;
@@ -102,5 +136,15 @@ sealed partial class Rewriter
         cursor.Operand = null;
         cursor.Next.Operand = InlineArrays.ArrayConstructor(span);
         return true;
+    }
+
+    static bool StraightLine(MethodDefinition m, Instruction alloc, Instruction end)
+    {
+        var interior = new HashSet<Instruction>();
+        for (var p = alloc.Previous; p != end.Next; p = p.Next) interior.Add(p);
+        return !m.Body.Instructions.Any(i => i.Operand is Instruction label && interior.Contains(label) ||
+                i.Operand is Instruction[] labels && labels.Any(interior.Contains)) &&
+            !m.Body.ExceptionHandlers.Any(h => interior.Contains(h.TryStart) || interior.Contains(h.TryEnd) ||
+                interior.Contains(h.HandlerStart) || interior.Contains(h.HandlerEnd) || interior.Contains(h.FilterStart));
     }
 }

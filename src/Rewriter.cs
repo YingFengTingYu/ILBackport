@@ -72,6 +72,24 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
                 continue;
             }
             if (ins.Operand is not MethodReference method) continue;
+            if (!profile.Standard && ins.OpCode == OpCodes.Call &&
+                method is GenericInstanceMethod { Name: "Read", GenericArguments.Count: 1 } readArray &&
+                readArray.DeclaringType.FullName == "System.Threading.Volatile" && readArray.Parameters.Count == 1 &&
+                readArray.Parameters[0].ParameterType is ByReferenceType &&
+                ins.Previous is { OpCode.Code: Code.Ldelema, Operand: TypeReference itemType } addr &&
+                itemType.FullName == readArray.GenericArguments[0].FullName &&
+                addr.Previous.OpCode == OpCodes.Readonly && !OtherEntry(body, addr) && !OtherEntry(body, ins))
+            {
+                var vol = library.Module.GetType("System.Threading.Volatile");
+                var readHelper = new GenericInstanceMethod(module.ImportReference(vol.Methods.Single(m => m.Name == "ReadArray")));
+                readHelper.GenericArguments.Add(itemType);
+                addr.Previous.OpCode = OpCodes.Nop;
+                addr.OpCode = OpCodes.Nop;
+                addr.Operand = null;
+                ins.Operand = readHelper;
+                Changes++;
+                continue;
+            }
             if (profile.Target == "net35" && ins.OpCode == OpCodes.Newobj &&
                 method.FullName == "System.Void System.OperationCanceledException::.ctor(System.String,System.Exception,System.Threading.CancellationToken)")
             {
@@ -294,6 +312,12 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
                 }
                 string key = owner.DeclaringType.FullName + "::" + owner.Name;
                 bool write = profile.WriteBackCasts.Contains(key);
+                if (!target.AllowUnsafe && (write || profile.CopyCasts.Contains(key)) &&
+                    PackedProjection(owner, ins, bytes, write, profile.CopyCasts.Contains(key)))
+                {
+                    Changes++;
+                    continue;
+                }
                 if (write || profile.CopyCasts.Contains(key))
                 {
                     // CopyCasts selects a name, so it may also match overloads with
@@ -339,9 +363,8 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
                 ("System.Text.Encoding", "GetBytes") or ("System.OperatingSystem", "IsIOS" or "IsBrowser") or
                 ("System.Random", "NextInt64") or
                 ("System.Delegate", "EnumerateInvocationList") when !profile.Standard => name,
-                ("System.IO.File", "WriteAllBytesAsync") or
-                ("System.OperatingSystem", "IsWindows") or
-                ("System.IO.File", "Move") or ("System.Linq.Enumerable", "DistinctBy")
+                ("System.OperatingSystem", "IsWindows") or ("System.IO.File", "Move") when !profile.Standard => name,
+                ("System.IO.File", "WriteAllBytesAsync") or ("System.Linq.Enumerable", "DistinctBy")
                     when profile.Target == "net35" => name,
                 ("System.Array", "get_MaxLength") when !profile.Standard => "get_MaxArrayLength",
                 ("System.Enum" or "System.Version", "TryParse") when profile.Target == "net35" => name,
@@ -365,8 +388,9 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
                 ("System.BitConverter", "UInt16BitsToHalf") when !profile.Standard => name,
                 ("System.DateTimeOffset", "ToUnixTimeMilliseconds") when !profile.Standard => name,
                 ("System.Math", "DivRem") when profile.Target == "wp7" => name,
-                ("System.IO.Path", "Combine" or "TrimEndingDirectorySeparator") when profile.Target == "net35" => name,
-                ("System.IO.DirectoryInfo" or "System.IO.Directory", "EnumerateFiles") when profile.Target == "net35" => name,
+                ("System.IO.Path", "Combine") or ("System.IO.DirectoryInfo", "EnumerateFiles") when !profile.Standard => name,
+                ("System.IO.FileSystemInfo", "get_LastWriteTimeUtc") when profile.Target == "wp7" => "LastWriteTimeUtc",
+                ("System.IO.Path", "TrimEndingDirectorySeparator") or ("System.IO.Directory", "EnumerateFiles") when profile.Target == "net35" => name,
                 ("System.Threading.Tasks.ValueTask", "FromCanceled") when profile.Standard => name,
                 ("System.Threading.Tasks.ValueTask", "get_CompletedTask") when profile.Standard => "get_CompletedValueTask",
                 ("System.Threading.Tasks.Task", "get_IsCompletedSuccessfully") when profile.Target == "netstandard2.0" => "CompletedSuccessfully",
@@ -632,7 +656,7 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
         var element = generic.GenericArguments[0];
         int stride = typed && size.OpCode == OpCodes.Sizeof ? 0 : element.MetadataType switch
         {
-            MetadataType.Byte or MetadataType.SByte => 1,
+            MetadataType.Byte or MetadataType.SByte or MetadataType.Boolean => 1,
             MetadataType.Char or MetadataType.Int16 or MetadataType.UInt16 => 2,
             MetadataType.Int32 or MetadataType.UInt32 or MetadataType.Single => 4,
             MetadataType.Int64 or MetadataType.UInt64 or MetadataType.Double => 8,

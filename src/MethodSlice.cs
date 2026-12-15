@@ -9,6 +9,7 @@ sealed class MethodSlice(ModuleDefinition module, Target target)
     readonly HashSet<TypeDefinition> types = [];
     readonly HashSet<TypeDefinition> staticOnly = [];
     readonly HashSet<MethodDefinition> methods = [];
+    readonly HashSet<MethodDefinition> roots = [];
     readonly Queue<MethodDefinition> pending = new();
 
     void Type(TypeReference? reference)
@@ -232,7 +233,7 @@ sealed class MethodSlice(ModuleDefinition module, Target target)
             var matches = all.SelectMany(t => t.Methods).Where(m => m.FullName == root ||
                 m.IsPublic && m.DeclaringType.FullName + "::" + m.Name == root).ToArray();
             if (matches.Length == 0) throw new InvalidDataException("Unknown method root " + root);
-            foreach (var method in matches) Keep(method);
+            foreach (var method in matches) { roots.Add(method); Keep(method); }
         }
         while (pending.TryDequeue(out var method)) Scan(method);
         if (profile.Types.GetValueOrDefault("System.Text.RegularExpressions.Regex") == "ILBackport.IntegerPattern")
@@ -274,5 +275,27 @@ sealed class MethodSlice(ModuleDefinition module, Target target)
         Console.WriteLine($"Selected {methods.Count} methods in {types.Count} types for {profile.MethodRoots.Length} explicit roots" +
             (profile.PublicApiRoots ? " and the public API." : "."));
         return removed.ToArray();
+    }
+
+    // The byte-buffer pass removes a private handle and replaces calls to
+    // pin helpers. Their leaf dependencies were reachable in the input IL
+    // but may no longer have callers. Only prune in a closed method slice.
+    public string[] RetireBufferHelpers(Profile profile)
+    {
+        if (profile.MethodRoots.Length == 0 || profile.PublicApiRoots ||
+            profile.ArrayBuffers.Count == 0 && profile.ReadOnlyBytePins.Length == 0) return [];
+        var all = module.GetTypes().SelectMany(t => t.Methods).ToArray();
+        var candidates = all.Where(m => m.IsStatic && !m.IsSpecialName && !m.IsVirtual &&
+            !roots.Contains(m) && methods.Contains(m) && (m.ReturnType.IsPointer ||
+            m.Parameters.Any(p => p.ParameterType.IsPointer) ||
+            profile.ReadOnlyBytePins.Contains(m.DeclaringType.FullName + "::" + m.Name))).ToHashSet();
+        foreach (var m in all.Where(m => m.HasBody))
+        foreach (var i in m.Body.Instructions)
+            if (i.Operand is MethodReference reference &&
+                reference.DeclaringType.GetElementType() is TypeDefinition owner && owner.Module == module)
+                candidates.Remove(reference.GetElementMethod() as MethodDefinition ?? reference.Resolve());
+        var removed = candidates.Select(m => m.FullName).ToArray();
+        foreach (var m in candidates) m.DeclaringType.Methods.Remove(m);
+        return removed;
     }
 }

@@ -126,9 +126,11 @@ namespace ILBackport
         }
 #if !WP7
         public static bool IsWindows() => Environment.OSVersion.Platform == PlatformID.Win32NT;
+#else
+        public static bool IsWindows() => false; // No Win32 desktop APIs on Windows Phone.
+        public static DateTime LastWriteTimeUtc(FileSystemInfo file) => file.LastWriteTime.ToUniversalTime();
 #endif
         public static int MaxArrayLength => 0x7fffffc7;
-#if !WP7
         public static void Move(string source, string destination, bool overwrite)
         {
             if (!overwrite) { File.Move(source, destination); return; }
@@ -138,9 +140,21 @@ namespace ILBackport
             catch (IOException)
             {
                 if (!File.Exists(destination)) throw;
+#if WP7
+                // File.Replace is absent. Keep a recoverable copy until the
+                // rename succeeds. The pair of renames is not crash-atomic.
+                if (!File.Exists(source)) throw;
+                var backup = destination + "." + Guid.NewGuid().ToString("N");
+                File.Move(destination, backup);
+                try { File.Move(source, destination); }
+                catch { File.Move(backup, destination); throw; }
+                File.Delete(backup);
+#else
                 File.Replace(source, destination, null);
+#endif
             }
         }
+#if !WP7
         public static IEnumerable<T> DistinctBy<T,K>(IEnumerable<T> values, Func<T,K> key)
         {
             if (values == null) throw new ArgumentNullException(nameof(values));
@@ -157,7 +171,6 @@ namespace ILBackport
 #endif
         public static long ToUnixTimeMilliseconds(ref DateTimeOffset value) =>
             value.UtcDateTime.Ticks / TimeSpan.TicksPerMillisecond - 62135596800000L;
-#if !WP7
         public static string Combine(string a, string b, string c) => Path.Combine(Path.Combine(a, b), c);
         public static IEnumerable<FileInfo> EnumerateFiles(DirectoryInfo root, string pattern)
         {
@@ -169,6 +182,7 @@ namespace ILBackport
                 foreach (var file in root.GetFiles(pattern)) yield return file;
             }
         }
+#if !WP7
         public static IEnumerable<string> EnumerateFiles(string path, string pattern)
         {
             if (path == null) throw new ArgumentNullException(nameof(path));
@@ -200,7 +214,6 @@ namespace System.Collections.Generic
         public int GetHashCode(object value) => RuntimeHelpers.GetHashCode(value);
     }
 }
-#if !WP7
 namespace System.Security.Cryptography
 {
     public static class CryptographicOperations
@@ -283,5 +296,4 @@ namespace System.Security.Cryptography
         public void Dispose() { hash?.Clear(); hash = null; }
     }
 }
-#endif
 #endif

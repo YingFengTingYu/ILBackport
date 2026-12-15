@@ -71,17 +71,77 @@ static partial class InlineArrays
         _ => (i.Operand as VariableDefinition)?.Index ?? -1
     };
 
-    static bool FoldIndex(MethodDefinition method, Instruction create, int length, out Instruction call)
+    static bool Temporary(MethodDefinition method, Instruction create, int length)
     {
-        call = create;
         var store = create.Next;
         var addr = store?.Next;
         if (store == null || addr == null || !store.OpCode.Name.StartsWith("stloc", StringComparison.Ordinal) ||
             addr.OpCode.Code is not (Code.Ldloca or Code.Ldloca_S) || Local(store) != Local(addr) ||
             Rewriter.Constant(create.Previous) != length) return false;
-        // Only elide the compiler temporary when it is never read again.
-        foreach (var i in method.Body.Instructions)
-            if (i != store && i != addr && Local(i) == Local(store)) return false;
+        // Follow all successors until the next store, including backedges.
+        if (HasOtherEntry(method.Body, create.Previous) || HasOtherEntry(method.Body, create) ||
+            HasOtherEntry(method.Body, store) || HasOtherEntry(method.Body, addr)) return false;
+        var uses = method.Body.Instructions.Where(i => Local(i) == Local(store) && i != store && i != addr).ToArray();
+        if (uses.Length == 0) return true;
+        if (method.Body.HasExceptionHandlers) return false;
+        foreach (var i in uses)
+        {
+            if (i.OpCode.Code is not (Code.Ldloca or Code.Ldloca_S)) continue;
+            if (i.Next.OpCode == OpCodes.Initobj && !HasOtherEntry(method.Body, i.Next)) continue;
+            if (i.Previous == null || Local(i.Previous) != Local(store) ||
+                !i.Previous.OpCode.Name.StartsWith("stloc", StringComparison.Ordinal) || HasOtherEntry(method.Body, i)) return false;
+        }
+        var seen = new HashSet<Instruction>();
+        var queue = new Queue<Instruction>();
+        queue.Enqueue(addr.Next);
+        while (queue.TryDequeue(out var i))
+        {
+            if (!seen.Add(i)) continue;
+            if (Local(i) == Local(store))
+            {
+                if (i.OpCode.Name.StartsWith("stloc", StringComparison.Ordinal) ||
+                    i.OpCode.Code is Code.Ldloca or Code.Ldloca_S && i.Next.OpCode == OpCodes.Initobj) continue;
+                return false;
+            }
+            if (i.Operand is Instruction label) queue.Enqueue(label);
+            if (i.Operand is Instruction[] labels) foreach (var target in labels) queue.Enqueue(target);
+            if (i.OpCode.FlowControl is not (FlowControl.Branch or FlowControl.Return or FlowControl.Throw) &&
+                i.Next != null) queue.Enqueue(i.Next);
+        }
+        return true;
+    }
+
+    static bool FoldFill(MethodDefinition method, Instruction create, TypeReference owner, FieldDefinition[] fields)
+    {
+        if (!Temporary(method, create, fields.Length) || fields[0].FieldType.MetadataType != MetadataType.Byte) return false;
+        var addr = create.Next.Next;
+        var op = addr.Next;
+        int? constant = Rewriter.Constant(op);
+        if (constant != null) op = op.Next;
+        if (op.OpCode != OpCodes.Call || op.Operand is not MethodReference { HasThis: true } call ||
+            call.DeclaringType.FullName != "System.Span`1<System.Byte>" ||
+            call.ReturnType.MetadataType != MetadataType.Void || HasOtherEntry(method.Body, op) ||
+            HasOtherEntry(method.Body, addr.Next) || (constant == null
+                ? call.Name != "Clear" || call.HasParameters
+                : call.Name != "Fill" || call.Parameters.Count != 1)) return false;
+        for (var i = create.Previous; i != op.Next; i = i.Next) { i.OpCode = OpCodes.Nop; i.Operand = null; }
+        var il = method.Body.GetILProcessor();
+        foreach (var field in fields)
+        {
+            il.InsertBefore(op, Instruction.Create(OpCodes.Dup));
+            il.InsertBefore(op, Instruction.Create(OpCodes.Ldc_I4, constant ?? 0));
+            il.InsertBefore(op, Instruction.Create(OpCodes.Stfld, new FieldReference(field.Name, field.FieldType, owner)));
+        }
+        op.OpCode = OpCodes.Pop;
+        return true;
+    }
+
+    static bool FoldIndex(MethodDefinition method, Instruction create, int length, out Instruction call)
+    {
+        call = create;
+        if (!Temporary(method, create, length)) return false;
+        var store = create.Next;
+        var addr = store.Next;
         int depth = 0;
         for (var i = addr.Next; i != null; i = i.Next)
         {
@@ -168,8 +228,22 @@ static partial class InlineArrays
     {
         var owner = spec.GenericArguments[0];
         var element = spec.GenericArguments[1];
-        if (Rewriter.Constant(create.Previous) != fields.Length) return false;
+        if (Rewriter.Constant(create.Previous) is not int length || length < 0 || length > fields.Length) return false;
         var next = create.Next;
+        // A prefix on a byref source can be shorter than the full inline
+        // storage. Allow a snapshot only for an immediate, side-effect-free
+        // destination address followed by a checked CopyTo.
+        bool prefix = spec.Name == "InlineArrayAsReadOnlySpan" &&
+            next.OpCode.Name.StartsWith("stloc", StringComparison.Ordinal) &&
+            next.Next.OpCode.Code is Code.Ldloca or Code.Ldloca_S && Local(next) == Local(next.Next) &&
+            next.Next.Next.OpCode.Code is >= Code.Ldarg_0 and <= Code.Ldarg_3 or Code.Ldarg or Code.Ldarg_S &&
+            next.Next.Next.Next.OpCode.Code == Code.Ldflda && Rewriter.Constant(next.Next.Next.Next.Next) != null &&
+            next.Next.Next.Next.Next.Next.Operand is GenericInstanceMethod { Name: "InlineArrayAsSpan" } &&
+            next.Next.Next.Next.Next.Next.Next.Operand is MethodReference { Name: "CopyTo", HasThis: true } sink &&
+            sink.DeclaringType.GetElementType().FullName == "System.ReadOnlySpan`1" &&
+            sink.Parameters.Count == 1 && sink.Parameters[0].ParameterType.GetElementType().FullName == "System.Span`1";
+        if (!prefix && length != fields.Length) return false;
+        if (prefix) fields = fields[..length];
         bool write = spec.Name == "InlineArrayAsSpan" && next.OpCode == OpCodes.Call &&
             next.Operand is MethodReference { Name: "CopyTo", HasThis: true } copy && copy.Parameters.Count == 1 &&
             copy.DeclaringType.GetElementType().FullName is "System.ReadOnlySpan`1" or "System.Span`1" &&
@@ -196,7 +270,7 @@ static partial class InlineArrays
                 use.Parameters[^1].ParameterType.MetadataType == MetadataType.Boolean &&
                 use.ReturnType.MetadataType == MetadataType.Boolean;
         }
-        if (!write && !read) return false;
+        if (!write && !read && !prefix) return false;
         var span = new GenericInstanceType(spec.ElementMethod.ReturnType.GetElementType());
         span.GenericArguments.Add(element);
         var addr = new VariableDefinition(new ByReferenceType(owner));
@@ -334,6 +408,12 @@ static partial class InlineArrays
             LowerNativeBorrows(module, profile, helpers, buffers, privateForwarders, borrows);
         if (target.AllowUnsafe && profile.Target == "net35")
             LowerSpanViews(module, target, profile, helpers, buffers, spanReturns);
+        if (!target.AllowUnsafe && !profile.Standard && profile.LowerInlineIndexes)
+        {
+            var edits = PlanSharedLocals(module, target, profile, helpers, buffers);
+            LowerOutputPair(module, profile, helpers, buffers);
+            foreach (var apply in edits) apply();
+        }
         if (!target.AllowUnsafe && !profile.Standard)
             LowerIndexedViews(module, target, profile, helpers, buffers, spanReturns, blocked);
         if (details == null) return blocked;
@@ -413,6 +493,7 @@ static partial class InlineArrays
             }
             var t = actual.GetElementType() as TypeDefinition ?? module.GetType(actual.GetElementType().FullName);
             if (t != null && buffers.TryGetValue(t, out var layout) && spec.Name.Contains("Span") && FoldCopy(method, i, spec, layout)) continue;
+            if (t != null && spec.Name == "InlineArrayAsSpan" && buffers.TryGetValue(t, out var fill) && FoldFill(method, i, actual, fill)) continue;
             if (t == null || !buffers.TryGetValue(t, out var buffer) ||
                 (spec.Name.Contains("Span") && !FoldIndex(method, i, buffer.Length, out call)))
             {

@@ -96,7 +96,7 @@ static partial class InlineArrays
             if (sources.TryGetValue(m, out var sites) && sites.Contains(site))
             {
                 if (args.Any(k => k != Kind.Plain)) throw Reject(m, site, "borrow through an alias");
-                return Kind.View;
+                return call.ReturnType is ByReferenceType ? Kind.Element : Kind.View;
             }
             if (args.All(k => k == Kind.Plain)) return Kind.Plain;
             if (site.OpCode.Code != Code.Call || profile.RedirectCalls.ContainsKey(call.GetElementMethod().FullName))

@@ -168,35 +168,42 @@ static partial class InlineArrays
                 call.Operand = ctor;
             }
             if (rentals.Count == 0) continue;
-            var first = body.Instructions[0];
-            var cleanup = Instruction.Create(OpCodes.Nop);
-            VariableDefinition? result = null;
-            if (method.ReturnType.MetadataType != MetadataType.Void)
-                body.Variables.Add(result = new VariableDefinition(method.ReturnType));
-            var finish = result == null ? Instruction.Create(OpCodes.Ret) : Instruction.Create(OpCodes.Ldloc, result);
-            foreach (var ret in body.Instructions.Where(i => i.OpCode == OpCodes.Ret).ToArray())
-            {
-                if (result == null) { ret.OpCode = OpCodes.Leave; ret.Operand = finish; }
-                else
-                {
-                    ret.OpCode = OpCodes.Stloc;
-                    ret.Operand = result;
-                    il.InsertAfter(ret, Instruction.Create(OpCodes.Leave, finish));
-                }
-            }
-            il.Append(cleanup);
-            foreach (var (slot, release) in rentals)
-            {
-                il.Append(Instruction.Create(OpCodes.Ldloc, slot));
-                il.Append(Instruction.Create(OpCodes.Call, release));
-            }
-            il.Append(Instruction.Create(OpCodes.Endfinally));
-            il.Append(finish);
-            if (result != null) il.Emit(OpCodes.Ret);
-            body.ExceptionHandlers.Add(new ExceptionHandler(ExceptionHandlerType.Finally)
-            {
-                TryStart = first, TryEnd = cleanup, HandlerStart = cleanup, HandlerEnd = finish
-            });
+            ReturnRentals(method, rentals);
         }
+    }
+
+    static void ReturnRentals(MethodDefinition method, List<(VariableDefinition Slot, GenericInstanceMethod Release)> rentals)
+    {
+        var body = method.Body;
+        var il = body.GetILProcessor();
+        var first = body.Instructions[0];
+        var cleanup = Instruction.Create(OpCodes.Nop);
+        VariableDefinition? result = null;
+        if (method.ReturnType.MetadataType != MetadataType.Void)
+            body.Variables.Add(result = new VariableDefinition(method.ReturnType));
+        var finish = result == null ? Instruction.Create(OpCodes.Ret) : Instruction.Create(OpCodes.Ldloc, result);
+        foreach (var ret in body.Instructions.Where(i => i.OpCode == OpCodes.Ret).ToArray())
+        {
+            if (result == null) { ret.OpCode = OpCodes.Leave; ret.Operand = finish; }
+            else
+            {
+                ret.OpCode = OpCodes.Stloc;
+                ret.Operand = result;
+                il.InsertAfter(ret, Instruction.Create(OpCodes.Leave, finish));
+            }
+        }
+        il.Append(cleanup);
+        foreach (var (slot, release) in rentals)
+        {
+            il.Append(Instruction.Create(OpCodes.Ldloc, slot));
+            il.Append(Instruction.Create(OpCodes.Call, release));
+        }
+        il.Append(Instruction.Create(OpCodes.Endfinally));
+        il.Append(finish);
+        if (result != null) il.Emit(OpCodes.Ret);
+        body.ExceptionHandlers.Add(new ExceptionHandler(ExceptionHandlerType.Finally)
+        {
+            TryStart = first, TryEnd = cleanup, HandlerStart = cleanup, HandlerEnd = finish
+        });
     }
 }

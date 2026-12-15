@@ -52,6 +52,7 @@ namespace ILBackport
         {
             if (slot == null) slot = BuffersForInline<T>.Pool.Rent(length);
         }
+        public static void ClearInline<T>(T[] slot) => Array.Clear(slot, 0, slot.Length);
         public static void ReturnInline<T>(T[] slot)
         {
             if (slot != null) BuffersForInline<T>.Pool.Return(slot, true);
