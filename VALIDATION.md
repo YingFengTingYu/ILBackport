@@ -1,5 +1,34 @@
 # ILBackport 验收记录
 
+## 2026-12-15 同步借用自动分析，preview.12
+
+ILBackport 实验分支 `codex/intrinsic-lowering` 上的 `fb28e26` 加入分析和用例，`317c890` 启用桌面配置，`abb43ef` 扩充纹理对照。WindEngine 独立工作树 `codex/ilbackport-simd` 提交 `03bec466` 仅涉及 Windows.Legacy 的两个配置文件和说明。Flipside 为未改动的 `13f9320`。以下命令从 ILBackport 运行，`$tree` 指向独立工作树。
+
+~~~powershell
+pwsh ./test-package.ps1
+pwsh ./test-inline-borrows.ps1
+pwsh ./test-span-returns.ps1
+Copy-Item ./out/feed/ILBackport.Build.0.1.0-preview.12.nupkg "$tree/artifacts/packages/"
+pwsh ./test-client-assets.ps1 -WindEngine $tree
+pwsh ./test-legacy-host.ps1 -WindEngine $tree -Window Race
+pwsh "$tree/tests/WindowsLegacySmoke/Test-Desktop.ps1"
+pwsh ./test-native-game.ps1 -WindEngine $tree -LastTrack 1
+~~~
+
+### 生命周期验证
+
+- 在相同 Release Core 上分别使用旧的 24 项入口配置与自动发现。逐一对比 `InlineBorrows.Sites` 的方法签名及 IL 偏移，原来的 210 处全部匹配。新增 12 处分布在 ASTC GetPartitionIndex、ATC DecodeColor、ETC DecodeDiffFlip 和 PVRTC DecompressWord。分析沿 36 个被调用方法的参数继续追踪，包含 BclCompat.ReadAt 返回的只读元素引用。修正了对 init 赋值器 `void modreq(IsExternalInit)` 的求值栈计数。
+- 从窗口实际使用的 WindEngine.dll 重新读取了全部 28 个方法。150 处在栈上，另 72 处共用 9 个 pinned byref 局部变量，5 个引用 BasisUastcBlock，4 个引用 Bc7Result。这些数字是静态使用点和局部变量数。Core 为 13,176 个方法，零阻塞、零省略，仍有 57 个返回托管引用并输出长度的入口。每个位宽实际验证 56 个访问器的 1,382 个元素地址以及一个泛型入口。
+- `out/inline-borrows-1511838c-dd80-45f4-aaa6-32f2b67d863e` 中的独立样例在 .NET 10.0.16 与 CLR 2.0.50727.9188 双位宽均得到堆上写回 31、栈上副本 92/29。覆盖递归、切片、提前返回、GC、泛型元素引用和带 init 的结构体。拒绝返回借用引用、多层转交后转指针、字段保存、清空原变量后传出副本、分支或循环后调用委托、异常处理区和重绑固定参数。显式入口清单无法绕过检查。托管 net35 与 WP7 拒绝启用该原生选项。
+
+### 应用对照
+
+- 本地包 SHA256 `CA3DD20C322E423B9BEFD2C0D06CFA3C9EA8A8B1A8837D1F75E58E4773775BBC`，与还原缓存相同。MSBuild 原生、托管、再切原生通过，现代产物未覆盖。实际宿主使用的 WindEngine.dll SHA256 `770876CEB5F5BB377FD93862BDEE74B459E2F1615EABCEF2F59E4E7E1193D98B` 与独立工作树的包输出一致。
+- `out/client-assets-2213381c-8717-4076-a2a2-a59e2a0e8e93` 从现代客户端构建开始验证了三份 bundle、两份 catalog、标题和比赛帧、存档、离线边界及扩充的纹理用例。双位宽与 .NET 10 的场景摘要为 `20B1F8B5FBC7966FF8FEDA8455FD605303E16926FB04782B1F81DEC5E50EA311`。13 组纹理解码各输入 512 份数据，比较输出与拒绝标志。新增 ATC 和 6 种 PVRTC 均各返回 512 份结果。完整纹理摘要 `A37C0C34795E16805A0FB1796C81EB52C3B57A33C85DB253FA4DAEE43C100AFE` 在此测试和窗口包输出上均匹配。
+- 窗口复用了首轮 `out/client-assets-ce3d3775-f668-42bc-a8c9-eec9bf3ce3ca/game`，用 `-GameArtifacts` 和 `-Window Build` 生成 `out/host-61ede5cd-d022-42e3-91b1-1cd94150437c`，再以脚本的 `race` 和 `reload` 参数并行运行两个位宽。此配置的 Client、Game、Network 各有 847、2,280、107 个方法，报告均为零省略、零阻塞。通过 WinForms 消息输入，经过标题、模式、单人、比赛和结算。两次均第一名 1,354 分，第二关已解锁，新进程能从隔离存档读取 1,819 帧。原版 Direct3D9 后端在 Present 前回读的 `play-x86/complete.png`、`play-x64/complete.png` SHA256 均为 `26CC2C0D4AF2682B90C244B683A1A150DA58D8C0381B19BC9ADAFAB15719B64A`。本轮没有运行联网比赛。
+- Windows.Legacy 的 PNG、UTF-16 输入、窗口缩放、音频、混合、回读和退出通过。另有 `out/reg12/results.log` 中 14 组回归通过。裁剪版第一关回放在 CLR 2 双位宽、.NET Core 3.1.27 加载的 Standard 2.0 和 2.1 与 .NET 10 一致，摘要 `9D52670FE9230D65539E2599705D716908CF6889DCFB27DDB8A921FA55EBC8A2`。
+- 通过当前进程的 `CustomAfterMicrosoftCommonTargets` 临时选择 preview.12，使用 WP7.1 SDK 引用构建 WP7Smoke.xap，检查 9 个程序集并核对包内 5 个运行库。XAP SHA256 `2B3BF36A52E3A22089A4E981AFF6A90EBCE9F8F24E9E27AAFF6D53E525F26FC1`。构建保留 NVorbis 的 CA2265 警告。仅验证安全模式的 SDK 构建，本轮未运行 WPR、手机或模拟器。
+
 ## 2026-12-15 CLR 2 内联数组返回值
 
 ILBackport 实验分支 `codex/intrinsic-lowering` 包含转换实现 `22e6525`、用例和桌面配置 `c4dc968`、本地包 `8310f56`。WindEngine 独立工作树 `codex/ilbackport-simd` 为 `9b7bcf4c`，仅改 Windows.Legacy 的配置、包引用及 README。Flipside 为未修改的 `13f9320`，现代游戏输入使用引擎 dev.90。以下命令在 ILBackport 仓库执行，`$tree` 指向独立工作树。
