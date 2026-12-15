@@ -102,6 +102,8 @@ namespace System
             public ref T Current => ref span[index];
         }
         public bool IsEmpty => Length == 0;
+        internal T ReadValue(int index) => this[index];
+        internal void WriteValue(int index, T value) => this[index] = value;
         public ref T this[int index]
         {
             get

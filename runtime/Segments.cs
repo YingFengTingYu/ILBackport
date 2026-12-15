@@ -22,33 +22,66 @@ namespace System
 
 #if !NETSTANDARD2_0 && !NETSTANDARD2_1
 #if !NATIVE_SPANS
-    // Preserve the IL byref indexer shape. The only storage is managed array segments.
-    public struct Span<T>
+    public partial struct Span<T>
     {
-        internal readonly ArraySegment<T> Data;
+        readonly Array array;
+        // Ordinary segments use an element index. A projected segment keeps
+        // the complement of its absolute byte offset, including unaligned casts.
+        readonly int start;
+        internal bool IsArray => start >= 0;
+        internal ArraySegment<T> Data => array == null ? default : new ArraySegment<T>(Typed, start, Length);
+        T[] Typed => start >= 0 ? (T[])array :
+            throw new NotSupportedException("A projected span needs lowered value access, not a typed array or ref.");
         public static bool operator ==(Span<T> a, Span<T> b) =>
-            ReferenceEquals(a.Data.Array, b.Data.Array) && a.Data.Offset == b.Data.Offset && a.Length == b.Length;
+            ReferenceEquals(a.array, b.array) && a.Length == b.Length &&
+            (a.start == b.start || ((a.start ^ b.start) < 0 && a.ByteOffset == b.ByteOffset));
         public static bool operator !=(Span<T> a, Span<T> b) => !(a == b);
         public override bool Equals(object obj) => throw new NotSupportedException();
         public override int GetHashCode() => throw new NotSupportedException();
-        public Span(T[] a) { Data = a == null ? default : new ArraySegment<T>(a); }
+        public Span(T[] a) { array = a; start = 0; Length = a == null ? 0 : a.Length; }
         public Span(T[] a, int start, int length)
         {
-            if (a == null && start == 0 && length == 0) Data = default;
-            else Data = new ArraySegment<T>(a, start, length);
+            var segment = a == null && start == 0 && length == 0 ? default : new ArraySegment<T>(a, start, length);
+            array = segment.Array;
+            this.start = segment.Offset;
+            Length = segment.Count;
         }
         public static Span<T> Empty => default;
         public override string ToString() => typeof(T) != typeof(char) ?
             "System.Span<" + typeof(T).Name + ">[" + Length + "]" :
             Length == 0 ? string.Empty : new string((char[])(object)Data.Array, Data.Offset, Length);
         public bool IsEmpty => Length == 0;
-        public int Length => Data.Count;
-        public void Clear() { if (Length != 0) Array.Clear(Data.Array, Data.Offset, Length); }
-        public void Fill(T value) { for (int i = 0; i < Length; i++) this[i] = value; }
+        public int Length { get; }
+        public void Clear()
+        {
+            if (start < 0) Fill(default);
+            else if (Length != 0) Array.Clear(array, start, Length);
+        }
+        public void Fill(T value)
+        {
+            if (Length == 0) return;
+            if (start >= 0)
+            {
+                var items = Typed;
+                for (int i = 0; i < Length; i++) items[start + i] = value;
+                return;
+            }
+            WriteValue(0, value);
+            for (int n = 1; n < Length;)
+            {
+                int chunk = Math.Min(n, Length - n);
+                Slice(0, chunk).CopyTo(Slice(n));
+                n += chunk;
+            }
+        }
         public void CopyTo(Span<T> destination)
         {
             if (Length > destination.Length) throw new ArgumentException();
-            if (Length != 0) Array.Copy(Data.Array, Data.Offset, destination.Data.Array, destination.Data.Offset, Length);
+            if (Length == 0) return;
+            if (start >= 0 && destination.start >= 0)
+                Array.Copy(array, start, destination.array, destination.start, Length);
+            else
+                Buffer.BlockCopy(array, ByteOffset, destination.array, destination.ByteOffset, checked(Length * Width));
         }
         public bool TryCopyTo(Span<T> destination)
         {
@@ -61,19 +94,19 @@ namespace System
             get
             {
                 if ((uint)i >= (uint)Length) throw new IndexOutOfRangeException();
-                return ref Data.Array[Data.Offset + i];
+                return ref Typed[start + i];
             }
         }
         public Span<T> Slice(int start) => Slice(start, Length - start);
         public Span<T> Slice(int start, int count)
         {
             if ((uint)start > (uint)Length || (uint)count > (uint)(Length - start)) throw new ArgumentOutOfRangeException();
-            return new Span<T>(Data.Array, Data.Offset + start, count);
+            return new Span<T>(array, this.start >= 0 ? this.start + start : ~checked(ByteOffset + start * Width), count);
         }
         public T[] ToArray()
         {
             var a = new T[Length];
-            if (Length != 0) Array.Copy(Data.Array, Data.Offset, a, 0, Length);
+            CopyTo(a);
             return a;
         }
         public static implicit operator ReadOnlySpan<T>(Span<T> span) => new ReadOnlySpan<T>(span);
@@ -98,8 +131,8 @@ namespace System
             public bool MoveNext() => ++index < span.Length;
             public ref readonly T Current => ref span[index];
         }
-        internal bool IsArray => view.IsArray;
 #endif
+        internal bool IsArray => view.IsArray;
         public static bool operator ==(ReadOnlySpan<T> a, ReadOnlySpan<T> b) => a.view == b.view;
         public static bool operator !=(ReadOnlySpan<T> a, ReadOnlySpan<T> b) => !(a == b);
         public override bool Equals(object obj) => throw new NotSupportedException();
@@ -255,7 +288,6 @@ namespace System
         public static void Sort<T>(Span<T> values)
         {
             if (values.Length <= 1) return;
-#if NATIVE_SPANS
             if (!values.IsArray)
             {
                 var copy = values.ToArray();
@@ -263,7 +295,6 @@ namespace System
                 new Span<T>(copy).CopyTo(values);
                 return;
             }
-#endif
             var segment = values.Data;
             Array.Sort(segment.Array, segment.Offset, segment.Count);
         }
@@ -341,7 +372,8 @@ namespace System
             int length = Math.Min(a.Length, b.Length);
             for (int i = 0; i < length; i++)
             {
-                int order = a[i] == null ? (b[i] == null ? 0 : -1) : a[i].CompareTo(b[i]);
+                T x = a.View.ReadValue(i), y = b.View.ReadValue(i);
+                int order = x == null ? (y == null ? 0 : -1) : x.CompareTo(y);
                 if (order != 0) return order;
             }
             return a.Length.CompareTo(b.Length);
@@ -351,7 +383,7 @@ namespace System
         {
             if (a.Length != b.Length) return false;
             comparer ??= EqualityComparer<T>.Default;
-            for (int i = 0; i < a.Length; i++) if (!comparer.Equals(a[i], b[i])) return false;
+            for (int i = 0; i < a.Length; i++) if (!comparer.Equals(a.View.ReadValue(i), b.View.ReadValue(i))) return false;
             return true;
         }
         public static bool StartsWith<T>(ReadOnlySpan<T> a, ReadOnlySpan<T> b) => a.Length >= b.Length && SequenceEqual(a.Slice(0, b.Length), b);
@@ -362,7 +394,7 @@ namespace System
             int low = 0, high = values.Length - 1;
             while (low <= high)
             {
-                int mid = low + (high - low) / 2, cmp = search.CompareTo(values[mid]);
+                int mid = low + (high - low) / 2, cmp = search.CompareTo(values.View.ReadValue(mid));
                 if (cmp == 0) return mid;
                 if (cmp > 0) low = mid + 1; else high = mid - 1;
             }
@@ -372,25 +404,25 @@ namespace System
         {
             var comparer = System.Collections.Generic.EqualityComparer<T>.Default;
             for (int i = 0; i < values.Length; i++)
-                if (comparer.Equals(values[i], a) || comparer.Equals(values[i], b)) return i;
+                if (comparer.Equals(values.View.ReadValue(i), a) || comparer.Equals(values.View.ReadValue(i), b)) return i;
             return -1;
         }
         public static int IndexOfAnyInRange<T>(ReadOnlySpan<T> values, T low, T high) where T : IComparable<T>
         {
             for (int i = 0; i < values.Length; i++)
-                if (low.CompareTo(values[i]) <= 0 && high.CompareTo(values[i]) >= 0) return i;
+                if (low.CompareTo(values.View.ReadValue(i)) <= 0 && high.CompareTo(values.View.ReadValue(i)) >= 0) return i;
             return -1;
         }
         public static bool ContainsAnyInRange<T>(ReadOnlySpan<T> values, T low, T high) where T : IComparable<T>
         {
             for (int i = 0; i < values.Length; i++)
-                if (low.CompareTo(values[i]) <= 0 && high.CompareTo(values[i]) >= 0) return true;
+                if (low.CompareTo(values.View.ReadValue(i)) <= 0 && high.CompareTo(values.View.ReadValue(i)) >= 0) return true;
             return false;
         }
         public static bool Contains<T>(ReadOnlySpan<T> a, T value) => IndexOf(a, value) >= 0;
         public static int IndexOf<T>(ReadOnlySpan<T> a, T value)
         {
-            for (int i = 0; i < a.Length; i++) if (EqualityComparer<T>.Default.Equals(a[i], value)) return i;
+            for (int i = 0; i < a.Length; i++) if (EqualityComparer<T>.Default.Equals(a.View.ReadValue(i), value)) return i;
             return -1;
         }
         public static int IndexOf<T>(ReadOnlySpan<T> a, ReadOnlySpan<T> value)
@@ -407,7 +439,7 @@ namespace System
         }
         public static int LastIndexOf<T>(ReadOnlySpan<T> a, T value)
         {
-            for (int i = a.Length - 1; i >= 0; i--) if (EqualityComparer<T>.Default.Equals(a[i], value)) return i;
+            for (int i = a.Length - 1; i >= 0; i--) if (EqualityComparer<T>.Default.Equals(a.View.ReadValue(i), value)) return i;
             return -1;
         }
 #if NATIVE_SPANS
@@ -419,8 +451,10 @@ namespace System
         }
 #pragma warning restore CS8500
 #else
-        public static bool Overlaps<T>(ReadOnlySpan<T> a, ReadOnlySpan<T> b) =>
-            !a.IsEmpty && !b.IsEmpty && a.Data.Array == b.Data.Array && a.Data.Offset < b.Data.Offset + b.Length && b.Data.Offset < a.Data.Offset + a.Length;
+        public static bool Overlaps<T>(ReadOnlySpan<T> a, ReadOnlySpan<T> b) => a.View.Overlaps(b.View, false, out _);
+        public static bool Overlaps<T>(ReadOnlySpan<T> a, ReadOnlySpan<T> b, out int offset) => a.View.Overlaps(b.View, true, out offset);
+        public static bool Overlaps<T>(Span<T> a, ReadOnlySpan<T> b) => a.Overlaps(b.View, false, out _);
+        public static bool Overlaps<T>(Span<T> a, ReadOnlySpan<T> b, out int offset) => a.Overlaps(b.View, true, out offset);
 #endif
     }
 #endif

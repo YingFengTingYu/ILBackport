@@ -221,6 +221,8 @@ if (!profile.Standard)
         t.Namespace = "ILBackport";
     }
 }
+try { redirect.LowerPrimitiveViews(); }
+catch (InvalidDataException error) { Console.Error.WriteLine(error.Message); return 1; }
 Filter(module.Assembly);
 Filter(module);
 foreach (var type in module.GetTypes().ToArray())

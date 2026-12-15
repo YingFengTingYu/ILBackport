@@ -32,6 +32,8 @@ sealed record Profile
             throw new InvalidDataException("Choose inferred or explicit native inline borrows.");
         if (LowerSpanReturns && (Target != "net35" || !result.UnsafeEnabled || CompatibleOnly))
             throw new InvalidDataException("LowerSpanReturns requires strict unsafe net35.");
+        if (ManagedPrimitiveViews.Length != 0 && (result.UnsafeEnabled || Standard || CompatibleOnly))
+            throw new InvalidDataException("ManagedPrimitiveViews requires strict managed net35/wp7.");
         if (LowerInlineIndexes && (Target is not ("net35" or "wp7") || result.UnsafeEnabled || CompatibleOnly))
             throw new InvalidDataException("LowerInlineIndexes requires strict managed net35 or wp7.");
         if (NoOptimization.Length != 0 && Target != "net35")
@@ -89,6 +91,7 @@ sealed record Profile
     public Dictionary<string,string> RedirectCalls { get; init; } = [];
     public string[] DropAttributes { get; init; } = [];
     public Dictionary<string,string> ArrayBuffers { get; init; } = [];
+    public string[] ManagedPrimitiveViews { get; init; } = [];
     public string[] WriteBackCasts { get; init; } = [];
     public string[] CopyCasts { get; init; } = [];
     public bool UnsignedCopy { get; init; }

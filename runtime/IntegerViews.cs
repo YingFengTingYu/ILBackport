@@ -9,6 +9,7 @@ namespace ILBackport
         // Only emitted for a closed, same-width signed/unsigned primitive pair.
         public static Span<U> IntegerView<T, U>(Span<T> source) where T : struct where U : struct
         {
+            if (!source.IsArray) return source.Project<U>();
             var data = source.Data;
             return data.Array == null ? default : new Span<U>((U[])(object)data.Array, data.Offset, data.Count);
         }

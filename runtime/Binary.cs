@@ -48,17 +48,17 @@ namespace System.Buffers.Binary
         public static void ReverseEndianness(ReadOnlySpan<ushort> source, Span<ushort> destination)
         {
             source.CopyTo(destination);
-            for (int i = 0; i < source.Length; ++i) destination[i] = ReverseEndianness(destination[i]);
+            for (int i = 0; i < source.Length; ++i) destination.WriteValue(i, ReverseEndianness(destination.ReadValue(i)));
         }
         public static void ReverseEndianness(ReadOnlySpan<int> source, Span<int> destination)
         {
             source.CopyTo(destination);
-            for (int i = 0; i < source.Length; ++i) destination[i] = ReverseEndianness(destination[i]);
+            for (int i = 0; i < source.Length; ++i) destination.WriteValue(i, ReverseEndianness(destination.ReadValue(i)));
         }
         public static void ReverseEndianness(ReadOnlySpan<uint> source, Span<uint> destination)
         {
             source.CopyTo(destination);
-            for (int i = 0; i < source.Length; ++i) destination[i] = ReverseEndianness(destination[i]);
+            for (int i = 0; i < source.Length; ++i) destination.WriteValue(i, ReverseEndianness(destination.ReadValue(i)));
         }
         public static UInt128 ReadUInt128LittleEndian(ReadOnlySpan<byte> bytes)
         {
@@ -69,7 +69,7 @@ namespace System.Buffers.Binary
         {
             if (bytes.Length < width) throw new ArgumentOutOfRangeException();
             ulong value = 0;
-            for (int i = 0; i < width; i++) value = (value << 8) | bytes[big ? i : width - 1 - i];
+            for (int i = 0; i < width; i++) value = (value << 8) | bytes.View.ReadValue(big ? i : width - 1 - i);
             return value;
         }
         static void Write(Span<byte> bytes, ulong value, int width, bool big)
@@ -77,7 +77,7 @@ namespace System.Buffers.Binary
             if (bytes.Length < width) throw new ArgumentOutOfRangeException();
             for (int i = 0; i < width; i++)
             {
-                bytes[big ? width - 1 - i : i] = (byte)value;
+                bytes.WriteValue(big ? width - 1 - i : i, (byte)value);
                 value >>= 8;
             }
         }

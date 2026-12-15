@@ -218,9 +218,7 @@ namespace ILBackport
 #if NETSTANDARD2_0 || NETSTANDARD2_1
             return encoding.GetString(bytes.ToArray());
 #else
-#if NATIVE_SPANS
-            if (!bytes.IsArray) return encoding.GetString(bytes.ToArray());
-#endif
+            if (!bytes.IsArray) return encoding.GetString(bytes.ToArray(), 0, bytes.Length);
             return encoding.GetString(bytes.Data.Array ?? Empty<byte>(), bytes.Data.Offset, bytes.Length);
 #endif
         }
@@ -345,9 +343,7 @@ namespace ILBackport
             var b = bytes.ToArray();
             s.Write(b, 0, b.Length);
 #else
-#if NATIVE_SPANS
             if (!bytes.IsArray) { s.Write(bytes.ToArray(), 0, bytes.Length); return; }
-#endif
             s.Write(bytes.Data.Array ?? Empty<byte>(), bytes.Data.Offset, bytes.Length);
 #endif
         }
@@ -366,7 +362,6 @@ namespace ILBackport
             new Span<byte>(b, 0, n).CopyTo(bytes);
             return n;
 #else
-#if NATIVE_SPANS
             if (!bytes.IsArray)
             {
                 var temp = new byte[bytes.Length];
@@ -374,7 +369,6 @@ namespace ILBackport
                 new Span<byte>(temp, 0, read).CopyTo(bytes);
                 return read;
             }
-#endif
             return s.Read(bytes.Data.Array ?? Empty<byte>(), bytes.Data.Offset, bytes.Length);
 #endif
         }
