@@ -1,5 +1,22 @@
 # ILBackport 验收记录
 
+## 2026-12-15 完整 Flipside.Client 离线入口与 WP7.1 XNA
+
+使用本地 ILBackport `ea3ff33` 的 `ILBackport.Build 0.1.0-preview.14`，包 SHA256 为 `E8A4AA6040F8C20D3A15561AED7B30B2B3E64E5011AC391D855C97A25E864FD8`。WindEngine 在独立工作树 `1deaf210`，游戏输入来自 Flipside `13f9320` 的归档构建。客户端、游戏逻辑、网络三个现代程序集均未使用成员筛选。三份报告的直接阻塞、传递阻塞、OmittedMembers 和 RejectBodies 均为零，AllowUnsafe 为 false。输出分别为 847、2,280 和 107 个方法。Game 包含自动生成的资源访问器。
+
+普通包和诊断包都由临时 XNA 宿主创建原版 `Flipside.Client.FlipsideApp`，通过 `AppHostServices` 接入 XNA 驱动、触摸、独立存储与资源流。主菜单、设置和比赛由原客户端负责。每份 XAP 中的 15 个程序集通过 WP7.1 SDK 引用检查。两份均使用 WPR 0.2.21 离线运行，安装记录的 SHA256、WPR 改写前的 15 个 DLL、原始的两份目录与三个数据包均已逐项核对。
+
+| 本地测试包 | SHA256 | 结果 |
+|---|---|---|
+| Full.xap | `6943B11B5722F77EF475B6E08B12F5ACBCAE604B8A6C7271BA99F6BD2DDF43B5` | 系统语言 zh-CN，图文混排菜单，中文设置项切换、保存和还原，单人第一关，暂停，结束，返回标题。共 3,808 个宿主帧。 |
+| FullRace.xap | `0204CC4163BB726A4577F3CB8383539F5438EB72CEF609BA345C652977267829` | 经过片头、标题、模式和单人选关。比赛中按 TrackOne 轨迹给宿主提供按键。第 1,979 个逻辑帧正常结算，第一名，1,354 分，返回标题。63 字节 v2 存档记录第一关 1,819 帧及第二关已解锁。 |
+
+诊断宿主指定英文，用反射读取当前界面和比赛进度，仅向正常输入接口提供左、右、上键。普通包无这段诊断逻辑。XNA 动态音频的两个队列均收到非静音数据，未录制系统输出。没有测试联网。WPR 会改写程序集，结果只代表桌面兼容层。没有跑官方模拟器或手机，也未确认设备内存预算。
+
+两份 XAP 各取 13 个非 XNA 程序集的副本换绑 CLR 2.0.50727.9188，和 .NET 10.0.16 比对。使用包内原始资源，TitleOpening 解码、生成式 JSON 契约往返和像素行别名检查通过。121 帧共 53,645 条绘制命令，仅透明度有舍入差异。x64 有 49 处，最大约 1.49e-8。x86 有 2,700 处，最大约 1.19e-7。此项没有比较最终像素。另行对诊断包换绑副本做 PEVerify，三个游戏程序集通过，WindEngine 在接口常量 SampleCount 上有一条元数据警告 0x801312A0。
+
+范围限于 Flipside 及其所需的引擎代码。Core 从 864 个入口选择 8,860 个方法，转换后有 8,936 个方法。去掉入口筛选，以同一份 WP7 Core 和依赖做全量审计，750 组中 16 组直接阻塞，430 组受依赖影响。涉及通用原生内存与引用、文件系统、JSON 节点、线程优先级、Markdown 等。手机包使用受限的 PhoneJson、PNG 和 Zstd 适配，不能据此推断任意 System.Text.Json 程序或整个引擎均已支持。
+
 ## 2026-12-15 Flipside WP7.1 XNA 在 WPR 0.2.21 上的验证
 
 使用 ILBackport `975f54d` 对应的本地 preview.12、WindEngine 独立工作树 `03bec466`、Flipside `13f9320` 的临时源文件副本。正常发布配置未修改。将已有的普通 XAP 构建和回放构建脚本指向工作树，通过当前构建进程的 `CustomAfterMicrosoftCommonTargets` 选择本地包。三个包均使用 WP7.1 SDK 引用检查 10 个程序集，在各自全新的离线 AppContainer 中启动 WPR 0.2.21，导入后选择普通 Play。Flipside.Game 经过降级，Flipside.WP7 是手机 XNA 壳。手机 Core 仍使用受限配置。桌面 Flipside.Client 没有装入手机包。
