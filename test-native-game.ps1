@@ -43,6 +43,19 @@ try {
         }
         "PASS $($files.Count) installed assets in $Dir"
     }
+    # Keep the restored package as a reference, then run the exact .NET 10
+    # input to the converter with the same game IL and installed content.
+    $stock="$root/stock"
+    Copy-Item -LiteralPath (Split-Path $reference) -Destination $stock -Recurse
+    Copy-Item -LiteralPath $core -Destination $stock -Force
+    foreach ($file in @(Get-ChildItem -LiteralPath (Split-Path $core) -Filter '*.dll') + @(Get-Item "$game/Flipside.Game.dll")) {
+        if ((Get-FileHash -LiteralPath $file.FullName).Hash -ne (Get-FileHash -LiteralPath "$stock/$($file.Name)").Hash) {
+            throw "Mismatched .NET 10 replay input $($file.Name)"
+        }
+    }
+    Assert-GameInput $stock
+    dotnet "$stock/Replay.dll" @options > "$root/stock.txt"
+    Compare-Output 'net10.0 stock input' "$root/stock.txt"
     $dir="$root/net35"
     $fx="$env:WINDIR\Microsoft.NET\Framework\v2.0.50727"
     $ref="$([Environment]::GetFolderPath('ProgramFilesX86'))\Reference Assemblies\Microsoft\Framework\v3.5"
