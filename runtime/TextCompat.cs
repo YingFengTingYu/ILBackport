@@ -1,4 +1,4 @@
-#if !NETSTANDARD2_0 && !NETSTANDARD2_1 && !WP7
+#if !NETSTANDARD2_0 && !NETSTANDARD2_1
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -98,9 +98,9 @@ namespace ILBackport
 {
     public static partial class Library
     {
+#if !WP7
         public static System.Runtime.CompilerServices.StrongBox<T> NewStrongBox<T>() =>
             new System.Runtime.CompilerServices.StrongBox<T>(default);
-        public static bool TypeNotEquals(Type a, Type b) => !object.Equals(a, b);
         public static IntPtr AddBytes(IntPtr p, int count) =>
             IntPtr.Size == 4 ? new IntPtr(unchecked(p.ToInt32() + count)) : new IntPtr(unchecked(p.ToInt64() + count));
         public static IntPtr SubtractBytes(IntPtr p, int count) =>
@@ -119,13 +119,17 @@ namespace ILBackport
                 return new string(chars, 0, encoding.GetChars(bytes, count, output, length));
         }
 #endif
+#endif
+        public static bool TypeNotEquals(Type a, Type b) => !object.Equals(a, b);
         public static string Format(IFormatProvider provider, string format, object a) => string.Format(provider, format, new[] { a });
         public static string Format(IFormatProvider provider, string format, object a, object b) => string.Format(provider, format, new[] { a, b });
         public static string Format(IFormatProvider provider, string format, object a, object b, object c) => string.Format(provider, format, new[] { a, b, c });
         public static string Join(string separator, object[] items)
         {
             if (items == null) throw new ArgumentNullException(nameof(items));
-            return string.Join(separator, Array.ConvertAll(items, item => item?.ToString()));
+            var strings = new string[items.Length];
+            for (int i = 0; i < items.Length; i++) strings[i] = items[i]?.ToString();
+            return string.Join(separator, strings);
         }
     }
 }

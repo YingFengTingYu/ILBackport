@@ -1,4 +1,4 @@
-#if !NETSTANDARD2_0 && !NETSTANDARD2_1 && !WP7
+#if !NETSTANDARD2_0 && !NETSTANDARD2_1
 using System.Collections.Generic;
 using System.Threading;
 
@@ -30,7 +30,9 @@ namespace ILBackport
         public static void Exit(object obj)
         {
             var gate = (OwnedMonitor)obj;
-            if (!IsEntered(gate)) throw new SynchronizationLockException();
+            // Let the runtime raise its own synchronization exception. Phone
+            // assemblies cannot construct SynchronizationLockException.
+            if (!IsEntered(gate)) { Monitor.Exit(gate); return; }
             if (--gate.depth == 0) gate.owner = null;
             Monitor.Exit(gate);
         }

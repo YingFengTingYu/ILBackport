@@ -7,9 +7,9 @@ static class PrivateContracts
     // or dictionary. Preserve their slots instead of mapping them to IList.
     public static void Lower(ModuleDefinition module, Target target, Profile profile)
     {
-        if (profile.PrivateReadOnlyContracts.Length != 0 && profile.Target != "net35")
-            throw new InvalidDataException("Private read-only contracts require net35.");
-        if (profile.Target != "net35") return;
+        if (profile.PrivateReadOnlyContracts.Length != 0 && profile.Standard)
+            throw new InvalidDataException("Private read-only contracts require net35 or WP7.");
+        if (profile.Standard) return;
         var legacy = target.Assemblies["Legacy"].MainModule;
         foreach (var name in profile.PrivateReadOnlyContracts)
         {

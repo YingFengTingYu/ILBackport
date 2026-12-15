@@ -64,7 +64,7 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
                 try { LowerStackBuffer(ins, owner); }
                 catch (NotSupportedException) { continue; } // Report all remaining localloc sites during validation.
             }
-            if (profile.Target == "net35" && ins.OpCode == OpCodes.Ldsfld &&
+            if (!profile.Standard && ins.OpCode == OpCodes.Ldsfld &&
                 ins.Operand is FieldReference { FullName: "System.TimeSpan System.Threading.Timeout::InfiniteTimeSpan" })
             {
                 ins.Operand = module.ImportReference(library.Fields.Single(f => f.Name == "InfiniteTimeSpan"));
@@ -80,7 +80,7 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
                 Changes++;
                 continue;
             }
-            if (profile.Target == "net35" && ins.OpCode == OpCodes.Newobj &&
+            if (!profile.Standard && ins.OpCode == OpCodes.Newobj &&
                 method.FullName == "System.Void System.ReadOnlySpan`1<System.Char>::.ctor(!0&)" &&
                 ins.Next is { OpCode.Code: Code.Call, Operand: MethodReference concat } &&
                 concat.FullName == "System.String System.String::Concat(System.ReadOnlySpan`1<System.Char>,System.ReadOnlySpan`1<System.Char>)" &&
@@ -112,7 +112,7 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
                 Changes++;
                 continue;
             }
-            if (profile.Target == "net35" && ins.OpCode == OpCodes.Newobj &&
+            if (!profile.Standard && ins.OpCode == OpCodes.Newobj &&
                 method.FullName == "System.Void System.IO.BinaryWriter::.ctor(System.IO.Stream,System.Text.Encoding,System.Boolean)")
             {
                 var writer = library.Module.GetType("ILBackport.BinaryStreamWriter");
@@ -277,6 +277,21 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
             if (method is GenericInstanceMethod bytes && type == "System.Runtime.InteropServices.MemoryMarshal" &&
                 name is "Cast" or "AsBytes" && target.Owners["System.Span`1"].Name == "Legacy")
             {
+                if (!target.AllowUnsafe && ins.OpCode == OpCodes.Call && name == "Cast" &&
+                    bytes.GenericArguments.Count == 2 && !bytes.HasThis && bytes.Parameters.Count == 1 &&
+                    bytes.Parameters[0].ParameterType is GenericInstanceType input &&
+                    input.ElementType.FullName is "System.ReadOnlySpan`1" or "System.Span`1" &&
+                    input.FullName == input.ElementType.FullName + "<!!0>" &&
+                    bytes.ReturnType.FullName == input.ElementType.FullName + "<!!1>" &&
+                    IntegerPair(bytes.GenericArguments[0].MetadataType, bytes.GenericArguments[1].MetadataType))
+                {
+                    var helperName = input.ElementType.FullName == "System.Span`1" ? "IntegerView" : "ReadOnlyIntegerView";
+                    var view = new GenericInstanceMethod(module.ImportReference(library.Methods.Single(m => m.Name == helperName)));
+                    foreach (var arg in bytes.GenericArguments) view.GenericArguments.Add(arg);
+                    ins.Operand = view;
+                    Changes++;
+                    continue;
+                }
                 string key = owner.DeclaringType.FullName + "::" + owner.Name;
                 bool write = profile.WriteBackCasts.Contains(key);
                 if (write || profile.CopyCasts.Contains(key))
@@ -320,16 +335,15 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
             {
                 ("System.Runtime.CompilerServices.RuntimeHelpers", "AllocateTypeAssociatedMemory") when profile.Target == "net35" && target.AllowUnsafe => name,
                 ("System.String", "op_Implicit") when !profile.Standard => "StringView",
-                ("System.Random", "get_Shared") when profile.Target == "net35" => "SharedRandom",
-                ("System.Text.Encoding", "GetBytes") or ("System.OperatingSystem", "IsIOS" or "IsBrowser")
-                    when !profile.Standard => name,
+                ("System.Random", "get_Shared") when !profile.Standard => "SharedRandom",
+                ("System.Text.Encoding", "GetBytes") or ("System.OperatingSystem", "IsIOS" or "IsBrowser") or
                 ("System.Random", "NextInt64") or
-                ("System.Delegate", "EnumerateInvocationList") or
+                ("System.Delegate", "EnumerateInvocationList") when !profile.Standard => name,
                 ("System.IO.File", "WriteAllBytesAsync") or
                 ("System.OperatingSystem", "IsWindows") or
                 ("System.IO.File", "Move") or ("System.Linq.Enumerable", "DistinctBy")
                     when profile.Target == "net35" => name,
-                ("System.Array", "get_MaxLength") when profile.Target == "net35" => "get_MaxArrayLength",
+                ("System.Array", "get_MaxLength") when !profile.Standard => "get_MaxArrayLength",
                 ("System.Enum" or "System.Version", "TryParse") when profile.Target == "net35" => name,
                 ("System.Reflection.ParameterInfo", "get_HasDefaultValue" or "GetCustomAttributesData") or
                 ("System.Reflection.MemberInfo" or "System.Reflection.Module", "GetCustomAttributesData") or
@@ -349,7 +363,8 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
                 ("System.UInt16", "TryParse") when !profile.Standard => name,
                 ("System.Math", "SinCos") when !profile.Standard => name,
                 ("System.BitConverter", "UInt16BitsToHalf") when !profile.Standard => name,
-                ("System.DateTimeOffset", "ToUnixTimeMilliseconds") when profile.Target == "net35" => name,
+                ("System.DateTimeOffset", "ToUnixTimeMilliseconds") when !profile.Standard => name,
+                ("System.Math", "DivRem") when profile.Target == "wp7" => name,
                 ("System.IO.Path", "Combine" or "TrimEndingDirectorySeparator") when profile.Target == "net35" => name,
                 ("System.IO.DirectoryInfo" or "System.IO.Directory", "EnumerateFiles") when profile.Target == "net35" => name,
                 ("System.Threading.Tasks.ValueTask", "FromCanceled") when profile.Standard => name,
@@ -417,7 +432,7 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
                 ("System.Xml.Linq.XElement", "Load") => name,
                 ("System.Type", "op_Equality") => "TypeEquals",
                 ("System.Type", "get_IsConstructedGenericType") when profile.Target == "net35" => "ConstructedGenericType",
-                ("System.Type", "op_Inequality") when profile.Target == "net35" => "TypeNotEquals",
+                ("System.Type", "op_Inequality") when !profile.Standard => "TypeNotEquals",
                 ("System.IntPtr", "op_Addition") when profile.Target == "net35" => "AddBytes",
                 ("System.IntPtr", "op_Subtraction") when profile.Target == "net35" => "SubtractBytes",
                 _ => null
@@ -520,6 +535,12 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
         _ => null
     };
 
+    static bool IntegerPair(MetadataType a, MetadataType b) => a != b && (a, b) is
+        (MetadataType.Byte or MetadataType.SByte, MetadataType.Byte or MetadataType.SByte) or
+        (MetadataType.Int16 or MetadataType.UInt16, MetadataType.Int16 or MetadataType.UInt16) or
+        (MetadataType.Int32 or MetadataType.UInt32, MetadataType.Int32 or MetadataType.UInt32) or
+        (MetadataType.Int64 or MetadataType.UInt64, MetadataType.Int64 or MetadataType.UInt64);
+
     static bool SameLength(Instruction a, Instruction b)
     {
         if (Constant(a) is int n) return n == Constant(b);
@@ -601,7 +622,9 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
         var construct = length.Next;
         bool typed = alloc.Previous.OpCode == OpCodes.Mul_Ovf_Un && (size.OpCode == OpCodes.Sizeof || Constant(size) > 0) &&
             size.Previous.OpCode == OpCodes.Conv_U && SameLength(size.Previous.Previous, length);
-        if ((!typed && (alloc.Previous.OpCode != OpCodes.Conv_U || Constant(size) == null || Constant(length) == null)) ||
+        bool dynamicBytes = !typed && alloc.Previous.OpCode == OpCodes.Conv_U &&
+            Constant(size) == null && SameLength(size, length);
+        if ((!typed && !dynamicBytes && (alloc.Previous.OpCode != OpCodes.Conv_U || Constant(size) == null || Constant(length) == null)) ||
            construct.OpCode != OpCodes.Newobj || construct.Operand is not MethodReference ctor ||
            ctor.DeclaringType is not GenericInstanceType generic || generic.ElementType.FullName != "System.Span`1" ||
            ctor.Parameters.Count != 2 || !ctor.Parameters[0].ParameterType.IsPointer)
@@ -620,6 +643,15 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
             if (size.OpCode == OpCodes.Sizeof ? ((TypeReference)size.Operand).FullName != element.FullName : Constant(size) != stride)
                 throw new NotSupportedException(owner.FullName);
             foreach (var i in new[] { size.Previous.Previous, size.Previous }) { i.OpCode = OpCodes.Nop; i.Operand = null; }
+        }
+        else if (dynamicBytes)
+        {
+            if (stride != 1 || owner.Body.Instructions.Any(i => i.Operand is Instruction label && Interior(label) ||
+                i.Operand is Instruction[] labels && labels.Any(Interior)) ||
+                owner.Body.ExceptionHandlers.Any(h => Interior(h.TryStart) || Interior(h.TryEnd) ||
+                    Interior(h.HandlerStart) || Interior(h.HandlerEnd) || Interior(h.FilterStart)))
+                throw new NotSupportedException(owner.FullName);
+            bool Interior(Instruction? i) => i == alloc.Previous || i == alloc || i == length || i == construct;
         }
         else if (Constant(size) != checked(Constant(length) * stride)) throw new NotSupportedException(owner.FullName);
         foreach (var i in new[] { size, alloc.Previous, alloc }) { i.OpCode = OpCodes.Nop; i.Operand = null; }

@@ -26,6 +26,11 @@ namespace System
     public struct Span<T>
     {
         internal readonly ArraySegment<T> Data;
+        public static bool operator ==(Span<T> a, Span<T> b) =>
+            ReferenceEquals(a.Data.Array, b.Data.Array) && a.Data.Offset == b.Data.Offset && a.Length == b.Length;
+        public static bool operator !=(Span<T> a, Span<T> b) => !(a == b);
+        public override bool Equals(object obj) => throw new NotSupportedException();
+        public override int GetHashCode() => throw new NotSupportedException();
         public Span(T[] a) { Data = a == null ? default : new ArraySegment<T>(a); }
         public Span(T[] a, int start, int length)
         {
@@ -77,10 +82,10 @@ namespace System
     public struct ReadOnlySpan<T>
     {
         Span<T> view;
+        internal Span<T> View => view;
 #if NATIVE_SPANS
         public unsafe ReadOnlySpan(void* pointer, int length) { view = new Span<T>(pointer, length); }
         public ref readonly T GetPinnableReference() => ref view.GetPinnableReference();
-        internal Span<T> View => view;
         public Enumerator GetEnumerator() => new Enumerator(this);
         public struct Enumerator
         {
@@ -91,11 +96,11 @@ namespace System
             public ref readonly T Current => ref span[index];
         }
         internal bool IsArray => view.IsArray;
+#endif
         public static bool operator ==(ReadOnlySpan<T> a, ReadOnlySpan<T> b) => a.view == b.view;
         public static bool operator !=(ReadOnlySpan<T> a, ReadOnlySpan<T> b) => !(a == b);
         public override bool Equals(object obj) => throw new NotSupportedException();
         public override int GetHashCode() => throw new NotSupportedException();
-#endif
         internal ReadOnlySpan(Span<T> span) { view = span; }
         public ReadOnlySpan(T[] a) { view = new Span<T>(a); }
         public ReadOnlySpan(T[] a, int start, int length) { view = new Span<T>(a, start, length); }

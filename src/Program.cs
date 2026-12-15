@@ -204,7 +204,7 @@ if (profile.FixedCalls.Length != 0)
 }
 int defaults = DefaultInterfaces.Lower(module);
 PrivateContracts.Lower(module, target, profile);
-if (profile.Target == "net35")
+if (!profile.Standard)
 {
     foreach (var t in types.Where(t => t.FullName == "System.Delegate/InvocationListEnumerator`1"))
     {

@@ -1,4 +1,4 @@
-#if !NETSTANDARD2_0 && !NETSTANDARD2_1 && !WP7
+#if !NETSTANDARD2_0 && !NETSTANDARD2_1
 using System;
 using System.IO;
 using System.Text;
@@ -55,19 +55,22 @@ namespace ILBackport
         }
     }
 
+#if !WP7
     public delegate int FlushHandle(IntPtr handle);
+#endif
 
     public static partial class Library
     {
         public static readonly TimeSpan InfiniteTimeSpan = TimeSpan.FromMilliseconds(-1);
+        public static InvocationListEnumerator<T> EnumerateInvocationList<T>(T callback) where T : Delegate =>
+            new InvocationListEnumerator<T>(callback);
+#if !WP7
         // Exception.HResult has a protected getter on CLR 2.
         public static int ExceptionCode(Exception error)
         {
             if (error == null) throw new NullReferenceException();
             return Marshal.GetHRForException(error);
         }
-        public static InvocationListEnumerator<T> EnumerateInvocationList<T>(T callback) where T : Delegate =>
-            new InvocationListEnumerator<T>(callback);
         public static Task WriteAllBytesAsync(string path, byte[] data, CancellationToken token)
         {
             if (string.IsNullOrEmpty(path)) throw new ArgumentException(nameof(path));
@@ -105,6 +108,7 @@ namespace ILBackport
             }
             finally { if (added) handle.DangerousRelease(); }
         }
+#endif
     }
 }
 #endif

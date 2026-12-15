@@ -112,9 +112,15 @@ namespace System.Threading
 {
     public static class Volatile
     {
-#if !WP7
         public static long Read(ref long field) => Interlocked.CompareExchange(ref field, 0L, 0L);
         public static void Write(ref long field, long value) => Interlocked.Exchange(ref field, value);
+#if WP7
+        // The phone has no double Interlocked overload. Pair all accesses to
+        // this overload under the same lock so a 32-bit reader cannot tear.
+        static readonly object doubleLock = new object();
+        public static double Read(ref double field) { lock (doubleLock) return field; }
+        public static void Write(ref double field, double value) { lock (doubleLock) field = value; }
+#else
         public static double Read(ref double field) => Interlocked.CompareExchange(ref field, 0d, 0d);
         public static void Write(ref double field, double value) => Interlocked.Exchange(ref field, value);
 #endif

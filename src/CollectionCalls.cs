@@ -42,7 +42,7 @@ sealed partial class Rewriter
     public void SnapshotDictionaries()
     {
         if (profile.SnapshotDictionaries.Length == 0) return;
-        if (profile.Target != "net35") throw new InvalidDataException("SnapshotDictionaries requires net35");
+        if (profile.Standard) throw new InvalidDataException("SnapshotDictionaries requires net35 or WP7");
         var helper = module.ImportReference(library.Methods.Single(m => m.Name == "SnapshotDictionary"));
         foreach (var name in profile.SnapshotDictionaries.Distinct())
         {

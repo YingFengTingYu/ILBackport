@@ -53,8 +53,17 @@ namespace ILBackport
         public static ReadOnlySpan<char> StringView(string value) => MemoryExtensions.AsSpan(value);
         public static bool IsIOS() => false;
         public static bool IsBrowser() => false;
-#if !WP7
         public static bool TryParse(ReadOnlySpan<char> text, out int value) => int.TryParse(text.ToString(), out value);
+        public static string AppendChar(ReadOnlySpan<char> prefix, ref char last) => prefix.ToString() + last;
+#if WP7
+        public static int DivRem(int dividend, int divisor, out int remainder)
+        {
+            int quotient = dividend / divisor;
+            remainder = dividend % divisor;
+            return quotient;
+        }
+#endif
+#if !WP7
         public static NumberFormatInfo NumberFormat(CultureInfo culture)
         {
             try { return culture.NumberFormat; }
@@ -64,7 +73,6 @@ namespace ILBackport
                 return culture.IsReadOnly ? NumberFormatInfo.ReadOnly(specific) : specific;
             }
         }
-        public static string AppendChar(ReadOnlySpan<char> prefix, ref char last) => prefix.ToString() + last;
 #endif
         public static int GetBytes(System.Text.Encoding encoding, ReadOnlySpan<char> source, Span<byte> destination)
         {
@@ -84,6 +92,7 @@ namespace ILBackport
             }
             return list.Capacity;
         }
+#endif
         public static Dictionary<K,V> SnapshotDictionary<K,V>(Dictionary<K,V> source) =>
             source.Count == 0 ? source : new Dictionary<K,V>(source, source.Comparer);
         sealed class LockedRandom : Random
@@ -115,8 +124,11 @@ namespace ILBackport
             do { value = (ulong)((Bits(21) << 42) | (Bits(21) << 21) | Bits(21)); } while (value >= limit);
             return (long)(value % n);
         }
+#if !WP7
         public static bool IsWindows() => Environment.OSVersion.Platform == PlatformID.Win32NT;
+#endif
         public static int MaxArrayLength => 0x7fffffc7;
+#if !WP7
         public static void Move(string source, string destination, bool overwrite)
         {
             if (!overwrite) { File.Move(source, destination); return; }
@@ -142,8 +154,10 @@ namespace ILBackport
         }
         public static string ToBase64String(ReadOnlySpan<byte> value, Base64FormattingOptions options) =>
             Convert.ToBase64String(value.ToArray(), options);
+#endif
         public static long ToUnixTimeMilliseconds(ref DateTimeOffset value) =>
             value.UtcDateTime.Ticks / TimeSpan.TicksPerMillisecond - 62135596800000L;
+#if !WP7
         public static string Combine(string a, string b, string c) => Path.Combine(Path.Combine(a, b), c);
         public static IEnumerable<FileInfo> EnumerateFiles(DirectoryInfo root, string pattern)
         {
@@ -176,7 +190,6 @@ namespace ILBackport
     }
 }
 
-#if !WP7
 namespace System.Collections.Generic
 {
     public sealed class ReferenceEqualityComparer : IEqualityComparer<object>
@@ -187,6 +200,7 @@ namespace System.Collections.Generic
         public int GetHashCode(object value) => RuntimeHelpers.GetHashCode(value);
     }
 }
+#if !WP7
 namespace System.Security.Cryptography
 {
     public static class CryptographicOperations

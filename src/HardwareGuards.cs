@@ -27,10 +27,13 @@ sealed class HardwareGuards
         i.OpCode == OpCodes.Call && i.Previous?.OpCode.OpCodeType != OpCodeType.Prefix &&
         i.Operand is MethodReference { HasThis: false, HasParameters: false, HasGenericParameters: false,
             ReturnType.MetadataType: MetadataType.Boolean, DeclaringType: var type } call &&
+        (call.Name == "get_IsHardwareAccelerated" && type.FullName == "System.Numerics.Vector" &&
+         type.Scope is AssemblyNameReference { Name: "System.Numerics.Vectors" } vector &&
+         Convert.ToHexString(vector.PublicKeyToken) == "B03F5F7F11D50A3A" ||
         Intrinsic(type) && (call.Name == "get_IsSupported" &&
             (type.FullName.StartsWith("System.Runtime.Intrinsics.X86.", StringComparison.Ordinal) ||
              type.FullName.StartsWith("System.Runtime.Intrinsics.Arm.", StringComparison.Ordinal)) ||
-            call.Name == "get_IsHardwareAccelerated" && type.Name is "Vector64" or "Vector128" or "Vector256" or "Vector512");
+            call.Name == "get_IsHardwareAccelerated" && type.Name is "Vector64" or "Vector128" or "Vector256" or "Vector512"));
 
     public void Apply(ModuleDefinition module, Profile profile)
     {
