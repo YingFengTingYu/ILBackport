@@ -13,7 +13,7 @@ Run `dotnet new classlib -n Scores -f net10.0`. Add the following inside the `Pr
   <ILBackportTarget>net35</ILBackportTarget>
 </PropertyGroup>
 <ItemGroup>
-  <PackageReference Include="ILBackport.Build" Version="0.1.0-preview.9" PrivateAssets="all" />
+  <PackageReference Include="ILBackport.Build" Version="0.1.0-preview.10" PrivateAssets="all" />
 </ItemGroup>
 ```
 
@@ -44,6 +44,10 @@ The native runtime represents external storage with a pointer and an element cou
 
 ## Dependencies and diagnostics
 
+Use `"PublicApiRoots": true` for strict library conversion when you want to select public and protected APIs and their dependencies. Add private reflection entry points to `MethodRoots`. Types in `ExternalTypes` need a matching implementation in the supplied runtime. Check the report for omitted members.
+
+On unsafe net35, `"CheckedGenericCasts": true` permits open generic `Unsafe.As<TFrom,TTo>(ref value)` calls with runtime checks. Both types must have equal width and contain no managed references. An incompatible instantiation throws `ArgumentException`. Pointer lifetimes, alignment and bounds remain the caller's responsibility.
+
 - For project dependencies, keep the modern `ProjectReference` and opt in each project. List referenced assembly names in the consuming project's JSON profile, for example `{"Target":"net35","References":["Shared"]}`. Set `ILBackportProfile` to the path of that file.
 - To supply an existing CLR 2 helper, list its assembly name in `References` and add an `ILBackportSupport` item pointing to its DLL. External packages require compatible assemblies or explicit adaptations.
 - Set `ILBackportClrDir` and `ILBackportRefDir` if your CLR 2 and .NET Framework 3.5 reference assemblies are outside the default Windows locations.
@@ -54,7 +58,7 @@ This preview supports a subset of modern .NET. Reflection, native layouts and as
 
 ## Optional desktop library profiles
 
-Use `tools/profiles/json-net35` with the native-span desktop runtime and net462 inputs. Convert System.Text.Encodings.Web and Microsoft.Bcl.AsyncInterfaces with `enc.json`, System.Memory 4.6.3 with `memory.json`, System.IO.Pipelines with `pipe.json`, then System.Text.Json with `serializer.json`. Use version 10.0.16 except for System.Memory. Supply the converted dependencies listed in each profile. Only System.Memory uses method selection in this set. Tests cover DOM access, generated metadata, reflection on a simple object, asynchronous streams and pipes. Test each application and its converters on CLR 2.
+Use `tools/profiles/json-net35` with the native-span desktop runtime and net462 inputs. Convert System.Text.Encodings.Web and Microsoft.Bcl.AsyncInterfaces with `enc.json`, System.Memory 4.6.3 with `memory.json`, System.IO.Pipelines with `pipe.json`, then System.Text.Json with `serializer.json`. Use version 10.0.16 except for System.Memory. Supply the converted dependencies listed in each profile. The memory profile keeps the public API and its dependencies outside the shared span, memory and binary helpers in Legacy.dll. Tests cover string and array views, multi-segment sequences, DOM access, generated metadata, reflection on a simple object, asynchronous streams and pipes. Test each application and its converters on CLR 2.
 
 `tools/profiles/zstdsharp.net35.json` converts ZstdSharp.Port 0.8.8 from `lib/net9.0/ZstdSharp.dll` or `lib/net462/ZstdSharp.dll` for unsafe net35. The net9.0 path uses its scalar fallback. The profile opts into removing private intrinsic helpers whose direct calls disappear with hardware guards. Keep those helpers if you use them via reflection. Keep its exact method signature in `NoOptimization`. This avoids a CLR 2 x64 JIT fault during sequence encoding. The profile fails if the method changes.
 
