@@ -1,0 +1,43 @@
+{
+  "Target": "net35",
+  "CompatibleOnly": false,
+  "DropResources": false,
+  "UnsignedCopy": true,
+  "DropAttributes": [
+    "System.Runtime.InteropServices.DefaultDllImportSearchPathsAttribute"
+  ],
+  "References": [
+    "System.Text.Encodings.Web",
+    "System.Memory"
+  ],
+  "UnusedInitializers": [
+    "System.Text.Json.JsonHelpers"
+  ],
+  "MethodRoots": [
+    "System.Text.Json.JsonDocument System.Text.Json.JsonDocument::Parse(System.ReadOnlyMemory`1<System.Byte>,System.Text.Json.JsonDocumentOptions)",
+    "System.Text.Json.JsonDocument System.Text.Json.JsonDocument::Parse(System.IO.Stream,System.Text.Json.JsonDocumentOptions)",
+    "System.Text.Json.JsonDocument System.Text.Json.JsonDocument::Parse(System.String,System.Text.Json.JsonDocumentOptions)",
+    "System.Text.Json.JsonDocument::get_RootElement",
+    "System.Text.Json.JsonDocument::Dispose",
+    "System.Text.Json.JsonProperty::get_Name",
+    "System.Text.Json.JsonProperty::get_Value",
+    "System.Text.Json.JsonElement::get_Item",
+    "System.Text.Json.JsonElement::get_ValueKind",
+    "System.Text.Json.JsonElement::GetArrayLength",
+    "System.Text.Json.JsonElement::GetBoolean",
+    "System.Text.Json.JsonElement::GetInt32",
+    "System.Text.Json.JsonElement::GetInt64",
+    "System.Text.Json.JsonElement::GetDouble",
+    "System.Text.Json.JsonElement::GetSingle",
+    "System.Text.Json.JsonElement::GetString",
+    "System.Text.Json.JsonElement::GetProperty",
+    "System.Text.Json.JsonElement::GetPropertyCount",
+    "System.Text.Json.JsonElement::GetRawText",
+    "System.Text.Json.JsonElement::TryGetInt32",
+    "System.Text.Json.JsonElement::TryGetSingle",
+    "System.Text.Json.JsonElement::TryGetProperty",
+    "System.Text.Json.JsonElement::EnumerateArray",
+    "System.Text.Json.JsonElement::EnumerateObject",
+    "System.Text.Json.JsonElement::Clone"
+  ]
+}

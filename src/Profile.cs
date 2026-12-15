@@ -36,6 +36,10 @@ sealed record Profile
     public PointerSubset? PointerSubset { get; init; }
     public string Target { get; init; } = "net35";
     public string[] Include { get; init; } = [];
+    public string[] MethodRoots { get; init; } = [];
+    public string[] ExternalTypes { get; init; } = [];
+    public string[] UnusedInitializers { get; init; } = [];
+    public string[] EmptyArrayFields { get; init; } = [];
     public string[] Exclude { get; init; } = [];
     public string[] References { get; init; } = [];
     public string[] FrameworkReferences { get; init; } = [];

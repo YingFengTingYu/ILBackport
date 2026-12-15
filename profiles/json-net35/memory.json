@@ -1,0 +1,35 @@
+{
+  "Target": "net35",
+  "CompatibleOnly": false,
+  "DropResources": false,
+  "UnsignedCopy": true,
+  "DropAttributes": [
+    "System.Runtime.InteropServices.DefaultDllImportSearchPathsAttribute"
+  ],
+  "ExternalTypes": [
+    "System.Span`1",
+    "System.ReadOnlySpan`1",
+    "System.Memory`1",
+    "System.ReadOnlyMemory`1",
+    "System.MemoryExtensions",
+    "System.Runtime.InteropServices.MemoryMarshal",
+    "System.Buffers.MemoryManager`1"
+  ],
+  "EmptyArrayFields": [
+    "System.SpanHelpers/PerTypeValues`1::EmptyArray"
+  ],
+  "MethodRoots": [
+    "System.Boolean System.Buffers.Text.Utf8Parser::TryParse(System.ReadOnlySpan`1<System.Byte>,System.Single&,System.Int32&,System.Char)",
+    "System.Boolean System.Buffers.Text.Utf8Parser::TryParse(System.ReadOnlySpan`1<System.Byte>,System.Double&,System.Int32&,System.Char)",
+    "System.Boolean System.Buffers.Text.Utf8Parser::TryParse(System.ReadOnlySpan`1<System.Byte>,System.Int32&,System.Int32&,System.Char)",
+    "System.Boolean System.Buffers.Text.Utf8Parser::TryParse(System.ReadOnlySpan`1<System.Byte>,System.Int64&,System.Int32&,System.Char)",
+    "System.Buffers.ReadOnlySequence`1::get_First",
+    "System.Buffers.ReadOnlySequence`1::get_Length",
+    "System.Buffers.ReadOnlySequence`1::get_IsSingleSegment",
+    "System.Buffers.ReadOnlySequence`1::Slice",
+    "System.Buffers.ReadOnlySequence`1::TryGet",
+    "System.SequencePosition::GetInteger",
+    "System.SequencePosition::GetObject",
+    "System.SequencePosition::.ctor"
+  ]
+}

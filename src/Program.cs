@@ -117,6 +117,14 @@ foreach (var t in module.GetTypes())
     }
 }
 foreach (var type in module.Types.Except(roots).ToArray()) module.Types.Remove(type);
+// Importing a target API before retargeting the core reference can introduce
+// a second mscorlib entry whose token aliases another scope after writing.
+var coreName = standard ? "netstandard" : "mscorlib";
+var mscorlib = target.Assemblies[coreName].Name;
+core.Name = mscorlib.Name; core.Version = mscorlib.Version; core.PublicKeyToken = mscorlib.PublicKeyToken;
+string[] unselected;
+try { unselected = new MethodSlice(module, target).Apply(profile); }
+catch (InvalidDataException error) { Console.Error.WriteLine(error.Message); return 1; }
 if (profile.DropResources) module.Resources.Clear();
 void Filter(ICustomAttributeProvider provider)
 {
@@ -133,9 +141,6 @@ void Filter(ICustomAttributeProvider provider)
             !standard && a.AttributeType.Name == "IsByRefLikeAttribute")
             provider.CustomAttributes.Remove(a);
 }
-var coreName = standard ? "netstandard" : "mscorlib";
-var mscorlib = target.Assemblies[coreName].Name;
-core.Name = mscorlib.Name; core.Version = mscorlib.Version; core.PublicKeyToken = mscorlib.PublicKeyToken;
 MemberSelection.RejectBodies(module, target, profile);
 var privateForwarders = new List<string>();
 var unsupported = InlineArrays.Lower(module, profile, target, privateForwarders);
@@ -153,6 +158,7 @@ if (profile.AddressImports.Count != 0)
 }
 var removed = ArrayBuffers.Lower(module, target, profile, unsupported, consumers)
     .Concat(privateForwarders)
+    .Concat(unselected)
     .Concat(MemberSelection.Apply(module, profile, target, unsupported)).Order().ToArray();
 AssociationKeys.Lower(module, target);
 if (profile.FixedCalls.Length != 0)

@@ -1,0 +1,9 @@
+{
+  "Target": "net35",
+  "CompatibleOnly": false,
+  "DropResources": false,
+  "UnsignedCopy": true,
+  "DropAttributes": [
+    "System.Runtime.InteropServices.DefaultDllImportSearchPathsAttribute"
+  ]
+}

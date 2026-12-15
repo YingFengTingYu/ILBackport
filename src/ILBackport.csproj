@@ -18,4 +18,9 @@
     <PackageDownload Include="NETStandard.Library" Version="[2.0.3]" />
     <PackageDownload Include="System.Memory" Version="[4.6.3]" />
   </ItemGroup>
+  <ItemGroup Condition="'$(JsonRefs)' == 'true'">
+    <PackageDownload Include="System.Text.Json" Version="[10.0.16]" />
+    <PackageDownload Include="System.Text.Encodings.Web" Version="[10.0.16]" />
+    <PackageDownload Include="System.Memory" Version="[4.6.3]" />
+  </ItemGroup>
 </Project>

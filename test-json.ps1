@@ -1,0 +1,38 @@
+param([string]$Assets="$PSScriptRoot/../Flipside/assets")
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+Push-Location $PSScriptRoot
+try {
+    $root = (New-Item -ItemType Directory "out/json-test-$([guid]::NewGuid())").FullName
+    "Evidence $root"
+    $dest = "$root/net35"
+    & ./build-json.ps1 -Output $dest
+    $modern = (Get-ChildItem "$env:ProgramFiles/dotnet/packs/Microsoft.NETCore.App.Ref/10.*/ref/net10.0" -Directory | Select-Object -Last 1).FullName
+    $csc = "$env:ProgramFiles/dotnet/sdk/$(dotnet --version)/Roslyn/bincore/csc.dll"
+    $flags = @($csc,'/nologo','/nostdlib','/noconfig','/optimize+','/unsafe-')
+    $refs = @(Get-ChildItem "$modern/*.dll" | ForEach-Object { "/r:$($_.FullName)" })
+    dotnet @flags @refs "/out:$root/JsonDom.exe" tests/native/JsonDom.cs
+    if ($LASTEXITCODE) { throw 'compile' }
+    '{"runtimeOptions":{"tfm":"net10.0","framework":{"name":"Microsoft.NETCore.App","version":"10.0.0"}}}' | Set-Content "$root/JsonDom.runtimeconfig.json"
+    dotnet "$root/JsonDom.exe" $Assets 10 > "$root/reference.txt"
+    if ($LASTEXITCODE) { Get-Content "$root/reference.txt"; throw 'modern' }
+    Get-Content "$root/reference.txt"
+    $fx = "$env:WINDIR/Microsoft.NET/Framework/v2.0.50727"
+    $ref = "${env:ProgramFiles(x86)}/Reference Assemblies/Microsoft/Framework/v3.5"
+    $tool = 'src/bin/Release/net10.0/ILBackport.dll'
+    $profile = @{Target='net35';References=@('System.Memory','System.Text.Json','System.Text.Encodings.Web')}
+    $profile | ConvertTo-Json | Set-Content "$dest/client.json"
+    dotnet $tool "$root/JsonDom.exe" $dest $fx $ref "$dest/client.json"
+    if ($LASTEXITCODE) { throw 'client' }
+    'class Runner { static int Main(string[] args) => JsonDom.Main(args); }' | Set-Content "$root/Runner.cs"
+    foreach ($arch in 'x86','x64') {
+        dotnet @flags "/platform:$arch" "/r:$fx/mscorlib.dll" "/r:$dest/JsonDom.exe" "/out:$dest/$arch.exe" "$root/Runner.cs"
+        if ($LASTEXITCODE) { throw 'host' }
+        & "$dest/$arch.exe" $Assets 2 > "$root/$arch.txt"
+        if ($LASTEXITCODE -or (Get-FileHash "$root/reference.txt").Hash -ne (Get-FileHash "$root/$arch.txt").Hash) {
+            Get-Content "$root/$arch.txt"
+            throw "Mismatch $arch"
+        }
+        "PASS JSON CLR 2 $arch"
+    }
+} finally { Pop-Location }
