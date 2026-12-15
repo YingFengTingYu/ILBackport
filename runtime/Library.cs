@@ -410,6 +410,7 @@ namespace ILBackport
         public static int Clamp(int x, int a, int b) => a > b ? throw new ArgumentException() : x < a ? a : x > b ? b : x;
         public static float Clamp(float x, float a, float b) => a > b ? throw new ArgumentException() : x < a ? a : x > b ? b : x;
         public static double Clamp(double x, double a, double b) => a > b ? throw new ArgumentException() : x < a ? a : x > b ? b : x;
+        public static TimeSpan FromMinutes(long minutes) => TimeSpan.FromTicks(checked(minutes*TimeSpan.TicksPerMinute));
         public static TimeSpan FromSeconds(long seconds) => TimeSpan.FromTicks(checked(seconds*TimeSpan.TicksPerSecond));
         public static TimeSpan FromSeconds(double seconds)
         {

@@ -68,8 +68,7 @@ namespace System.Threading
         public void Dispose() { if (entry != null) entry.Owner.Remove(entry, true); }
     }
 
-    // The legacy profile supports explicit cancellation and direct callback
-    // registration. No timers, linked sources or ExecutionContext flow.
+    // Desktop deadlines use a one-shot timer. No linked sources or ExecutionContext flow.
     public sealed class CancellationTokenSource : IDisposable
     {
         internal sealed class Subscription
@@ -82,6 +81,45 @@ namespace System.Threading
         readonly List<Subscription> callbacks = new List<Subscription>();
         bool closed;
         volatile bool canceled;
+#if !WP7
+        Timer timer;
+        object deadline;
+        public CancellationTokenSource() { }
+        public CancellationTokenSource(TimeSpan delay)
+        {
+            if (Milliseconds(delay) == 0) canceled = true;
+            else CancelAfter(delay);
+        }
+        public CancellationTokenSource(int millisecondsDelay) : this(TimeSpan.FromMilliseconds(millisecondsDelay)) { }
+        static long Milliseconds(TimeSpan delay)
+        {
+            long value = delay.Ticks / TimeSpan.TicksPerMillisecond;
+            if (value < -1 || value > uint.MaxValue - 1L) throw new ArgumentOutOfRangeException("delay");
+            return value;
+        }
+        public void CancelAfter(int millisecondsDelay) => CancelAfter(TimeSpan.FromMilliseconds(millisecondsDelay));
+        public void CancelAfter(TimeSpan delay)
+        {
+            long ms = Milliseconds(delay);
+            lock (gate)
+            {
+                if (closed) throw new ObjectDisposedException("CancellationTokenSource");
+                if (canceled) return;
+                ClearDeadline();
+                if (ms >= 0)
+                {
+                    deadline = new object();
+                    timer = new Timer(CancelCore, deadline, ms, -1L);
+                }
+            }
+        }
+        void ClearDeadline()
+        {
+            deadline = null;
+            timer?.Dispose();
+            timer = null;
+        }
+#endif
         public CancellationToken Token
         {
             get
@@ -119,10 +157,16 @@ namespace System.Threading
                 return false;
             }
         }
-        public void Cancel()
+        public void Cancel() => CancelCore(null);
+        void CancelCore(object expected)
         {
             lock (gate)
             {
+#if !WP7
+                // Dispose does not retract callbacks already queued to the thread pool.
+                if (expected != null && expected != deadline) return;
+                ClearDeadline();
+#endif
                 if (closed) throw new ObjectDisposedException("CancellationTokenSource");
                 if (canceled) return;
                 canceled = true;
@@ -158,6 +202,9 @@ namespace System.Threading
             lock (gate)
             {
                 closed = true;
+#if !WP7
+                ClearDeadline();
+#endif
                 if (!canceled)
                 {
                     foreach (var entry in callbacks) entry.Callback = null;

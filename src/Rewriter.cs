@@ -393,7 +393,7 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
                 ("System.Int64", "DivRem") => name,
                 ("System.String", "Create" or "Split") => name,
                 ("System.Int32", "Parse") when def.Parameters[0].ParameterType.Name == "ReadOnlySpan`1" => name,
-                ("System.TimeSpan", "FromSeconds" or "FromMilliseconds") => name,
+                ("System.TimeSpan", "FromMinutes" or "FromSeconds" or "FromMilliseconds") => name,
                 ("System.TimeSpan", "get_TotalSeconds") => "TotalSeconds",
                 ("System.Xml.Linq.XElement", "Load") => name,
                 ("System.Type", "op_Equality") => "TypeEquals",
