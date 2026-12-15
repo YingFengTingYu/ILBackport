@@ -23,6 +23,8 @@ static class ZstdTest
             if (dictionary != null) { c.LoadDictionary(dictionary); d.LoadDictionary(dictionary); }
             if (workers > 0) c.SetParameter(ZSTD_cParameter.ZSTD_c_nbWorkers, workers);
             var result = c.Wrap(input).ToArray();
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
             Equal(input, d.Unwrap(result, input.Length).ToArray());
             if (write) File.WriteAllBytes(file, result);
             byte[] frame = File.ReadAllBytes(file);

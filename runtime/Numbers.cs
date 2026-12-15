@@ -170,6 +170,17 @@ namespace System.Numerics
 {
     public static class BitOperations
     {
+        public static int LeadingZeroCount(uint value) => value == 0 ? 32 : 31 - Log2(value);
+        public static int LeadingZeroCount(ulong value) => value == 0 ? 64 : 63 - Log2(value);
+        public static int TrailingZeroCount(ulong value) => value == 0 ? 64 : Log2(value & unchecked(0UL - value));
+        public static uint RotateLeft(uint value, int offset) => (value << offset) | (value >> -offset);
+        public static uint RotateRight(uint value, int offset) => (value >> offset) | (value << -offset);
+        public static ulong RotateLeft(ulong value, int offset) => (value << offset) | (value >> -offset);
+        public static ulong RotateRight(ulong value, int offset) => (value >> offset) | (value << -offset);
+#if NATIVE_SPANS
+        public static int LeadingZeroCount(nuint value) => IntPtr.Size == 8 ? LeadingZeroCount((ulong)value) : LeadingZeroCount((uint)value);
+        public static int TrailingZeroCount(nuint value) => IntPtr.Size == 8 ? TrailingZeroCount((ulong)value) : TrailingZeroCount((uint)value);
+#endif
         public static int TrailingZeroCount(uint value) => value == 0 ? 32 : Log2(value & unchecked(0u - value));
         public static uint RoundUpToPowerOf2(uint value)
         {

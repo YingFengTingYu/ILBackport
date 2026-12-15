@@ -322,6 +322,10 @@ namespace ILBackport
         public static void Write(Stream s, ReadOnlySpan<byte> bytes)
         {
             if (s is ISpanWriter writer) { writer.Write(bytes); return; }
+            BaseWrite(s, bytes);
+        }
+        public static void BaseWrite(Stream s, ReadOnlySpan<byte> bytes)
+        {
 #if NETSTANDARD2_1
             s.Write(bytes);
 #elif NETSTANDARD2_0
@@ -337,6 +341,10 @@ namespace ILBackport
         public static int Read(Stream s, Span<byte> bytes)
         {
             if (s is ISpanReader reader) return reader.Read(bytes);
+            return BaseRead(s, bytes);
+        }
+        public static int BaseRead(Stream s, Span<byte> bytes)
+        {
 #if NETSTANDARD2_1
             return s.Read(bytes);
 #elif NETSTANDARD2_0

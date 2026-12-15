@@ -146,6 +146,10 @@ namespace System.Buffers.Binary
         }
         public static UInt64 ReadUInt64BigEndian(ReadOnlySpan<byte> bytes) => (UInt64)Read(bytes, 8, true);
         public static void WriteUInt64BigEndian(Span<byte> bytes, UInt64 value) => Write(bytes, (ulong)value, 8, true);
+#if NATIVE_SPANS
+        public static nuint ReverseEndianness(nuint value) => IntPtr.Size == 8 ?
+            (nuint)ReverseEndianness((ulong)value) : ReverseEndianness((uint)value);
+#endif
         public static UInt64 ReverseEndianness(UInt64 value)
         {
             ulong x = (ulong)value, y = 0;

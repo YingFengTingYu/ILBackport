@@ -313,6 +313,7 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
             if (!profile.Standard && LowerCollectionCall(ins, method)) { Changes++; continue; }
             string? helper = (type, name) switch
             {
+                ("System.Runtime.CompilerServices.RuntimeHelpers", "AllocateTypeAssociatedMemory") when profile.Target == "net35" && target.AllowUnsafe => name,
                 ("System.String", "op_Implicit") when profile.Target == "net35" => "StringView",
                 ("System.Random", "get_Shared") when profile.Target == "net35" => "SharedRandom",
                 ("System.Random", "NextInt64") or ("System.Text.Encoding", "GetBytes") or
@@ -386,6 +387,7 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
                 ("System.String" or "System.MemoryExtensions", "EnumerateRunes") => name,
                 ("System.String", "IsNullOrWhiteSpace" or "Contains" or "StartsWith" or "EndsWith" or "Trim" or "TrimEnd" or "TrimStart") => name,
                 ("System.IO.Stream", "Write" or "Read" or "CopyTo") when profile.Target == "netstandard2.1" => null,
+                ("System.IO.Stream", "Write" or "Read") when profile.Target == "net35" && ins.OpCode == OpCodes.Call => "Base" + name,
                 ("System.IO.Stream", "Write" or "Read" or "ReadExactly" or "ValidateBufferArguments" or "ValidateCopyToArguments" or "CopyTo") => name,
                 ("System.GC", "AllocateUninitializedArray") when ins.Previous.OpCode == OpCodes.Ldc_I4_0 => name,
                 ("System.Linq.Enumerable", "ToList") => name,

@@ -35,7 +35,7 @@ static class MemberSelection
 
     public static string[] Apply(ModuleDefinition module, Profile profile, Target target, Dictionary<TypeDefinition, string> blocked)
     {
-        // A sealed Stream can forward its array overload to the virtual span
+        // A Stream subclass can forward its array overload to the virtual span
         // overload even when the profile does not omit a single member.
         // Lower this dispatch independently or the CLR 2 adapter calls itself.
         BridgeStreams(module, target, profile);
@@ -125,7 +125,8 @@ static class MemberSelection
     static void BridgeStreams(ModuleDefinition module, Target target, Profile profile)
     {
         var stream = target.Assemblies[target.Owners["System.IO.Stream"].Name].MainModule.GetType("System.IO.Stream");
-        foreach (var type in module.GetTypes().Where(t => t.IsSealed && t.BaseType?.FullName == "System.IO.Stream"))
+        foreach (var type in module.GetTypes().Where(t => (t.IsSealed || profile.Target == "net35") &&
+            t.BaseType?.FullName == "System.IO.Stream"))
         foreach (var method in type.Methods.Where(m => m.IsVirtual && !m.IsNewSlot && !m.HasOverrides))
         {
             if (stream.Methods.Any(m => m.Name == method.Name &&
@@ -151,7 +152,8 @@ static class MemberSelection
                 var api = target.Assemblies["Legacy"].MainModule.GetType(contract);
                 type.Interfaces.Add(new InterfaceImplementation(module.ImportReference(api)));
                 method.IsNewSlot = true;
-                method.IsFinal = true;
+                // Derived overrides must still participate in interface dispatch.
+                if (type.IsSealed) method.IsFinal = true;
             }
             else if (profile.OmitMembers.ContainsKey(type.FullName))
             {

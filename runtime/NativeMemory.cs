@@ -47,6 +47,40 @@ namespace System.Runtime.InteropServices
 }
 
 #if NATIVE_SPANS
+namespace ILBackport
+{
+    public static partial class Library
+    {
+        // CLR 2 types live until their AppDomain unloads. Hold each block
+        // through ordinary collections and let SafeHandle clean up on unload.
+        sealed class TypeMemory : SafeHandle
+        {
+            internal TypeMemory(int size) : base(IntPtr.Zero, true)
+            {
+                SetHandle(Marshal.AllocHGlobal(Math.Max(1, size)));
+                unsafe { NativeMemory.Clear(handle.ToPointer(), (nuint)size); }
+            }
+            public override bool IsInvalid => handle == IntPtr.Zero;
+            protected override bool ReleaseHandle() { Marshal.FreeHGlobal(handle); return true; }
+        }
+
+        static class TypeBlocks
+        {
+            internal static readonly System.Collections.Generic.List<TypeMemory> All =
+                new System.Collections.Generic.List<TypeMemory>();
+        }
+        public static IntPtr AllocateTypeAssociatedMemory(Type type, int size)
+        {
+            if (type == null) throw new ArgumentNullException(nameof(type));
+            if (type.GetType() != typeof(object).GetType()) throw new ArgumentException("Expected a runtime type.", nameof(type));
+            if (size < 0) throw new ArgumentOutOfRangeException(nameof(size));
+            var block = new TypeMemory(size);
+            lock (TypeBlocks.All) TypeBlocks.All.Add(block);
+            return block.DangerousGetHandle();
+        }
+    }
+}
+
 namespace System.Buffers
 {
     public interface IPinnable
