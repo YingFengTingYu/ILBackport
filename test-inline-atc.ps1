@@ -27,6 +27,17 @@ try {
         $dest = "$root/$mode"
         $target = if ($mode -eq 'wp7') { 'wp7' } else { 'net35' }
         & ./convert.ps1 $Core $dest $target -AllowUnsafe:($mode -eq 'native') -PhoneRefs $PhoneRefs -Include WindEngine.Textures.Decoding.AtcDecoder
+        Add-Type -Path src/bin/Release/net10.0/Mono.Cecil.dll
+        $module = [Mono.Cecil.ModuleDefinition]::ReadModule("$dest/WindEngine.dll")
+        try {
+            $decoder = $module.GetType('WindEngine.Textures.Decoding.AtcDecoder')
+            $method = $decoder.Methods | Where-Object Name -eq 'DecodeColor'
+            $il = $method.Body.Instructions -join "`n"
+            if ($mode -eq 'native') {
+                if ($il -notmatch 'System.Void\*,System.Int32' -or $il -match 'RentInline') { throw 'Expected stack view' }
+            } elseif ($il -notmatch 'RentInline' -or $il -notmatch 'ReturnInline' -or $il -notmatch 'stfld' -or
+                $method.Body.ExceptionHandlers.Count -ne 1) { throw 'Expected protected borrowing and write-back' }
+        } finally { $module.Dispose() }
         if ($mode -eq 'wp7') {
             dotnet src/bin/Release/net10.0/ILBackport.dll verify $dest $PhoneRefs Legacy WindEngine
             if ($LASTEXITCODE) { throw 'WP7 SDK' }

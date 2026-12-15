@@ -1,5 +1,17 @@
 # ILBackport 验收记录
 
+## 2026-12-15 局部 InlineArray、跨类型字节访问与 ATC 解码
+
+ILBackport 本地提交 `d5b6cfe`、`205796e`、`b4dd035` 和 `c65064c`。WindEngine `a4000465`，Flipside `13f9320`。本次只修改降级器。用独立的 `out/alias-feed` 测试本地构建包，未覆盖工程正在使用的 preview.3 包。
+
+- `pwsh ./test-views.ps1` 使用 `/unsafe-`。在 .NET 10.0.16 上，`int[4]` 经 `object` 再 `as byte[]` 得到 null，`Unsafe.As<byte[]>` 保留原对象及长度 4。只检查后者的类型与长度。用 `MemoryMarshal.AsBytes` 得到 16 字节，`MemoryMarshal.Cast<int,byte>` 同样能改写原数组。CLR 2.0.50727.9188 和 .NET 10 上 `Buffer.SetByte(words, 1, 1)` 均把首个零值改为 256，`BlockCopy` 的副本不共享写入。
+- `pwsh ./test-inline.ps1` 对 net35 safe 和 unsafe 分别在 CLR 2 x86、x64 检查局部值复制、多个租用同时存活、提前返回、循环 1000 次、异常、GC、清零和桶复用。检查生成的构造函数和清理 IL。三种配置都拒绝从对象字段返回视图和把视图交给未验证调用的负例。限制见[局部视图](docs/conversion.md#inlinearray-的局部视图)。
+- `pwsh ./test-inline-atc.ps1` 构建相邻仓库的 net10.0 Core，也可通过 `-Core` 指定已有 DLL。输入 SHA256 为 `27A70B1193D9E3D75C87924D7E313097BB37DDA54A9E9FEB4ADAACBF78C5757A`。以原程序集为基线，仅选取同一 DLL 中的 `AtcDecoder` 及其依赖进行转换。测试宿主用动态方法调用内部入口 `DecodeColor`。两种调色板模式各 128 块，共 4096 个 RGBA 像素。CLR 2 x86/x64、safe/unsafe 四组输出与现代基线均为 `0CEF7FDA9B34E4CFB14534819417D0E40F3CCE90C204AA18BA22630445360974`。另检查生成的栈视图或受保护的借用和写回。测试没有覆盖纹理上传及游戏窗口。
+- `pwsh ./test-backfills.ps1` 在 .NET 10 和 CLR 2 x86/x64 检查选定 API，包含 SHA-256 目标过短后重试和复位、负时间戳、切片标识、枚举、取消、Faulted 状态和桌面同类型 `AsRef`。另通过 `test-protocol.ps1`、`test-native.ps1`、`test-package.ps1 -Feed ./out/alias-feed`、`test-addresses.ps1 -Feed ./out/alias-feed`。WP7 仅编译及 SDK 引用检查，未运行手机或模拟器。
+- `pwsh ./test-native-game.ps1 -LastTrack 1` 核对五个已安装资源，并回放 Flipside.Game 第一关。CLR 2 x86/x64 和 .NET Core 3.1.27 承载的 netstandard2.0 与 2.1 都与 .NET 10 基线相同，输出 SHA256 为 `9D52670FE9230D65539E2599705D716908CF6889DCFB27DDB8A921FA55EBC8A2`。未转换完整 Flipside.Client。
+
+全量检查采用 Windows Legacy 的 Core 配置去掉 `Include`、`OmitMembers`、`DropResources`，保留原有类型映射和依赖，net35 开启 unsafe，并禁用兼容子集输出。749 组中，直接受阻从 50 降到 33，间接受阻从 414 变为 421，能保留的组从 285 增至 295。全量转换按预期失败。公开或未证明生命周期的视图返回、部分 SIMD、异步流、JSON、音频及 Markdown 依赖等仍受阻。该计数只描述本次 IL 和配置，不等同于运行覆盖率。
+
 ## 2026-12-15 桌面原生 Span 与 .NET Standard 资源回放
 
 本地构建 `ILBackport.Build 0.1.0-preview.3`，未上传。公开版本仍为 `preview.2`。

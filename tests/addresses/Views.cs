@@ -25,6 +25,11 @@ public static class Views
         words[0] = 0;
         MemoryMarshal.Cast<int, byte>(words.AsSpan())[1] = 1;
         if (words[0] != 256) throw new Exception("Cast");
+        // Check identity and the array header only. Unsafe.As does not create
+        // a byte array or rescale the length. Never index this false type.
+        var retyped = Unsafe.As<byte[]>(words);
+        if (!ReferenceEquals(retyped, words) || retyped.Length != words.Length ||
+            ((object)retyped).GetType() != typeof(int[])) throw new Exception("Array header");
         words[0] = 0;
         Unsafe.As<int, byte>(ref words[0]) = 5;
         if (words[0] != 5) throw new Exception("As");
@@ -40,6 +45,7 @@ public static class Views
         Console.WriteLine("CLR {0} as byte[] = null, BlockCopy = copy, SetByte = {1}", Environment.Version, result);
 #if MODERN
         Console.WriteLine("MemoryMarshal.AsBytes, Cast and Unsafe.As compiled with /unsafe- and shared storage");
+        Console.WriteLine("Unsafe.As<byte[]>(int[4]) still has runtime type Int32[] and Length 4. AsBytes length 16.");
 #endif
         return result == 256 ? 0 : 1;
     }
