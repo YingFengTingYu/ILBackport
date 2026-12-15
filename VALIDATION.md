@@ -1,5 +1,32 @@
 # ILBackport 验收记录
 
+## 2026-12-15 原版 ZstdSharp、JSON 和跨库内联数组视图
+
+Windows 本地构建使用 ILBackport `0a5a260`、WindEngine `a457cac3` 和未修改的 Flipside `13f9320`。本地 ILBackport.Build 0.1.0-preview.8 的 SHA256 为 `C0567053FFF2B19EE63FF813B04866B174D549158BE8E3C0480EEB3855E05493`。先运行 `pwsh ./test-package.ps1`，再将 nupkg 复制到相邻引擎的 `artifacts/packages`。使用 .NET 10.0.16 和桌面 CLR 2.0.50727.9188。宿主的现代游戏输入仍使用 WindEngine 0.1.0-dev.90，桌面引擎和图形后端来自相邻源码。
+
+### 原库和调用方
+
+- `pwsh ./test-zstdsharp.ps1` 使用 ZstdSharp.Port 0.8.8。现代选择 net9.0，降级输入选择同版本 net462。原库标量实现的 290 个类型、1,282 个方法全部保留。桌面 Core 的 `AssetZstdDecoder` 直接引用无强名称的 `ZstdSharp.Decompressor`。桌面宿主目录不含 `ILBackport.Zstd.dll`。net9.0 的 SIMD 和类型关联原生内存分配仍不支持直接转换。
+- 首次实跑在 x64 的字典压缩中触发 `FSE_encodeSymbol` 访问冲突。二分 JIT 优化开关，发现单独给调用方 `ZSTD_encodeSequences_body` 设置 `NoOptimization` 即可消除复现。实测输出只标记这一个方法。三种运行环境双向互解空帧、8,192 字节原始字典帧及 5,000,123 字节单线程和双工作线程帧。另测非零偏移、流式刷新、截断拒绝和失效方法签名。未覆盖所有压缩选项。
+- `pwsh ./test-json.ps1` 转换 net462 的 System.Text.Json 10.0.16 和 System.IO.Pipelines 10.0.16，分别保留 4,619 和 522 个方法。统一内部空标记 `IsExternalInit`，解决源生成调用 `JsonObjectInfoValues<T>.set_ObjectCreator` 时的签名不匹配。CLR 2 的动态方法调用自身的 `CreateDelegate`。DOM、反射对象与列表、init 属性、异步流、管道、关联取消在 x86 和 x64 与现代输出一致。System.Memory 4.6.3 仍按 56 个入口选取 275 个方法。未验证任意转换器和全部异步行为。
+- `pwsh ./test-client-assets.ps1` 对比两份 catalog 和三份原版 bundle 的下载与离线缓存。20 个菜单、481 个精灵、9 个音效、2 首音乐，标题动画含 93 个原始帧和 541 个世界帧。x86、x64 和现代结果 SHA256 均为 `20B1F8B5FBC7966FF8FEDA8455FD605303E16926FB04782B1F81DEC5E50EA311`，纹理解码均为 `B35268B7AFB729BB38E9FC93AC65FB58B113BD349EA1B3B08CEEF6618409CBB1`。此脚本的网络程序集只测试离线子集。
+- 同一脚本编译引用现代 Core 的外部调用方，用 `TriangleVertices.AsSpan()` 和 `AsReadOnlySpan()` 跨 GC 读写并检查复制和上下界。也用包内工具与宿主目录中的 Core 单独验证。视图继续返回的反例在转换时失败。生产者显式公开展开后的字段，六个返回 Span 的方法仍不出现在 net35 程序集中，两个内部类型仍只支持已识别的引擎用法。
+
+### 实际桌面窗口
+
+`pwsh ./test-legacy-host.ps1 -Window Online` 构建的同一组 exe 另用独立存档目录分别运行 `race` 和 `reload`，等价单人入口为 `pwsh ./test-legacy-host.ps1 -Window Race`。本机记录位于 `out/host-7f156588-4beb-4748-85a6-64b6e2e03347`。19 个 DLL 中 15 个来自转换，平台、桌面系统库装载器、Legacy 和 WebSocket 适配层直接为 net35 编译。原版 Client、Game 和 Network 分别保留 847、2,280、107 个方法。窗口以消息输入完成标题、模式、单人选关和比赛，经原版降级 D3D9 后端读回结算画面。
+
+| CLR 2 | Present 次数 | waveOut 非静音块 | 首关排名及得分 | 新进程读回 |
+| --- | ---: | ---: | --- | --- |
+| x86 | 3,110 | 8,764 | 第 1 名，1,354 分 | 1,819 帧，解锁第二关 |
+| x64 | 4,510 | 7,504 | 第 1 名，1,354 分 | 1,819 帧，解锁第二关 |
+
+两份 `complete.png` 的 SHA256 均为 `26CC2C0D4AF2682B90C244B683A1A150DA58D8C0381B19BC9ADAFAB15719B64A`。窗口并发运行，呈现次数不用于性能比较。双窗口经本机 .NET 10 中继建房、加入及开赛，25 个重合状态校验值一致。未跑完整联机比赛。引擎仓库 `pwsh ./tests/WindowsLegacySmoke/Test-Desktop.ps1` 在两种位数均通过 PNG、UTF-16 输入、视口、纹理混合和回读、JSON 设置与释放检查。
+
+`pwsh ./test-native-game.ps1 -LastTrack 1` 在 net35 x86、x64 及由 .NET Core 3.1.27 加载的 netstandard2.0、netstandard2.1 上与现代首关回放一致，SHA256 为 `9D52670FE9230D65539E2599705D716908CF6889DCFB27DDB8A921FA55EBC8A2`。这个独立回放配置仍使用裁剪版 Core、Game 和受限解码器。完整桌面客户端的验证以实际窗口为准。
+
+另运行 `test-addresses`、`test-backfills`、`test-protocol`、`test-native`、`test-inline`、`test-views`、`test-inline-atc` 和 `test-media`。手机相关仅做 SDK 编译或引用检查，未在 WPR、官方模拟器或手机实跑。WP7 仍然使用安全模式，桌面的 unsafe 原库转换不适用于该目标。
+
 ## 2026-12-15 Windows.Legacy 应用、音频与双窗口联机
 
 ILBackport `9ba0dc6`、WindEngine `5cb4a8ea`、Flipside `13f9320`。使用本地 ILBackport.Build 0.1.0-preview.6，SHA256 为 `328D153EF3C3B4893BE9DF92C51ABA607158D963AFA951A0AC1A564ACB1C5378`。这些是本地源码构建，未发布平台包。测试使用同级目录下的原版游戏、关卡资源和中继，Flipside 无修改。

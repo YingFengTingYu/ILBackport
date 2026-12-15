@@ -37,7 +37,7 @@ $redirect = @{
 
 `net35`、`netstandard2.0` 和 `netstandard2.1` 默认保留受支持的 unsafe IL。可使用 PowerShell 参数 `-AllowUnsafe:$false`、JSON 属性 `"AllowUnsafe": false` 或在五个 CLI 参数后追加 `--allow-unsafe=false`。使用 MSBuild 时用 `ILBackportAllowUnsafe` 控制，项目属性优先于配置文件。报告字段 `AllowUnsafe` 记录实际生效的模式。
 
-- `wp7`、`ArrayBuffers`、`PointerSubset`、`FixedCalls` 和 `AddressImports` 等显式托管地址规则默认选用托管转换，强制开启 unsafe 会失败。`DesktopInterop` 只在开启 unsafe 的 net35 上可用。保留指针不会自动允许 P/Invoke 或间接调用。
+- `wp7`、`ArrayBuffers`、`PointerSubset`、`FixedCalls` 和 `AddressImports` 等显式托管地址规则默认选用托管转换，强制开启 unsafe 会失败。`DesktopInterop` 只在开启 unsafe 的 net35 上可用。P/Invoke 和非托管 stdcall 仍要求显式许可。unsafe net35 也支持静态托管函数指针的默认调用约定，参数限于受支持的指针、数值类型和本地枚举。
 - net35 的两个包内运行库分别在 `tools/net35` 和 `tools/net35-safe`。一个应用的所有依赖应使用同一份运行库。选择模式后重新构建依赖库，避免混用不同布局的 `Span<T>`。
 - 原生或栈上的视图借用指针与元素数。数组视图保留数组引用和偏移，已有 `fixed` 在使用期间固定托管引用。`AsSpan` 本身不分配长期固定句柄。`MemoryMarshal.Cast` 和 `AsBytes` 保留别名，数组换类型时使用持有原数组的小对象。`Memory<T>.Pin` 返回的句柄需要释放。不要让视图超过栈帧、内存所有者或固定区域的有效期。CLR 2 缺少现代的引用逃逸检查。
 - `NativeMemory.Alloc`、`AllocZeroed`、`Realloc` 和 `Free` 使用同一套 HGlobal 分配器。不要混用外部库的分配器。仍需自行保证地址和长度有效。只对可信输入使用此模式。
@@ -93,6 +93,12 @@ CLR 2 上 `IEqualityComparer<object>` 不能直接作为 `IEqualityComparer<TKey
 
 打包后运行 `./test-addresses.ps1 -Feed ./out/feed -PhoneRefs <SDK 引用目录>`，检查跨库调用、局部别名、`finally` 和切片边界。脚本在 CLR 2 执行用例，并对手机输出进行 SDK 检查。
 
+## Zstandard
+
+在还原 ZstdSharp.Port 0.8.8 后，使用 [zstdsharp.net35.json](../profiles/zstdsharp.net35.json) 转换同包的 `lib/net462/ZstdSharp.dll`。选择原库的标量版本可避免依赖 CLR 2 缺少的 SIMD 指令。应用的 `References` 中加入 `ZstdSharp`。桌面调用方和原库都需要 unsafe net35 运行库。手机和安全模式原有的受限解码器仍独立提供。
+
+配置项 `NoOptimization` 列出需要关闭 CLR 2 JIT 优化的精确方法签名。每条必须唯一匹配一个方法体。当前只有原库的 `ZSTD_encodeSequences_body` 需要这个设置，在 CLR 2 x64 上使用字典压缩时可复现访问冲突。运行 `pwsh ./test-zstdsharp.ps1` 检查两种位数与现代原库的互解、截断输入和失效配置。
+
 ## 原库裁剪和 JSON
 
 在装有 .NET 10 SDK 和 CLR 2 引用的 Windows 上运行以下命令。脚本从固定版本 NuGet 包的 `lib/net462` 读取输入，在独立目录生成无强名称的副本和报告。建议每次用新的输出目录。
@@ -103,7 +109,7 @@ pwsh ./build-json.ps1 -Output ./out/json-example
 
 输出包含 `Legacy.dll`、`System.Memory`、`System.Text.Encodings.Web`、`Microsoft.Bcl.AsyncInterfaces`、`System.IO.Pipelines` 和 `System.Text.Json`。把它们放在同一目录，在调用方的 `References` 中列出依赖的程序集名。选择同一个 net35 unsafe 配置构建调用方。普通构建包不自动附带这组实验性端口。
 
-JSON 解析、DOM 和源生成元数据驱动的反序列化由原库执行。支持的入口见 [serializer.json](../profiles/json-net35/serializer.json)。其中的整数文本匹配只接受已验证的固定模式、选项和超时形状。任意反射序列化、新的转换器、任意正则表达式和完整管道 API 没有兼容性保证。
+[serializer.json](../profiles/json-net35/serializer.json) 和 [pipe.json](../profiles/json-net35/pipe.json) 保留对应 net462 程序集的所有方法。跨库 init 属性统一引用运行库的 `IsExternalInit`。System.Memory 仍通过 `MethodRoots` 选取方法。整数文本匹配只接受已验证的固定模式、选项和超时形状。测试覆盖 DOM、源生成元数据、普通对象与列表、异步流和管道往返。其他反射类型、自定义转换器、任意正则表达式和完整管道行为仍需单独验证。
 
 | 配置项 | 作用和使用条件 |
 | --- | --- |
@@ -117,6 +123,7 @@ JSON 解析、DOM 和源生成元数据驱动的反序列化由原库执行。�
 ## 桌面特定的转换选项
 
 - `ExportInlineArrays` 显式公开列出的顺序布局内联数组实例字段。消费方通过 `References` 加载已转换的生产者，核对字段顺序、元素类型和程序集归属。可处理下标访问及已识别的临时 Span 下标模式。公开字段改变了旧版副本的可见性。
+- net35 生产者若同时通过 `OmitMembers` 删除返回整个内联数组视图的公开实例方法，转换器会验证转发方法体，并用内部常量记录其名称、长度和读写模式。同步降级的外部调用方可以把视图保存在单次赋值的局部变量中，使用 `Length`、`IsEmpty` 和简单索引。该变量转换成指向原结构体的托管引用，跨 GC 仍保持别名。直接编译的 net35 程序不能调用被删除的方法。对视图的传参、转交返回和未知用法会导致转换失败。
 - `NativeInlineBorrows` 要求使用 net35 unsafe，按完整签名选择已审查的同步方法。局部值直接取址，传入的结构体引用在当前调用内固定。只接受私有嵌套结构、可验证长度和受支持的地址来源。配置方须检查传递调用不会保存地址。该选项不为返回任意 Span 的公开方法提供生命周期保证。
 - `RoundSingles` 用于 CLR 2 x86 的扩展精度差异。在列出的计算方法中，对识别到单精度右操作数的部分算术结果插入 `conv.r4`。它不保证任意浮点程序与现代运行时逐位一致。
 - `SnapshotDictionaries` 在指定方法中对字典快照进行枚举。适用于处理后移除当前键的循环。会额外分配字典，后续键的修改不会反映到快照中。
