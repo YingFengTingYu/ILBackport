@@ -1,0 +1,104 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
+using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Threading;
+
+[JsonSerializable(typeof(Report))]
+internal partial class TestContext : JsonSerializerContext { }
+public record Report(string Caption, Item[] Items, int? Code);
+public record Item(int Index, float Weight);
+
+public static class PhoneRecords
+{
+    [InlineArray(6)]
+    struct Six
+    {
+        int first;
+        [UnscopedRef] public Span<int> Edit() => this;
+        [UnscopedRef] public readonly ReadOnlySpan<int> Read() => this;
+    }
+    struct Pair { public Six First, Second; }
+
+    static void Write(Span<int> slot, int value) { slot[3] = value; }
+    static int Observe(ReadOnlySpan<int> slot) => slot[3];
+    static int Nested(int n)
+    {
+        Six value = default;
+        Write(value.Edit(), n);
+        var seen = value.Read();
+        Write(value.Edit(), n + 1);
+        if (n > 0) Nested(n - 1);
+        GC.Collect();
+        return Observe(seen);
+    }
+    static void WritePair(bool fail, Span<int> a, Span<int> b)
+    {
+        a[0] = 3;
+        b[2] = 7;
+        if (fail) throw new ArgumentException();
+    }
+    static void Project(bool fail, out Pair target)
+    {
+        target = default;
+        var a = target.First.Edit();
+        var b = target.Second.Edit();
+        WritePair(fail, a, b);
+    }
+
+    [StructLayout(LayoutKind.Sequential, Pack = 1)]
+    struct Quad { public byte X, Y, Z, W; }
+
+    static void Paint(Span<Quad> colors) { colors[1].Y = 71; }
+    static void Pixels(Span<byte> data) => Paint(MemoryMarshal.Cast<byte, Quad>(data));
+    static byte[] Bytes(ReadOnlySpan<Quad> colors) => MemoryMarshal.AsBytes(colors).ToArray();
+    static void Operate(Span<ushort> words) { words[0] = 0x4567; }
+    static void Reorder(Span<byte> data) => Operate(MemoryMarshal.Cast<byte,ushort>(data));
+    static int Arithmetic(int x)
+    {
+        Span<int> a = stackalloc int[] { x * 13, x * 11, x * 9, x };
+        Span<int> b = stackalloc int[] { -1, -1, -1 };
+        return a[2] + b[2];
+    }
+    static int CheckJson()
+    {
+        var info = TestContext.Default.Report;
+        var doc = new Report("字 \n \"& \U0001F3C1", new[] { new Item(7, 1.5f) }, null);
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(doc, info);
+        var copy = JsonSerializer.Deserialize(bytes, info);
+        if (copy.Caption != doc.Caption || copy.Items[0].Weight != 1.5f || copy.Code != null) return 10;
+        using var parsed = JsonDocument.Parse(bytes);
+        IEnumerable<JsonElement> rows = parsed.RootElement.GetProperty("Items").EnumerateArray();
+        if (rows.Single().GetProperty("Index").GetInt32() != 7) return 11;
+        foreach (var invalid in new[] { "01", "[1,]", "\"\\q\"", "{\"a\":2,}", "true false" })
+        {
+            try { using var bad = JsonDocument.Parse(invalid); return 12; } catch (JsonException) { }
+        }
+        try { JsonSerializer.Deserialize("{\"Items\":false}", info); return 13; } catch (JsonException) { }
+        return 0;
+    }
+
+    public static int Main()
+    {
+        if (Nested(5) != 6 || Arithmetic(9) != 80) return 1;
+        Project(false, out Pair pair);
+        if (pair.First[0] != 3 || pair.Second[2] != 7) return 2;
+        pair = default;
+        try { Project(true, out pair); return 3; } catch (ArgumentException) { }
+        if (pair.First[0] != 3 || pair.Second[2] != 7) return 4;
+        object[] refs = new string[] { "v" };
+        if (!object.Equals(Volatile.Read(ref refs[0]), "v")) return 5;
+        var data = new byte[] { 23, 1, 2, 3, 4, 5, 6, 7, 8, 10, 19 };
+        Pixels(data.AsSpan(1, 9));
+        if (data[0] != 23 || data[5] != 5 || data[6] != 71 || data[8] != 8 || data[9] != 10) return 6;
+        Reorder(data.AsSpan(1, 3));
+        if (data[1] != 0x67 || data[2] != 0x45 || data[3] != 3) return 7;
+        var bytes = Bytes(new[] {new Quad { X=4, W=28 }});
+        if (bytes[0] != 4 || bytes[3] != 28 || bytes.Length != 4) return 8;
+        return CheckJson();
+    }
+}
