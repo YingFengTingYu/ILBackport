@@ -189,10 +189,52 @@ namespace System
     }
 }
 
+namespace System.Runtime.CompilerServices
+{
+    // Also available to CLR 2 assemblies emitting ref readonly return metadata.
+    public sealed class IsReadOnlyAttribute : Attribute { }
+}
+
 namespace ILBackport
 {
+    [System.AttributeUsage(System.AttributeTargets.Method)]
+    public sealed class SpanReturnAttribute : System.Attribute
+    {
+        public string Original { get; }
+        public SpanReturnAttribute(string original) { Original = original; }
+    }
+
     public static unsafe class NativeBytes
     {
+        // The returned managed interior reference is tracked by the JIT.
+        // Neither the view nor a raw address is stored in a heap object.
+        public static ref T ViewItem<T>(ref T first, int length, int index)
+        {
+            if ((uint)index >= (uint)length) throw new System.IndexOutOfRangeException();
+            System.SpanElement<T>.Width();
+            fixed (T* p = &first) return ref p[index];
+        }
+        public static ref T ViewSlice<T>(ref T first, int length, int start, int count, out int size)
+        {
+            if ((uint)start > (uint)length || (uint)count > (uint)(length - start))
+                throw new System.ArgumentOutOfRangeException();
+            size = count;
+            // An empty view must not keep a one-past-end interior reference.
+            // Only bounds-checked operations are accepted on split views.
+            if (count == 0) return ref first;
+            return ref ViewItem(ref first, length, start);
+        }
+        public static ref T ViewTail<T>(ref T first, int length, int start, out int size) =>
+            ref ViewSlice(ref first, length, start, length - start, out size);
+        public static void CopyIntoView<T>(ref System.Span<T> source, ref T first, int length)
+        {
+            fixed (T* p = &first) source.CopyTo(new System.Span<T>(p, length));
+        }
+        public static void CopyReadOnlyIntoView<T>(ref System.ReadOnlySpan<T> source, ref T first, int length)
+        {
+            fixed (T* p = &first) source.CopyTo(new System.Span<T>(p, length));
+        }
+
         public static ref T AsRef<T>(void* pointer)
         {
             System.SpanElement<T>.Width();

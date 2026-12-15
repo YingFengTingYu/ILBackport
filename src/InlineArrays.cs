@@ -19,8 +19,8 @@ static partial class InlineArrays
         return fields;
     }
 
-    // CLR 2's verifier rejects returning the address of a struct field from
-    // an accessor. Keep the address on the caller's evaluation stack instead.
+    // The managed-only path keeps the address on the caller's evaluation
+    // stack, including when the target verifier disallows byref returns.
     static void Address(MethodDefinition method, Instruction call, TypeReference actual,
         FieldDefinition[] fields, bool first, TypeReference? importedElement = null)
     {
@@ -304,7 +304,7 @@ static partial class InlineArrays
     }
 
     public static Dictionary<TypeDefinition, string> Lower(ModuleDefinition module, Profile profile, Target target,
-        List<string> privateForwarders)
+        List<string> privateForwarders, Dictionary<string,string> spanReturns)
     {
         var buffers = new Dictionary<TypeDefinition, FieldDefinition[]>();
         var blocked = new Dictionary<TypeDefinition, string>();
@@ -329,10 +329,12 @@ static partial class InlineArrays
         var details = module.GetType("<PrivateImplementationDetails>");
         if (profile.NativeInlineBorrows.Length != 0 && details == null)
             throw new InvalidDataException("Missing compiler inline-array helpers");
-        if (details == null) return blocked;
-        var helpers = details.Methods.Where(m => m.Name.StartsWith("InlineArray", StringComparison.Ordinal)).ToArray();
+        var helpers = details?.Methods.Where(m => m.Name.StartsWith("InlineArray", StringComparison.Ordinal)).ToArray() ?? [];
         if (profile.NativeInlineBorrows.Length != 0)
             LowerNativeBorrows(module, profile, helpers, buffers, privateForwarders);
+        if (target.AllowUnsafe && profile.Target == "net35")
+            LowerSpanViews(module, target, profile, helpers, buffers, spanReturns);
+        if (details == null) return blocked;
         if (!profile.Standard && helpers.Length != 0)
         {
             InlinePrivateWriters(module, profile, helpers, buffers, privateForwarders);

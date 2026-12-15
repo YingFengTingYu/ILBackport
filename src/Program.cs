@@ -136,7 +136,9 @@ if (profile.DropResources) module.Resources.Clear();
 void Filter(ICustomAttributeProvider provider)
 {
     foreach (var a in provider.CustomAttributes.ToArray())
-        if (profile.DropAttributes.Contains(a.AttributeType.FullName) || a.AttributeType.Name is "RefSafetyRulesAttribute" or "IsReadOnlyAttribute" or "NullableAttribute"
+        if (profile.DropAttributes.Contains(a.AttributeType.FullName) ||
+            a.AttributeType.Name == "IsReadOnlyAttribute" && a.AttributeType.Scope.Name != "Legacy" ||
+            a.AttributeType.Name is "RefSafetyRulesAttribute" or "NullableAttribute"
             or "NullableContextAttribute" or "TupleElementNamesAttribute" or "TargetFrameworkAttribute"
             or "AssemblyMetadataAttribute" or "SkipLocalsInitAttribute" or "DebuggableAttribute" or "CompilationRelaxationsAttribute" or "RuntimeCompatibilityAttribute"
             or "IteratorStateMachineAttribute" or "CompilerFeatureRequiredAttribute" or "RequiredMemberAttribute"
@@ -150,6 +152,7 @@ void Filter(ICustomAttributeProvider provider)
 }
 if (!profile.SelectMethods) MemberSelection.RejectBodies(module, target, profile);
 var privateForwarders = new List<string>();
+var spanReturns = new Dictionary<string, string>();
 Dictionary<TypeDefinition, string> unsupported;
 try
 {
@@ -163,7 +166,7 @@ try
         matches[0].NoOptimization = true;
     }
     redirect.SnapshotDictionaries();
-    unsupported = InlineArrays.Lower(module, profile, target, privateForwarders);
+    unsupported = InlineArrays.Lower(module, profile, target, privateForwarders, spanReturns);
 }
 catch (InvalidDataException error) { Console.Error.WriteLine(error.Message); return 1; }
 var consumers = new HashSet<MethodDefinition>();
@@ -178,11 +181,13 @@ if (profile.AddressImports.Count != 0)
     }
     catch (InvalidDataException error) { Console.Error.WriteLine(error.Message); return 1; }
 }
-var removed = ArrayBuffers.Lower(module, target, profile, unsupported, consumers)
+var arrayRemoved = ArrayBuffers.Lower(module, target, profile, unsupported, consumers);
+try { privateForwarders.AddRange(ScopedStreams.Lower(module, target, profile, spanReturns)); }
+catch (InvalidDataException error) { Console.Error.WriteLine(error.Message); return 1; }
+var removed = arrayRemoved
     .Concat(guards.PrivateHelpersRemoved)
     .Concat(privateForwarders)
     .Concat(unselected)
-    .Concat(ScopedStreams.Lower(module, target, profile))
     .Concat(MemberSelection.Apply(module, profile, target, unsupported)).Order().ToArray();
 AssociationKeys.Lower(module, target);
 if (profile.FixedCalls.Length != 0)
@@ -284,7 +289,7 @@ catch (InvalidDataException error)
 // An unsupported type could still have its source scope. Only accept references
 // that resolve in the selected target, including calls on paths not executed in a smoke run.
 var dest = Path.Combine(output, Path.GetFileName(file));
-if (!Compatibility.Check(module, target, dest + ".report.json", profile, mapped, unsupported, removed, guards)) return 1;
+if (!Compatibility.Check(module, target, dest + ".report.json", profile, mapped, unsupported, removed, guards, spanReturns)) return 1;
 using var buffer = new MemoryStream();
 module.Write(buffer);
 buffer.Position = 0;

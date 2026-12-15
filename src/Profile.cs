@@ -28,6 +28,8 @@ sealed record Profile
             throw new InvalidDataException("CheckedGenericCasts requires unsafe net35.");
         if (NativeInlineBorrows.Length != 0 && (Target != "net35" || !result.UnsafeEnabled))
             throw new InvalidDataException("NativeInlineBorrows requires unsafe net35.");
+        if (LowerSpanReturns && (Target != "net35" || !result.UnsafeEnabled || CompatibleOnly))
+            throw new InvalidDataException("LowerSpanReturns requires strict unsafe net35.");
         if (NoOptimization.Length != 0 && Target != "net35")
             throw new InvalidDataException("NoOptimization requires net35.");
         return result;
@@ -38,6 +40,7 @@ sealed record Profile
     public bool CheckedGenericCasts { get; init; }
     public string[] PrivateReadOnlyContracts { get; init; } = [];
     public string[] NativeInlineBorrows { get; init; } = [];
+    public bool LowerSpanReturns { get; init; }
     public string[] ExportInlineArrays { get; init; } = [];
     public string[] SnapshotDictionaries { get; init; } = [];
     public string[] RoundSingles { get; init; } = [];

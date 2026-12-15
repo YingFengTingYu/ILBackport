@@ -106,7 +106,7 @@ static class ScopedStreams
         return true;
     }
 
-    public static string[] Lower(ModuleDefinition module, Target target, Profile profile)
+    public static string[] Lower(ModuleDefinition module, Target target, Profile profile, Dictionary<string,string> spanReturns)
     {
         if (!target.AllowUnsafe || profile.Target != "net35") return [];
         const string marshal = "System.Runtime.InteropServices.MemoryMarshal";
@@ -172,9 +172,14 @@ static class ScopedStreams
         var removed = new List<string>();
         foreach (var (method, called) in wrappers)
         {
-            if (!called || retained.Contains(method)) continue;
-            removed.Add(method.FullName);
-            method.DeclaringType.Methods.Remove(method);
+            if (retained.Contains(method) || !called && !profile.LowerSpanReturns) continue;
+            if (profile.LowerSpanReturns)
+                InlineArrays.LowerScalarView(method, target, spanReturns);
+            else
+            {
+                removed.Add(method.FullName);
+                method.DeclaringType.Methods.Remove(method);
+            }
         }
         return removed.ToArray();
     }

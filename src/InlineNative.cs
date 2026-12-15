@@ -5,7 +5,9 @@ static partial class InlineArrays
 {
     // The profile vouches for synchronous consumption by the named methods
     // and their callees. Check the storage and lifetime independently. Never
-    // turn an escaping wrapper into a raw pointer-returning accessor.
+    // turn an escaping wrapper into a raw pointer-returning accessor. With
+    // LowerSpanReturns the proven call sites still inline, but the actual
+    // method is retained for the managed ref + length lowering pass.
     static void LowerNativeBorrows(ModuleDefinition module, Profile profile, MethodDefinition[] helpers,
         Dictionary<TypeDefinition, FieldDefinition[]> buffers, List<string> removed)
     {
@@ -69,8 +71,11 @@ static partial class InlineArrays
                     LowerBorrow(caller, site, owner, fields.Length, result, pins);
                     used.Add(caller.FullName);
                 }
-                removed.Add(m.FullName);
-                owner.Methods.Remove(m);
+                if (!profile.LowerSpanReturns)
+                {
+                    removed.Add(m.FullName);
+                    owner.Methods.Remove(m);
+                }
             }
         }
         if (!approved.SetEquals(used))
