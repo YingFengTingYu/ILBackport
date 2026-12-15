@@ -1,0 +1,8 @@
+{
+  "Target": "net35",
+  "AllowUnsafe": true,
+  "UnsignedCopy": true,
+  "NoOptimization": [
+    "System.UIntPtr ZstdSharp.Unsafe.Methods::ZSTD_encodeSequences_body(System.Void*,System.UIntPtr,System.UInt32*,System.Byte*,System.UInt32*,System.Byte*,System.UInt32*,System.Byte*,ZstdSharp.Unsafe.SeqDef_s*,System.UIntPtr,System.Int32)"
+  ]
+}

@@ -26,6 +26,8 @@ sealed record Profile
             throw new InvalidDataException("DesktopInterop requires unsafe net35.");
         if (NativeInlineBorrows.Length != 0 && (Target != "net35" || !result.UnsafeEnabled))
             throw new InvalidDataException("NativeInlineBorrows requires unsafe net35.");
+        if (NoOptimization.Length != 0 && Target != "net35")
+            throw new InvalidDataException("NoOptimization requires net35.");
         return result;
     }
     public bool DesktopInterop { get; init; }
@@ -35,6 +37,7 @@ sealed record Profile
     public string[] ExportInlineArrays { get; init; } = [];
     public string[] SnapshotDictionaries { get; init; } = [];
     public string[] RoundSingles { get; init; } = [];
+    public string[] NoOptimization { get; init; } = [];
     public string[] SnapshotNativeBytes { get; init; } = [];
     public string[] CommitIntBytes { get; init; } = [];
     public string[] NativeImports { get; init; } = [];

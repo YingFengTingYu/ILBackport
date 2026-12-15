@@ -49,6 +49,11 @@ sealed partial class Rewriter
         var value = call.GenericArguments[0];
         switch (call.Name)
         {
+            case "SkipInit" when args is ["!!0&"] && result == "System.Void":
+                // The out address is evaluated but the original bits must survive.
+                i.OpCode = OpCodes.Pop;
+                i.Operand = null;
+                return true;
             case "AddByteOffset" when args is ["!!0&", "System.IntPtr" or "System.UIntPtr"] && result == "!!0&":
                 // Keep the managed pointer on the stack. Converting it to a
                 // native integer before adding would lose GC tracking.
@@ -105,6 +110,19 @@ sealed partial class Rewriter
         foreach (var i in owner.Body.Instructions.ToArray())
         {
             if (i.OpCode.Code is not (Code.Call or Code.Newobj) || i.Operand is not MethodReference call) continue;
+            if (i.OpCode == OpCodes.Call && !call.HasThis && !call.HasGenericParameters &&
+                i.Previous?.OpCode.OpCodeType != OpCodeType.Prefix &&
+                call.FullName is "System.Void System.Runtime.CompilerServices.Unsafe::CopyBlockUnaligned(System.Void*,System.Void*,System.UInt32)"
+                              or "System.Void System.Runtime.CompilerServices.Unsafe::CopyBlockUnaligned(System.Byte&,System.Byte&,System.UInt32)"
+                              or "System.Void System.Runtime.CompilerServices.Unsafe::InitBlockUnaligned(System.Void*,System.Byte,System.UInt32)"
+                              or "System.Void System.Runtime.CompilerServices.Unsafe::InitBlockUnaligned(System.Byte&,System.Byte,System.UInt32)")
+            {
+                i.OpCode = OpCodes.Unaligned;
+                i.Operand = (byte)1;
+                il.InsertAfter(i, Instruction.Create(call.Name == "CopyBlockUnaligned" ? OpCodes.Cpblk : OpCodes.Initblk));
+                changed++;
+                continue;
+            }
             if (i.OpCode == OpCodes.Call && call is GenericInstanceMethod { Name: "As", HasThis: false } cast &&
                 cast.DeclaringType.FullName == "System.Runtime.CompilerServices.Unsafe" &&
                 cast.GenericArguments.Count == 2 && cast.Parameters is [{ ParameterType.FullName: "!!0&" }] &&

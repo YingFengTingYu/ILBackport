@@ -119,7 +119,7 @@ sealed class Compatibility(ModuleDefinition module, Target target, HashSet<TypeR
             foreach (var handler in m.Body.ExceptionHandlers) Use(handler.CatchType);
             foreach (var i in m.Body.Instructions)
             {
-                if (i.Operand is CallSite call && target.DesktopInterop) Signature(call);
+                if (i.Operand is CallSite call && target.AcceptCall(call)) Signature(call);
                 else if (i.OpCode.Code == Code.Calli || !target.AllowUnsafe && i.OpCode.Code is Code.Localloc or Code.Cpblk or Code.Initblk)
                     errors.Add(i.OpCode.Name + " in " + m.Name);
                 if (i.Operand is MemberReference member) Member(member);
@@ -174,7 +174,7 @@ sealed class Compatibility(ModuleDefinition module, Target target, HashSet<TypeR
             Transitive = reasons.Count - direct, Compatible = kept, Blocked = reasons, OmittedMembers = removed, profile.RedirectCalls, profile.RejectBodies, profile.PointerSubset, profile.FixedCalls, profile.AddressImports, profile.ReadOnlyBytePins,
             AllowUnsafe = target.AllowUnsafe, profile.DesktopInterop, profile.NativeImports, profile.CheckedObjectCasts, profile.RejectAsPlatformUnsupported,
             profile.PrivateReadOnlyContracts, profile.NativeInlineBorrows, profile.ExportInlineArrays,
-            profile.SnapshotDictionaries, profile.RoundSingles, profile.MethodRoots,
+            profile.SnapshotDictionaries, profile.RoundSingles, profile.NoOptimization, profile.MethodRoots,
             profile.ExternalTypes, profile.EmptyArrayFields, profile.StaticContainers,
             Dependencies = edges.ToDictionary(e => e.Key, e => e.Value.Where(v => v != e.Key).Order().ToArray()) }, new JsonSerializerOptions { WriteIndented = true }));
         if (reasons.Count == 0) return true;

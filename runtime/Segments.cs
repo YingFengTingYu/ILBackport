@@ -70,6 +70,8 @@ namespace System
         }
         public static implicit operator ReadOnlySpan<T>(Span<T> span) => new ReadOnlySpan<T>(span);
         public static implicit operator Span<T>(T[] array) => new Span<T>(array);
+        public static implicit operator Span<T>(ArraySegment<T> segment) =>
+            new Span<T>(segment.Array, segment.Offset, segment.Count);
     }
 #endif
     public struct ReadOnlySpan<T>
@@ -89,6 +91,8 @@ namespace System
         public ReadOnlySpan(T[] a) { view = new Span<T>(a); }
         public ReadOnlySpan(T[] a, int start, int length) { view = new Span<T>(a, start, length); }
         public static implicit operator ReadOnlySpan<T>(T[] a) => new ReadOnlySpan<T>(a);
+        public static implicit operator ReadOnlySpan<T>(ArraySegment<T> segment) =>
+            new ReadOnlySpan<T>(segment.Array, segment.Offset, segment.Count);
         public static ReadOnlySpan<T> Empty => default;
         public bool IsEmpty => view.IsEmpty;
         public int Length => view.Length;
@@ -264,6 +268,16 @@ namespace System
         public static bool Equals(ReadOnlySpan<char> x, ReadOnlySpan<char> y, StringComparison mode) => string.Equals(x.ToString(), y.ToString(), mode);
         public static int IndexOf(ReadOnlySpan<char> x, ReadOnlySpan<char> y, StringComparison mode) => x.ToString().IndexOf(y.ToString(), mode);
         public static bool StartsWith(ReadOnlySpan<char> x, ReadOnlySpan<char> y, StringComparison mode) => x.ToString().StartsWith(y.ToString(), mode);
+        public static int SequenceCompareTo<T>(ReadOnlySpan<T> a, ReadOnlySpan<T> b) where T : IComparable<T>
+        {
+            int length = Math.Min(a.Length, b.Length);
+            for (int i = 0; i < length; i++)
+            {
+                int order = a[i] == null ? (b[i] == null ? 0 : -1) : a[i].CompareTo(b[i]);
+                if (order != 0) return order;
+            }
+            return a.Length.CompareTo(b.Length);
+        }
         public static bool SequenceEqual<T>(ReadOnlySpan<T> a, ReadOnlySpan<T> b) => SequenceEqual(a, b, null);
         public static bool SequenceEqual<T>(ReadOnlySpan<T> a, ReadOnlySpan<T> b, IEqualityComparer<T> comparer)
         {

@@ -12,10 +12,11 @@ sealed class Target(Profile? profile = null) : IAssemblyResolver
         profile!.NativeImports.Contains(pinvoke.Module.Name + "!" + pinvoke.EntryPoint) &&
         (pinvoke.Attributes & PInvokeAttributes.CallConvMask) == PInvokeAttributes.CallConvStdCall;
 
-    // Keep the original unmanaged stdcall signature and explicit COM 'this' pointer.
-    // No managed references or by-value aggregate marshalling across the boundary.
-    public bool AcceptCall(IMethodSignature call) => DesktopInterop && !call.HasThis && !call.ExplicitThis &&
-        call.CallingConvention == MethodCallingConvention.StdCall &&
+    // Static managed function pointers on CLR 2 do not require native imports.
+    // Unmanaged stdcall still needs explicit desktop interop permission.
+    public bool AcceptCall(IMethodSignature call) => !call.HasThis && !call.ExplicitThis &&
+        ((DesktopInterop && call.CallingConvention == MethodCallingConvention.StdCall) ||
+         (AllowUnsafe && profile?.Target == "net35" && call.CallingConvention == MethodCallingConvention.Default)) &&
         (call.ReturnType.MetadataType == MetadataType.Void || NativeArgument(call.ReturnType)) &&
         call.Parameters.All(p => NativeArgument(p.ParameterType));
 

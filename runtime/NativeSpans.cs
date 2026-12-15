@@ -168,6 +168,8 @@ namespace System
         }
         public static implicit operator ReadOnlySpan<T>(Span<T> span) => new ReadOnlySpan<T>(span);
         public static implicit operator Span<T>(T[] array) => new Span<T>(array);
+        public static implicit operator Span<T>(ArraySegment<T> segment) =>
+            new Span<T>(segment.Array, segment.Offset, segment.Count);
         public override string ToString()
         {
             if (typeof(T) != typeof(char)) return base.ToString();

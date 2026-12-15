@@ -152,6 +152,14 @@ Dictionary<TypeDefinition, string> unsupported;
 try
 {
     SinglePrecision.Apply(module, profile);
+    // A CLR 2 JIT workaround belongs to a specific method, never to all
+    // pointer code. Fail on a stale signature rather than silently ignoring it.
+    foreach (var name in profile.NoOptimization)
+    {
+        var matches = module.GetTypes().SelectMany(t => t.Methods).Where(m => m.HasBody && m.FullName == name).ToArray();
+        if (matches.Length != 1) throw new InvalidDataException("Expected one NoOptimization body: " + name);
+        matches[0].NoOptimization = true;
+    }
     redirect.SnapshotDictionaries();
     unsupported = InlineArrays.Lower(module, profile, target, privateForwarders);
 }
