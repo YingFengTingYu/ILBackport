@@ -13,7 +13,7 @@ Run `dotnet new classlib -n Scores -f net10.0`. Add the following inside the `Pr
   <ILBackportTarget>net35</ILBackportTarget>
 </PropertyGroup>
 <ItemGroup>
-  <PackageReference Include="ILBackport.Build" Version="0.1.0-preview.8" PrivateAssets="all" />
+  <PackageReference Include="ILBackport.Build" Version="0.1.0-preview.9" PrivateAssets="all" />
 </ItemGroup>
 ```
 
@@ -56,7 +56,7 @@ This preview supports a subset of modern .NET. Reflection, native layouts and as
 
 Use `tools/profiles/json-net35` with the native-span desktop runtime and net462 inputs. Convert System.Text.Encodings.Web and Microsoft.Bcl.AsyncInterfaces with `enc.json`, System.Memory 4.6.3 with `memory.json`, System.IO.Pipelines with `pipe.json`, then System.Text.Json with `serializer.json`. Use version 10.0.16 except for System.Memory. Supply the converted dependencies listed in each profile. Only System.Memory uses method selection in this set. Tests cover DOM access, generated metadata, reflection on a simple object, asynchronous streams and pipes. Test each application and its converters on CLR 2.
 
-`tools/profiles/zstdsharp.net35.json` converts ZstdSharp.Port 0.8.8 from `lib/net462/ZstdSharp.dll` for unsafe net35. Keep its exact method signature in `NoOptimization`. This avoids a CLR 2 x64 JIT fault during sequence encoding. The profile fails if the method changes.
+`tools/profiles/zstdsharp.net35.json` converts ZstdSharp.Port 0.8.8 from `lib/net9.0/ZstdSharp.dll` or `lib/net462/ZstdSharp.dll` for unsafe net35. The net9.0 path uses its scalar fallback. The profile opts into removing private intrinsic helpers whose direct calls disappear with hardware guards. Keep those helpers if you use them via reflection. Keep its exact method signature in `NoOptimization`. This avoids a CLR 2 x64 JIT fault during sequence encoding. The profile fails if the method changes.
 
 `tools/profiles/markdig.net35.json` targets Markdig 1.6.0 for net462. These profiles opt into unsigned copies. Obtain the original libraries separately and preserve their license notices.
 
