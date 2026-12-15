@@ -15,8 +15,8 @@ try {
     $flags=@($csc,'/nologo','/nostdlib','/noconfig','/optimize+','/unsafe-')
     $net10=(Get-ChildItem "$env:ProgramFiles/dotnet/packs/Microsoft.NETCore.App.Ref/10.*/ref/net10.0" -Directory | Select-Object -Last 1).FullName
     $refs=@(Get-ChildItem "$net10/*.dll"|ForEach-Object { "/r:$($_.FullName)" })
-    'class Host { static void Main() { System.Console.WriteLine(PrimitiveViews.Run()); } }'|Set-Content "$root/Host.cs"
-    dotnet @flags @refs /target:library "/out:$root/Views.dll" tests/native/PrimitiveViews.cs
+    'class Host { static void Main() { System.Console.WriteLine(PrimitiveViews.Run() + " " + ByteRecords.Run()); } }'|Set-Content "$root/Host.cs"
+    dotnet @flags @refs /target:library "/out:$root/Views.dll" tests/native/PrimitiveViews.cs tests/native/ByteRecords.cs
     if($LASTEXITCODE){throw 'Modern library build'}
     dotnet @flags @refs "/r:$root/Views.dll" "/out:$root/Host.dll" "$root/Host.cs"
     if($LASTEXITCODE){throw 'Modern host build'}
@@ -26,17 +26,17 @@ try {
     "Expected $expected"
     $dest=(New-Item -Type Directory "$root/net35").FullName
     Copy-Item "$root/pkg/tools/net35-safe/Legacy.dll" $dest
-    '{"Target":"net35","AllowUnsafe":false,"ManagedPrimitiveViews":["PrimitiveViews::Run","PrimitiveViews::Edit"]}'|Set-Content "$root/views.json"
+    '{"Target":"net35","AllowUnsafe":false,"ManagedPrimitiveViews":["PrimitiveViews::Run","PrimitiveViews::Edit","ByteRecords::Run","ByteRecords::Paint"],"ManagedPackedRecords":["ByteRecords/Triple"]}'|Set-Content "$root/views.json"
     dotnet $tool "$root/Views.dll" $dest $fx $ref "$root/views.json"
     if($LASTEXITCODE){throw 'Conversion'}
     $report=Get-Content "$dest/Views.dll.report.json" -Raw|ConvertFrom-Json -AsHashtable
-    if($report.AllowUnsafe -or $report.OmittedMembers.Count -or $report.ManagedPrimitiveViews.Count -ne 2){throw 'Partial conversion'}
+    if($report.AllowUnsafe -or $report.OmittedMembers.Count -or $report.ManagedPrimitiveViews.Count -ne 4 -or $report.ManagedPackedRecords[0] -ne 'ByteRecords/Triple'){throw 'Partial conversion'}
     if(Test-Path $pe){
         & $pe "$dest/Views.dll" /nologo
         if($LASTEXITCODE){throw 'PEVerify'}
     }
     foreach($arch in 'x86','x64'){
-        'class Host { static int Main(){System.Console.Error.WriteLine("CLR {0}, pointer bytes {1}",System.Environment.Version,System.IntPtr.Size); System.Console.WriteLine(PrimitiveViews.Run()); return System.Environment.Version.Major == 2 ? 0 : 4;} }' | Set-Content "$dest/Host.cs"
+        'class Host { static int Main(){System.Console.Error.WriteLine("CLR {0}, pointer bytes {1}",System.Environment.Version,System.IntPtr.Size); System.Console.WriteLine(PrimitiveViews.Run() + " " + ByteRecords.Run()); return System.Environment.Version.Major == 2 ? 0 : 4;} }' | Set-Content "$dest/Host.cs"
         dotnet @flags "/platform:$arch" "/r:$fx/mscorlib.dll" "/r:$dest/Views.dll" "/out:$dest/Host-$arch.exe" "$dest/Host.cs"
         if($LASTEXITCODE){throw "Host build $arch"}
         $actual=& "$dest/Host-$arch.exe"

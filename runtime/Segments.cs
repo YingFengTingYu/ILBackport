@@ -24,25 +24,28 @@ namespace System
 #if !NATIVE_SPANS
     public partial struct Span<T>
     {
-        readonly Array array;
+        // Keep ordinary segments at one reference and two integers. Only a
+        // byte projection of a record array needs a separate storage adapter.
+        readonly object storage;
+        Array Backing => storage is PackedArray packed ? packed.Values : (Array)storage;
         // Ordinary segments use an element index. A projected segment keeps
         // the complement of its absolute byte offset, including unaligned casts.
         readonly int start;
         internal bool IsArray => start >= 0;
-        internal ArraySegment<T> Data => array == null ? default : new ArraySegment<T>(Typed, start, Length);
-        T[] Typed => start >= 0 ? (T[])array :
+        internal ArraySegment<T> Data => storage == null ? default : new ArraySegment<T>(Typed, start, Length);
+        T[] Typed => start >= 0 ? (T[])storage :
             throw new NotSupportedException("A projected span needs lowered value access, not a typed array or ref.");
         public static bool operator ==(Span<T> a, Span<T> b) =>
-            ReferenceEquals(a.array, b.array) && a.Length == b.Length &&
+            ReferenceEquals(a.Backing, b.Backing) && a.Length == b.Length &&
             (a.start == b.start || ((a.start ^ b.start) < 0 && a.ByteOffset == b.ByteOffset));
         public static bool operator !=(Span<T> a, Span<T> b) => !(a == b);
         public override bool Equals(object obj) => throw new NotSupportedException();
         public override int GetHashCode() => throw new NotSupportedException();
-        public Span(T[] a) { array = a; start = 0; Length = a == null ? 0 : a.Length; }
+        public Span(T[] a) { storage = a; start = 0; Length = a == null ? 0 : a.Length; }
         public Span(T[] a, int start, int length)
         {
             var segment = a == null && start == 0 && length == 0 ? default : new ArraySegment<T>(a, start, length);
-            array = segment.Array;
+            storage = segment.Array;
             this.start = segment.Offset;
             Length = segment.Count;
         }
@@ -55,7 +58,7 @@ namespace System
         public void Clear()
         {
             if (start < 0) Fill(default);
-            else if (Length != 0) Array.Clear(array, start, Length);
+            else if (Length != 0) Array.Clear(Typed, start, Length);
         }
         public void Fill(T value)
         {
@@ -79,9 +82,9 @@ namespace System
             if (Length > destination.Length) throw new ArgumentException();
             if (Length == 0) return;
             if (start >= 0 && destination.start >= 0)
-                Array.Copy(array, start, destination.array, destination.start, Length);
+                Array.Copy(Typed, start, destination.Typed, destination.start, Length);
             else
-                Buffer.BlockCopy(array, ByteOffset, destination.array, destination.ByteOffset, checked(Length * Width));
+                CopyProjected(destination);
         }
         public bool TryCopyTo(Span<T> destination)
         {
@@ -101,7 +104,7 @@ namespace System
         public Span<T> Slice(int start, int count)
         {
             if ((uint)start > (uint)Length || (uint)count > (uint)(Length - start)) throw new ArgumentOutOfRangeException();
-            return new Span<T>(array, this.start >= 0 ? this.start + start : ~checked(ByteOffset + start * Width), count);
+            return new Span<T>(storage, this.start >= 0 ? this.start + start : ~checked(ByteOffset + start * Width), count);
         }
         public T[] ToArray()
         {
