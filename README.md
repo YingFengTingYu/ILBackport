@@ -6,7 +6,7 @@ ILBackport 在构建时改写 .NET 程序集的 IL，让旧版 CLR 执行受支�
 
 包内另附实验性的 WP7.1 命令行工具和运行库。需要自行提供手机 SDK 引用程序集。自动构建目标仍为 `net35`。详见[包内说明](build/README.md)。
 
-当前源码的本地包版本为 `0.1.0-preview.19`。它在桌面默认保留受支持的指针、`fixed` 和 `stackalloc`。用 `<ILBackportAllowUnsafe>false</ILBackportAllowUnsafe>` 选择托管转换。WP7 强制使用托管模式。以下公开包示例仍使用已发布的 `preview.2`。
+当前源码的本地包版本为 `0.1.0-preview.20`。它在桌面默认保留受支持的指针、`fixed` 和 `stackalloc`。用 `<ILBackportAllowUnsafe>false</ILBackportAllowUnsafe>` 选择托管转换。WP7 强制使用托管模式。以下公开包示例仍使用已发布的 `preview.2`。
 
 本地版支持为只读单值快照生成结构体字节写入方法。转换器能沿泛型方法调用识别具体类型，处理嵌套字段、枚举、非零填充和显式重叠的数值字段。部分带填充的泛型结构体会生成独立的具体类型，影响对外签名。跨程序集配置、布局变化和限制见[托管快照说明](build/README.md#managed-scalar-snapshots)。
 

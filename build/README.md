@@ -13,7 +13,7 @@ Run `dotnet new classlib -n Scores -f net10.0`. Add the following inside the `Pr
   <ILBackportTarget>net35</ILBackportTarget>
 </PropertyGroup>
 <ItemGroup>
-  <PackageReference Include="ILBackport.Build" Version="0.1.0-preview.19" PrivateAssets="all" />
+  <PackageReference Include="ILBackport.Build" Version="0.1.0-preview.20" PrivateAssets="all" />
 </ItemGroup>
 ```
 
@@ -137,9 +137,11 @@ In a strict managed profile, select both the methods that call `MemoryMarshal.As
 
 Supported elements are the signed and unsigned 8, 16, 32 and 64 bit integers, Single and Double. A view retains the original array and an absolute byte offset. Slices, overlapping copies and unaligned stores share the same bytes. The converter checks index bounds before the right hand side runs. Writes remain visible if a later operation throws. Primitive value access uses a reusable one-element buffer per thread and type when the storage has a different element type.
 
-To include a record made of consecutive bytes, add its full type name to `ManagedPackedRecords` in the same profile. For example, a structure with three writable byte fields can be viewed as a byte span, and an unaligned byte slice can be viewed as a span of those structures. Incomplete trailing bytes stay outside the view. Slices and copies preserve surrounding fields.
+To include a numeric record, add its full type name to `ManagedPackedRecords` in the profile for the assembly defining it. A model library can export the record without selecting any methods. Convert it first, then list the converted library in the consuming profile's `References` and select the view methods in `ManagedPrimitiveViews`. The converter checks the imported layout and requires the generated `ILBackport.IPackedRecord` contract. Unaligned slices can span multiple original elements. Incomplete trailing bytes stay outside the view.
 
-The converter verifies a local, non-generic, sequential value type with 1 to 64 writable byte fields. It rejects padding, static constructors, explicit layouts and marshalled fields. It emits an explicit `ILBackport.IPackedRecord` implementation to read and write the fields. The fields keep their original visibility and offsets. The interface is visible through reflection. Whole-record and individual byte field access are supported. Treat this contract separately from read-only `ManagedScalarSnapshots`.
+Records must be non-generic value types of 1 to 64 bytes with sequential or explicit layout and at least one writable field. All instance fields must be writable numeric primitives from the list above. Overlapping source fields, static constructors, reference fields, byref-like records and explicit field marshalling are rejected. The runtime checks the record size. Whole-record transfers preserve padding and floating-point bit patterns, including signaling NaNs on CLR 2 x86. Individual field reads, writes and supported local references use byte offsets.
+
+The contract, layout and generated fields are visible through reflection. Where needed the converter fixes the offsets using explicit layout, names padding with private byte fields and adds private integer aliases for floating-point storage. These extra fields are marked nonserialized. Check reflection-based code and default value equality before opting in. Keep read-only `ManagedScalarSnapshots` separate.
 
 The converter follows typed loads, stores, duplicates and single-definition reference locals. A forward branch may compute the value to store if every incoming path carries the same evaluated address at the same stack depth. A return of that reference, a byref call or a join of different addresses fails conversion. Check every consumer, including callbacks in other assemblies. A raw indexer or typed array request on a projected segment throws `NotSupportedException`. This mode does not provide arbitrary record reinterpretation, atomic access or a native pointer.
 
