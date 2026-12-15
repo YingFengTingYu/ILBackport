@@ -37,7 +37,6 @@ namespace ILBackport
         public static ValueTuple<double, double> SinCos(double angle) =>
             new ValueTuple<double, double>(Math.Sin(angle), Math.Cos(angle));
         public static Half UInt16BitsToHalf(ushort value) => new Half(value);
-#if !WP7
         public static string Join<T>(char separator, IEnumerable<T> values)
         {
             if (values == null) throw new ArgumentNullException(nameof(values));
@@ -51,6 +50,10 @@ namespace ILBackport
             }
             return text.ToString();
         }
+        public static ReadOnlySpan<char> StringView(string value) => MemoryExtensions.AsSpan(value);
+        public static bool IsIOS() => false;
+        public static bool IsBrowser() => false;
+#if !WP7
         public static bool TryParse(ReadOnlySpan<char> text, out int value) => int.TryParse(text.ToString(), out value);
         public static NumberFormatInfo NumberFormat(CultureInfo culture)
         {
@@ -61,14 +64,15 @@ namespace ILBackport
                 return culture.IsReadOnly ? NumberFormatInfo.ReadOnly(specific) : specific;
             }
         }
-        public static ReadOnlySpan<char> StringView(string value) => MemoryExtensions.AsSpan(value);
         public static string AppendChar(ReadOnlySpan<char> prefix, ref char last) => prefix.ToString() + last;
+#endif
         public static int GetBytes(System.Text.Encoding encoding, ReadOnlySpan<char> source, Span<byte> destination)
         {
             var data = encoding.GetBytes(source.ToString());
             new Span<byte>(data).CopyTo(destination);
             return data.Length;
         }
+#if !WP7
         public static int EnsureListCapacity<T>(List<T> list, int capacity)
         {
             if (list == null) throw new NullReferenceException();
@@ -112,8 +116,6 @@ namespace ILBackport
             return (long)(value % n);
         }
         public static bool IsWindows() => Environment.OSVersion.Platform == PlatformID.Win32NT;
-        public static bool IsIOS() => false;
-        public static bool IsBrowser() => false;
         public static int MaxArrayLength => 0x7fffffc7;
         public static void Move(string source, string destination, bool overwrite)
         {

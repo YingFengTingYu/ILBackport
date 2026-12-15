@@ -13,7 +13,7 @@ Run `dotnet new classlib -n Scores -f net10.0`. Add the following inside the `Pr
   <ILBackportTarget>net35</ILBackportTarget>
 </PropertyGroup>
 <ItemGroup>
-  <PackageReference Include="ILBackport.Build" Version="0.1.0-preview.12" PrivateAssets="all" />
+  <PackageReference Include="ILBackport.Build" Version="0.1.0-preview.13" PrivateAssets="all" />
 </ItemGroup>
 ```
 
@@ -87,6 +87,10 @@ dotnet "$package/tools/net10.0/ILBackport.dll" $inputDll $output $phoneRefs $pho
 ```
 
 Supply a JSON profile in place of `wp7` to opt into dependency mappings. The phone folder contains the array-backed compatibility runtime, restricted PNG and Zstandard decoders and unsigned subsets of SharpZipLib, StbImageSharp and StbTrueTypeSharp. These subsets do not implement the full upstream APIs. Pointer conversion requires explicit profiles and a compatible caller and callee. Verify application behavior on the intended runtime. Include the runtime license and the notices from `tools/wp7` when redistributing.
+
+For WP7 and managed net35, `"LowerInlineIndexes": true` in a strict producer profile changes the binary interface of supported inline arrays. A forwarding method `Span<int> Edit()` becomes `int Edit(int index)` and `void Edit(int index, int value)`. Read-only views have only a getter. Both access the original fields with bounds checks. Compile callers against the new signatures or convert them with the producer in `References`. Converted callers can use single-assignment local views, simple indexing, lengths, empty checks and simple slices. Escaping views are rejected. See `SpanReturns` for the retained getters.
+
+WP7 has no desktop Trace listeners. To send single-string messages to the debugger, explicitly map `System.Void System.Diagnostics.Trace::TraceError(System.String)` to `System.Void ILBackport.PhoneDiagnostics::TraceError(System.String)` in `RedirectCalls`. The same mapping is available for `TraceWarning`.
 
 ## License
 

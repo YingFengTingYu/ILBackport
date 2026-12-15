@@ -1,8 +1,8 @@
-param([string]$Out, [string[]]$Assemblies)
+param([string]$Out, [string[]]$Assemblies, [string]$Cecil="$PSScriptRoot/src/bin/Release/net10.0/Mono.Cecil.dll")
 # Rebind only disposable copies extracted from a verified WP7.1 package.
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
-Add-Type -Path (Resolve-Path "$PSScriptRoot/src/bin/Release/net10.0/Mono.Cecil.dll")
+Add-Type -Path (Resolve-Path $Cecil)
 $fx = "$env:WINDIR\Microsoft.NET\Framework\v2.0.50727"
 $ref = "$([Environment]::GetFolderPath('ProgramFilesX86'))\Reference Assemblies\Microsoft\Framework\v3.5"
 $owners = @{}

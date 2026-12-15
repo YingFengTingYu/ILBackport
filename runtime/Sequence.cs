@@ -31,10 +31,19 @@ namespace ILBackport
         }
         void Check(int i) { if ((uint)i >= (uint)Count) throw new ArgumentOutOfRangeException(); }
         internal Span<T> View() => new Span<T>(items, 0, Count);
+        public int EnsureCapacity(int capacity)
+        {
+            if (capacity < 0) throw new ArgumentOutOfRangeException(nameof(capacity));
+            if (capacity > Capacity)
+            {
+                int size = Capacity == 0 ? 4 : (int)Math.Min(int.MaxValue, (long)Capacity * 2);
+                Capacity = Math.Max(capacity, size);
+            }
+            return Capacity;
+        }
         internal void Resize(int n)
         {
-            if (n < 0) throw new ArgumentOutOfRangeException();
-            if (n > Capacity) Capacity = Math.Max(n, Math.Max(Capacity * 2, 4));
+            EnsureCapacity(n);
             if (n < Count) Array.Clear(items, n, Count - n);
             Count = n;
             version++;
@@ -140,6 +149,17 @@ namespace ILBackport
         public void Reverse() { Array.Reverse(items, 0, Count); version++; }
         public void Sort() { Array.Sort(items, 0, Count); version++; }
         public void Sort(IComparer<T> comparer) { Array.Sort(items, 0, Count, comparer); version++; }
+        public void Sort(Comparison<T> comparison)
+        {
+            if (comparison == null) throw new ArgumentNullException(nameof(comparison));
+            Sort(new ComparisonAdapter(comparison));
+        }
+        sealed class ComparisonAdapter : IComparer<T>
+        {
+            readonly Comparison<T> comparison;
+            public ComparisonAdapter(Comparison<T> comparison) { this.comparison = comparison; }
+            public int Compare(T x, T y) => comparison(x, y);
+        }
         public Enumerator GetEnumerator() => new Enumerator(this);
         IEnumerator<T> IEnumerable<T>.GetEnumerator() => GetEnumerator();
         IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
@@ -158,6 +178,17 @@ namespace ILBackport
             }
             public void Reset() { index = -1; }
             public void Dispose() { }
+        }
+    }
+    public static partial class Library
+    {
+        public static T[] FindAll<T>(T[] array, Predicate<T> match)
+        {
+            if (array == null) throw new ArgumentNullException(nameof(array));
+            if (match == null) throw new ArgumentNullException(nameof(match));
+            var results = new List<T>();
+            foreach (T item in array) if (match(item)) results.Add(item);
+            return results.ToArray();
         }
     }
 }

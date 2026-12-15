@@ -319,12 +319,14 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
             string? helper = (type, name) switch
             {
                 ("System.Runtime.CompilerServices.RuntimeHelpers", "AllocateTypeAssociatedMemory") when profile.Target == "net35" && target.AllowUnsafe => name,
-                ("System.String", "op_Implicit") when profile.Target == "net35" => "StringView",
+                ("System.String", "op_Implicit") when !profile.Standard => "StringView",
                 ("System.Random", "get_Shared") when profile.Target == "net35" => "SharedRandom",
-                ("System.Random", "NextInt64") or ("System.Text.Encoding", "GetBytes") or
+                ("System.Text.Encoding", "GetBytes") or ("System.OperatingSystem", "IsIOS" or "IsBrowser")
+                    when !profile.Standard => name,
+                ("System.Random", "NextInt64") or
                 ("System.Delegate", "EnumerateInvocationList") or
                 ("System.IO.File", "WriteAllBytesAsync") or
-                ("System.OperatingSystem", "IsWindows" or "IsIOS" or "IsBrowser") or
+                ("System.OperatingSystem", "IsWindows") or
                 ("System.IO.File", "Move") or ("System.Linq.Enumerable", "DistinctBy")
                     when profile.Target == "net35" => name,
                 ("System.Array", "get_MaxLength") when profile.Target == "net35" => "get_MaxArrayLength",
@@ -403,6 +405,7 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
                 ("System.Single" or "System.Double", "IsFinite") => name,
                 ("System.Environment", "get_CurrentManagedThreadId") => name,
                 ("System.Array", "Fill" or "Empty" or "Sort" or "Reverse" or "ConvertAll") => name,
+                ("System.Array", "FindAll") when profile.Target == "wp7" => name,
                 ("System.BitConverter", "DoubleToUInt64Bits") => name,
                 ("System.Double", "TryParse") => name,
                 ("System.MemoryExtensions", "AsSpan") when def.Parameters.Count == 2 && def.Parameters[1].ParameterType.FullName == "System.Range" => name,
