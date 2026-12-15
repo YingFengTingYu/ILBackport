@@ -13,7 +13,7 @@ Run `dotnet new classlib -n Scores -f net10.0`. Add the following inside the `Pr
   <ILBackportTarget>net35</ILBackportTarget>
 </PropertyGroup>
 <ItemGroup>
-  <PackageReference Include="ILBackport.Build" Version="0.1.0-preview.7" PrivateAssets="all" />
+  <PackageReference Include="ILBackport.Build" Version="0.1.0-preview.8" PrivateAssets="all" />
 </ItemGroup>
 ```
 
@@ -40,7 +40,7 @@ Reference the converted `Scores.dll` and `Legacy.dll` in a .NET Framework 3.5 ap
 
 This preview preserves supported pointer and stack allocation instructions by default for trusted desktop inputs. Use `<ILBackportAllowUnsafe>false</ILBackportAllowUnsafe>` to request managed conversion. The equivalent JSON profile option is `"AllowUnsafe": false`. The build property takes precedence. Use one mode throughout a project graph. MSBuild selects the corresponding `Legacy.dll`. A change of mode invalidates the cached conversion.
 
-The native runtime represents external storage with a pointer and an element count. Array slices keep their managed owner and offset. Existing `fixed` blocks pin the array when needed. The caller must keep native allocations alive. A raw pointer obtained from a managed reference without a pin remains unsafe. Native imports and indirect calls still require a separate desktop interop profile. Windows Phone and explicit managed address conversions always require safe mode.
+The native runtime represents external storage with a pointer and an element count. Array slices keep their managed owner and offset. Existing `fixed` blocks pin the array when needed. The caller must keep native allocations alive. A raw pointer obtained from a managed reference without a pin remains unsafe. Static managed function pointers with supported scalar or pointer signatures are allowed on unsafe net35. Native imports and unmanaged stdcall still require a separate desktop interop profile. Windows Phone and explicit managed address conversions always require safe mode.
 
 ## Dependencies and diagnostics
 

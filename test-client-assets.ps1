@@ -55,6 +55,19 @@ try {
 
     Invoke-ClientBuild ($flags + $refs + @("/out:$modern/Textures.exe",'tests/native/TextureHost.cs'))
     Copy-Item "$modern/JsonTitle.runtimeconfig.json" "$modern/Textures.runtimeconfig.json"
+    Invoke-ClientBuild ($flags + $refs + @("/r:$modern/WindEngine.dll","/out:$modern/InlineClient.exe",'tests/native/InlineClient.cs'))
+    Copy-Item "$modern/JsonTitle.runtimeconfig.json" "$modern/InlineClient.runtimeconfig.json"
+    Invoke-ClientBuild @("$modern/InlineClient.exe",'10')
+    '{"Target":"net35","References":["WindEngine"]}' | Set-Content "$dest/view.json"
+    Invoke-ClientBuild @($tool,"$modern/InlineClient.exe",$dest,$fx,$ref,"$dest/view.json")
+    Invoke-ClientBuild ($flags + $refs + @('/define:ESCAPE','/target:library',"/r:$modern/WindEngine.dll",
+        "/out:$modern/Escape.dll",'tests/native/InlineClient.cs'))
+    dotnet $tool "$modern/Escape.dll" $dest $fx $ref "$dest/view.json" *> "$root/escape.log"
+    if (!$LASTEXITCODE -or (Test-Path "$dest/Escape.dll") -or
+        !(Select-String -LiteralPath "$root/escape.log" -SimpleMatch 'Unsupported exported inline view')) {
+        throw 'Expected an escaping inline view to fail conversion'
+    }
+    'class ViewRunner { static int Main(string[] args) => InlineClient.Main(args); }' | Set-Content "$root/ViewRunner.cs"
     Invoke-ClientBuild @("$modern/Textures.exe","$modern/WindEngine.dll","$root/reference.tex",'10')
     $game = Get-Content flipside/net35.json -Raw | ConvertFrom-Json -AsHashtable
     $game.Remove('Exclude')
@@ -70,6 +83,10 @@ try {
     Invoke-ClientBuild @($tool,"$modern/JsonTitle.exe",$dest,$fx,$ref,"$dest/probe.json")
     'class Runner { static int Main(string[] args) => JsonTitle.Main(args); }' | Set-Content "$root/Runner.cs"
     foreach ($arch in 'x86','x64') {
+        Invoke-ClientBuild ($flags + @("/platform:$arch","/r:$fx/mscorlib.dll","/r:$dest/InlineClient.exe",
+            "/out:$dest/View-$arch.exe","$root/ViewRunner.cs"))
+        & "$dest/View-$arch.exe" 2
+        if ($LASTEXITCODE) { throw "Inline view mismatch on $arch" }
         Invoke-ClientBuild ($flags + @("/platform:$arch","/r:$fx/mscorlib.dll","/r:$fx/System.dll",
             "/out:$dest/Textures-$arch.exe",'tests/native/TextureHost.cs'))
         & "$dest/Textures-$arch.exe" "$dest/WindEngine.dll" "$root/$arch.tex" 2

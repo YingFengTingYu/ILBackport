@@ -325,6 +325,7 @@ static partial class InlineArrays
             foreach (var field in fields) field.IsPublic = true;
         }
         FrameworkBuffers(module, buffers);
+        ImportViews(module, profile, target);
         var details = module.GetType("<PrivateImplementationDetails>");
         if (profile.NativeInlineBorrows.Length != 0 && details == null)
             throw new InvalidDataException("Missing compiler inline-array helpers");
@@ -353,7 +354,12 @@ static partial class InlineArrays
                     body[2].Operand is GenericInstanceMethod wrapper && helpers.Contains(wrapper.ElementMethod) &&
                     wrapper.Name is "InlineArrayAsSpan" or "InlineArrayAsReadOnlySpan" &&
                     wrapper.GenericArguments[0] == owner && wrapper.GenericArguments[1].FullName == fields[0].FieldType.FullName &&
-                    body[3].OpCode == OpCodes.Ret) wrappers.Add(m, (fields.Length, wrapper));
+                    body[3].OpCode == OpCodes.Ret)
+                {
+                    wrappers.Add(m, (fields.Length, wrapper));
+                    if (profile.Target == "net35" && profile.ExportInlineArrays.Contains(owner.FullName))
+                        ExportView(m, wrapper, fields);
+                }
             }
         }
         if (wrappers.Count != 0)
@@ -389,12 +395,8 @@ static partial class InlineArrays
                 target.Assemblies[source.Name].MainModule.GetType(actual.FullName) is
                     { IsPublic: true, IsValueType: true, HasGenericParameters: false, IsSequentialLayout: true } exported)
             {
-                var exportedFields = exported.Fields.Where(f => !f.IsStatic).ToArray();
                 var element = spec.GenericArguments[1];
-                string scope = target.Owners.GetValueOrDefault(element.FullName)?.Name ?? element.Scope.Name;
-                if (exportedFields.Length > 1 && exportedFields.Select((f, n) => f.IsPublic && f.FieldType.FullName == element.FullName &&
-                    (f.FieldType.Scope == exported.Module ? source.Name : f.FieldType.Scope.Name) == scope &&
-                    (n == 0 || f.Name == "<Element>" + n)).All(match => match))
+                if (ExportedLayout(exported, element, target, out var exportedFields))
                 {
                     if (spec.Name.Contains("Span") && !FoldIndex(method, i, exportedFields.Length, out call))
                     {
