@@ -17,6 +17,48 @@ public class Holder
 
 public static class LocalViews
 {
+    [InlineArray(3)]
+    private struct Scratch
+    {
+        int first;
+        [System.Diagnostics.CodeAnalysis.UnscopedRef]
+        public Span<int> Borrow() => this;
+    }
+
+    static void Write(int i, Span<int> view)
+    {
+        view[1] = i;
+        if (i < 0) throw new ArgumentException();
+#if UNKNOWN
+        Observe(view);
+#endif
+    }
+
+#if UNKNOWN
+    static void Observe(Span<int> span) { GC.Collect(); }
+#endif
+
+    public static int Loop(int count)
+    {
+        var buffer = new Scratch();
+        buffer[0] = 8;
+        int sum = 0;
+        for (int i = 0; i < count; ++i)
+        {
+            Write(i, buffer.Borrow());
+            sum += buffer[0] + buffer[1];
+        }
+        if (count < 0) Write(count, buffer.Borrow());
+        return sum;
+    }
+
+    public static int Literals(int index)
+    {
+        Span<int> values = [23, -9, 42];
+        values[1] = values[0] + 7;
+        return values[index];
+    }
+
     public static int Run(int index)
     {
         if (index < 0) return 77;

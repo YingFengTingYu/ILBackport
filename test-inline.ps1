@@ -9,7 +9,7 @@ try {
     $tool = 'src/bin/Release/net10.0/ILBackport.dll'
     $csc = "$env:ProgramFiles/dotnet/sdk/$(dotnet --version)/Roslyn/bincore/csc.dll"
     $flags = @($csc,'/nologo','/nostdlib','/noconfig','/optimize+','/unsafe-')
-    foreach ($name in 'Local','Escape') {
+    foreach ($name in 'Local','Escape','Unknown') {
         dotnet @flags /target:library "/define:$($name.ToUpperInvariant())" "/r:$modern/System.Runtime.dll" "/out:$root/$name.dll" tests/addresses/Inline.cs
         if ($LASTEXITCODE) { throw 'compile' }
     }
@@ -20,6 +20,18 @@ try {
         $target = 'net35'
         if ($mode -eq 'wp7') { $target = 'wp7'; $fx = $ref = $PhoneRefs }
         & ./convert.ps1 "$root/Local.dll" $dest $target -AllowUnsafe:($mode -eq 'native') -PhoneRefs $PhoneRefs
+        Add-Type -Path src/bin/Release/net10.0/Mono.Cecil.dll
+        $module = [Mono.Cecil.ModuleDefinition]::ReadModule("$dest/Local.dll")
+        try {
+            foreach ($method in $module.GetType('LocalViews').Methods | Where-Object Name -in 'Run','Loop','Literals') {
+                $il = $method.Body.Instructions -join "`n"
+                if ($mode -eq 'native') {
+                    if ($il -notmatch 'conv\.u' -or $il -notmatch 'System.Void\*,System.Int32' -or $il -match 'RentInline') { throw "No native view $method" }
+                } elseif ($il -notmatch 'RentInline' -or $il -notmatch 'ReturnInline' -or $method.Body.ExceptionHandlers.Count -ne 1) {
+                    throw "No protected rental $method"
+                }
+            }
+        } finally { $module.Dispose() }
         if ($mode -ne 'wp7') {
             foreach ($arch in 'x86','x64') {
                 dotnet @flags "/platform:$arch" "/r:$fx/mscorlib.dll" "/r:$dest/Local.dll" "/out:$dest/$arch.exe" tests/addresses/InlineHost.cs
@@ -34,6 +46,10 @@ try {
         dotnet $tool "$root/Escape.dll" $dest $fx $ref $target "--allow-unsafe=$($mode -eq 'native')"
         if (!$LASTEXITCODE -or !(Select-String -SimpleMatch 'Unsupported InlineArrayAsSpan in Escape' "$dest/Escape.dll.report.json")) {
             throw "Unexpected success or wrong failure on field escape ($mode)"
+        }
+        dotnet $tool "$root/Unknown.dll" $dest $fx $ref $target "--allow-unsafe=$($mode -eq 'native')"
+        if (!$LASTEXITCODE -or !(Select-String -SimpleMatch 'Unsupported InlineArrayAsSpan in Borrow' "$dest/Unknown.dll.report.json")) {
+            throw "Unexpected success or wrong failure on unproven writer ($mode)"
         }
     }
 } finally { Pop-Location }

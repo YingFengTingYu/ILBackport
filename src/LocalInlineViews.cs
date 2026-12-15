@@ -22,24 +22,27 @@ static partial class InlineArrays
             get.DeclaringType.FullName == span.FullName && get.Parameters.Count == 1 &&
             get.Parameters[0].ParameterType.MetadataType == MetadataType.Int32;
         int count = 0;
+        bool Read(Instruction i) => !HasOtherEntry(body, i) && i.OpCode.Code ==
+            (element.MetadataType == MetadataType.Byte ? Code.Ldind_U1 : Code.Ldind_I4);
+        bool Index(Instruction i) => SimpleLoad(i) && !HasOtherEntry(body, i) &&
+            Item(i.Next) && !HasOtherEntry(body, i.Next);
         foreach (var load in body.Instructions.Where(i => i != store && Local(i) == Local(store)))
         {
-            if (load.OpCode.Code is not (Code.Ldloca or Code.Ldloca_S) || !SimpleLoad(load.Next) ||
-                !Item(load.Next.Next)) return false;
+            if (load.OpCode.Code is not (Code.Ldloca or Code.Ldloca_S) || !Index(load.Next)) return false;
             count++;
             var p = load.Next.Next.Next;
-            if (p.OpCode.Code is >= Code.Ldind_I1 and <= Code.Ldind_R8) continue;
+            if (Read(p)) continue;
             // Evaluate a small scalar RHS. Do not allow dup, stloc, jumps or
             // calls that could capture the address underneath the operands.
             int depth = 0;
             for (; p != null; p = p.Next)
             {
-                if (p.OpCode.Code is >= Code.Stind_I1 and <= Code.Stind_R8 && depth == 1) break;
+                if (HasOtherEntry(body, p)) return false;
+                if (depth == 1 && p.OpCode.Code == (element.MetadataType == MetadataType.Byte ? Code.Stind_I1 : Code.Stind_I4)) break;
                 if (SimpleLoad(p)) { depth++; continue; }
                 if (p.OpCode.Code is Code.Ldloca or Code.Ldloca_S &&
                     body.Variables[Local(p)].VariableType.FullName == span.FullName &&
-                    SimpleLoad(p.Next) && Item(p.Next.Next) &&
-                    p.Next.Next.Next.OpCode.Code is >= Code.Ldind_I1 and <= Code.Ldind_R8)
+                    Index(p.Next) && Read(p.Next.Next.Next))
                 {
                     depth++;
                     p = p.Next.Next.Next;
@@ -55,6 +58,10 @@ static partial class InlineArrays
         return count > 1;
     }
 
+    static bool Eligible(MethodDefinition method) => !method.IsConstructor && method.Body.InitLocals &&
+        !method.Body.HasExceptionHandlers && !method.ReturnType.IsByReference && !method.ReturnType.IsPointer &&
+        !method.Body.Instructions.Any(i => i.OpCode.Code is Code.Jmp or Code.Tail);
+
     static void LowerLocalViews(ModuleDefinition module, Target target, MethodDefinition[] helpers,
         Dictionary<TypeDefinition, FieldDefinition[]> buffers)
     {
@@ -64,9 +71,7 @@ static partial class InlineArrays
             var calls = body.Instructions.Where(i => i.OpCode == OpCodes.Call &&
                 i.Operand is GenericInstanceMethod { Name: "InlineArrayAsSpan" } spec &&
                 helpers.Contains(spec.ElementMethod)).ToArray();
-            if (calls.Length == 0 || !body.InitLocals || body.HasExceptionHandlers ||
-                method.ReturnType.IsByReference || method.ReturnType.IsPointer ||
-                body.Instructions.Any(i => i.OpCode.Code is Code.Jmp or Code.Tail)) continue;
+            if (calls.Length == 0 || !Eligible(method)) continue;
             var il = body.GetILProcessor();
             var rentals = new List<(VariableDefinition Slot, GenericInstanceMethod Release)>();
             foreach (var call in calls)
@@ -78,15 +83,37 @@ static partial class InlineArrays
                 var definition = owner.GetElementType() as TypeDefinition ?? module.GetType(owner.GetElementType().FullName);
                 if (definition == null || !definition.IsSequentialLayout || definition.HasLayoutInfo ||
                     !buffers.TryGetValue(definition, out var fields) ||
-                    element.MetadataType is not (MetadataType.Byte or MetadataType.Int32) ||
-                    (owner is GenericInstanceType g ? g.GenericArguments[0] : fields[0].FieldType).FullName != element.FullName ||
+                    (owner is GenericInstanceType g
+                        ? g.GenericArguments.Count != 1 || fields[0].FieldType is not GenericParameter { Position: 0, Type: GenericParameterType.Type } ||
+                          g.GenericArguments[0].FullName != element.FullName
+                        : fields[0].FieldType.FullName != element.FullName) ||
                     Rewriter.Constant(call.Previous) != fields.Length ||
                     local.OpCode.Code is not (Code.Ldloca or Code.Ldloca_S) ||
                     body.Variables[Local(local)].VariableType.FullName != owner.FullName ||
-                    HasOtherEntry(body, call) || HasOtherEntry(body, call.Previous) ||
-                    !Confined(body, call.Next, element)) continue;
-                var view = (GenericInstanceType)body.Variables[Local(call.Next)].VariableType;
+                    HasOtherEntry(body, call) || HasOtherEntry(body, call.Previous) || HasOtherEntry(body, call.Next)) continue;
+                GenericInstanceType? writerView = null;
+                bool writer = owner is TypeDefinition && fields.Length <= 32 && PlainValue(element) &&
+                    Writer(call.Next, element, out writerView);
+                if (!writer && (element.MetadataType is not (MetadataType.Byte or MetadataType.Int32) ||
+                    !Confined(body, call.Next, element))) continue;
+                var view = writerView ?? (GenericInstanceType)body.Variables[Local(call.Next)].VariableType;
                 var ctor = new MethodReference(".ctor", module.TypeSystem.Void, view) { HasThis = true };
+                GenericInstanceMethod Bind(string name)
+                {
+                    var library = target.Assemblies["Legacy"].MainModule.GetType("ILBackport.Library");
+                    var result = new GenericInstanceMethod(module.ImportReference(library.Methods.Single(m => m.Name == name)));
+                    result.GenericArguments.Add(element);
+                    return result;
+                }
+                VariableDefinition Rental()
+                {
+                    var slot = new VariableDefinition(new ArrayType(element));
+                    body.Variables.Add(slot);
+                    rentals.Add((slot, Bind("ReturnInline")));
+                    ctor.Parameters.Add(new ParameterDefinition(new ArrayType(view.ElementType.GenericParameters[0])));
+                    ctor.Parameters.Add(new ParameterDefinition(module.TypeSystem.Int32));
+                    return slot;
+                }
                 if (target.AllowUnsafe)
                 {
                     // Only an unboxed method local can use a stack address here.
@@ -94,6 +121,8 @@ static partial class InlineArrays
                     il.InsertAfter(local, Instruction.Create(OpCodes.Conv_U));
                     ctor.Parameters.Add(new ParameterDefinition(new PointerType(module.TypeSystem.Void)));
                 }
+                else if (writer)
+                    BorrowForWriter(body, local, call.Next, fields, Rental(), Bind("RentInline"));
                 else
                 {
                     // Prove that this is the entire lifetime of the source value:
@@ -118,16 +147,7 @@ static partial class InlineArrays
                             index.Next.Next.Next.Next != uses[n + 2]) { literal = false; break; }
                     }
                     if (!literal) continue;
-                    var library = target.Assemblies["Legacy"].MainModule.GetType("ILBackport.Library");
-                    GenericInstanceMethod Bind(string name)
-                    {
-                        var result = new GenericInstanceMethod(module.ImportReference(library.Methods.Single(m => m.Name == name)));
-                        result.GenericArguments.Add(element);
-                        return result;
-                    }
-                    var slot = new VariableDefinition(new ArrayType(element));
-                    body.Variables.Add(slot);
-                    rentals.Add((slot, Bind("ReturnInline")));
+                    var slot = Rental();
                     uses[0].OpCode = OpCodes.Ldloca;
                     uses[0].Operand = slot;
                     uses[0].Next.OpCode = OpCodes.Call;
@@ -142,8 +162,6 @@ static partial class InlineArrays
                         load.Next.Next.Operand = element;
                     }
                     il.InsertAfter(local, Instruction.Create(OpCodes.Ldc_I4_0));
-                    ctor.Parameters.Add(new ParameterDefinition(new ArrayType(view.ElementType.GenericParameters[0])));
-                    ctor.Parameters.Add(new ParameterDefinition(module.TypeSystem.Int32));
                 }
                 ctor.Parameters.Add(new ParameterDefinition(module.TypeSystem.Int32));
                 call.OpCode = OpCodes.Newobj;

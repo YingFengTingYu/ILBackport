@@ -303,7 +303,8 @@ static partial class InlineArrays
         Emit(Instruction.Create(OpCodes.Newobj, ArrayConstructor(output)));
     }
 
-    public static Dictionary<TypeDefinition, string> Lower(ModuleDefinition module, Profile profile, Target target)
+    public static Dictionary<TypeDefinition, string> Lower(ModuleDefinition module, Profile profile, Target target,
+        List<string> privateForwarders)
     {
         var buffers = new Dictionary<TypeDefinition, FieldDefinition[]>();
         var blocked = new Dictionary<TypeDefinition, string>();
@@ -321,7 +322,10 @@ static partial class InlineArrays
         if (details == null) return blocked;
         var helpers = details.Methods.Where(m => m.Name.StartsWith("InlineArray", StringComparison.Ordinal)).ToArray();
         if (!profile.Standard && helpers.Length != 0)
+        {
+            InlinePrivateWriters(module, profile, helpers, buffers, privateForwarders);
             LowerLocalViews(module, target, helpers, buffers);
+        }
         // Some libraries wrap the compiler intrinsic in an instance method.
         // Inline only an explicitly omitted, exact forwarder. Every caller must
         // then pass the same index/copy checks as a direct inline-array use.

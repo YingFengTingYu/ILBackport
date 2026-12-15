@@ -137,7 +137,8 @@ var coreName = standard ? "netstandard" : "mscorlib";
 var mscorlib = target.Assemblies[coreName].Name;
 core.Name = mscorlib.Name; core.Version = mscorlib.Version; core.PublicKeyToken = mscorlib.PublicKeyToken;
 MemberSelection.RejectBodies(module, target, profile);
-var unsupported = InlineArrays.Lower(module, profile, target);
+var privateForwarders = new List<string>();
+var unsupported = InlineArrays.Lower(module, profile, target, privateForwarders);
 var consumers = new HashSet<MethodDefinition>();
 if (profile.AddressImports.Count != 0)
 {
@@ -151,6 +152,7 @@ if (profile.AddressImports.Count != 0)
     catch (InvalidDataException error) { Console.Error.WriteLine(error.Message); return 1; }
 }
 var removed = ArrayBuffers.Lower(module, target, profile, unsupported, consumers)
+    .Concat(privateForwarders)
     .Concat(MemberSelection.Apply(module, profile, target, unsupported)).Order().ToArray();
 AssociationKeys.Lower(module, target);
 if (profile.FixedCalls.Length != 0)
