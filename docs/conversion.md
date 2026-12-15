@@ -23,6 +23,8 @@ $redirect = @{
 .\convert.ps1 .\out\protocol\source\Probe.dll .\out\example35 net35 -RedirectCalls $redirect -OmitMembers @{ Probe = @('Excluded') }
 ```
 
+当精简库显式裁掉关联宿主的方法时，可用 `"OmitMembers": { "Loop": ["Attach", "disposal-only:get_Host"] }` 保留循环的空值检查、异常过滤和释放逻辑。转换器要求属性属于密封类，读取器为内部或私有成员。如果类内仍有读取，就要求自动属性具有私有写入器，宿主直接实现 `IDisposable`，且保留的代码只能写入 `null`。通过检查后，转换器用私有 `IDisposable` 字段替代属性，保留对 `Dispose()` 的直接调用和 `Action` 回调。发现仍可写入实例、引用逃逸或无法确认的用法时，转换失败。类内已无读取时按普通成员裁剪处理。完整宿主无需启用此选项。
+
 默认严格模式会在有不兼容项时返回失败，输出 `*.dll.report.json`，不写本次 DLL。已存在的旧文件不代表本次成功。`-CompatibleOnly` 才会输出通过静态检查及传递依赖检查的类型组。每个顶层类型和它的嵌套类型视为一组，计数包含 `<Module>` 和编译器生成类型。报告列出可保留类型、直接阻塞的成员或指令，以及依赖了阻塞类型的其他类型。静态检查无法覆盖反射查找、运行时布局和程序语义。
 
 若直接调用 `dotnet src/bin/Release/net10.0/ILBackport.dll`，五个参数依次为输入 DLL、已有目标运行库的输出目录、目标核心库目录、扩展引用目录和配置 JSON 或目标名。 `profiles/<目标>.json` 是 `convert.ps1` 的基础配置。`verify` 子命令接受包含目标 DLL 的目录、手机引用目录和不带扩展名的程序集名列表。

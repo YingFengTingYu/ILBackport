@@ -193,12 +193,17 @@ if (profile.AddressImports.Count != 0)
 var arrayRemoved = ArrayBuffers.Lower(module, target, profile, unsupported, consumers);
 try { privateForwarders.AddRange(ScopedStreams.Lower(module, target, profile, spanReturns)); }
 catch (InvalidDataException error) { Console.Error.WriteLine(error.Message); return 1; }
-var removed = arrayRemoved
-    .Concat(slice.RetireBufferHelpers(profile))
-    .Concat(guards.PrivateHelpersRemoved)
-    .Concat(privateForwarders)
-    .Concat(unselected)
-    .Concat(MemberSelection.Apply(module, profile, target, unsupported)).Order().ToArray();
+string[] removed;
+try
+{
+    removed = arrayRemoved
+        .Concat(slice.RetireBufferHelpers(profile))
+        .Concat(guards.PrivateHelpersRemoved)
+        .Concat(privateForwarders)
+        .Concat(unselected)
+        .Concat(MemberSelection.Apply(module, profile, target, unsupported)).Order().ToArray();
+}
+catch (InvalidDataException error) { Console.Error.WriteLine(error.Message); return 1; }
 AssociationKeys.Lower(module, target);
 if (profile.FixedCalls.Length != 0)
 {

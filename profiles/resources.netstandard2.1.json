@@ -23,7 +23,7 @@
   ],
   "OmitMembers": {
     "WindEngine.App.AppLoop": [
-      "get_Application",
+      "disposal-only:get_Application",
       "Attach"
     ],
     "WindEngine.Compatibility.BclCompat": [

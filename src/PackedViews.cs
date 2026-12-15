@@ -125,7 +125,7 @@ sealed partial class Rewriter
         }
     }
 
-    static bool OtherEntry(MethodBody body, Instruction use) =>
+    internal static bool OtherEntry(MethodBody body, Instruction use) =>
         body.Instructions.Any(i => i.Operand == use || i.Operand is Instruction[] labels && labels.Contains(use)) ||
         body.ExceptionHandlers.Any(h => h.TryStart == use || h.TryEnd == use || h.HandlerStart == use ||
             h.HandlerEnd == use || h.FilterStart == use);
