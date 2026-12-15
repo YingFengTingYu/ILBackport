@@ -13,7 +13,7 @@ Run `dotnet new classlib -n Scores -f net10.0`. Add the following inside the `Pr
   <ILBackportTarget>net35</ILBackportTarget>
 </PropertyGroup>
 <ItemGroup>
-  <PackageReference Include="ILBackport.Build" Version="0.1.0-preview.17" PrivateAssets="all" />
+  <PackageReference Include="ILBackport.Build" Version="0.1.0-preview.18" PrivateAssets="all" />
 </ItemGroup>
 ```
 
@@ -122,6 +122,22 @@ Check `GeneratedScalarRecords` in each conversion report. For fixed records the 
 Sequential generic data records need value constraints. Dense instantiations keep their generic type. A padded local instantiation such as `Packet<int>` gets a distinct fixed type. `ScalarSpecializations` maps each closed name to the generated type. This changes type identity and any affected signatures. Recompile external callers against the converted output. Avoid relying on reflection, serialization by type name or open generic construction of the original type. The converter rebinds local fields, arrays, accessors, constructors and generic calls. It rejects open uses outside the template and templates with static state, interfaces, nested types or unsupported methods. Check the conversion report before exposing these records through an external ABI.
 
 Reference fields, native addresses and overlaps involving nested records, enums, Boolean or Char fail conversion. A late-bound type without a writer throws `NotSupportedException`. A consumer compiled directly against the managed runtime can implement `ILBackport.IScalarSnapshot.WriteScalar(byte[] destination, int offset)`. Return the end offset on both calls, measure only when the array is null, and write in native byte order otherwise. The consumer is responsible for this custom byte contract.
+
+### Shared numeric views
+
+In a strict managed profile, select both the methods that call `MemoryMarshal.AsBytes` or `Cast` and the methods that index the projected span. Use a full method signature to select a single overload.
+
+```json
+{
+  "Target": "net35",
+  "AllowUnsafe": false,
+  "ManagedPrimitiveViews": ["Pixels::Read", "Pixels::Swap"]
+}
+```
+
+Supported elements are the signed and unsigned 8, 16, 32 and 64 bit integers, Single and Double. A view retains the original array and an absolute byte offset. Slices, overlapping copies and unaligned stores share the same bytes. The converter checks index bounds before the right hand side runs. Writes remain visible if a later operation throws. Primitive value access uses a reusable one-element buffer per thread and type when the storage has a different element type.
+
+The converter follows typed loads, stores, duplicates and single-definition reference locals. It rejects unproven references including returns, byref calls and control flow joins on the evaluation stack. The profile is an explicit contract across method boundaries. Check every consumer, including callbacks in other assemblies. A raw indexer or typed array request on a projected segment throws `NotSupportedException`. This mode does not provide arbitrary record reinterpretation, atomic access or a native pointer.
 
 For array-backed profiles, `CopyCasts` and `WriteBackCasts` select methods by qualified name. Only opt in when a temporary copy is valid. Snapshots do not see subsequent mutations. Writable projections commit on normal completion of a recognized synchronous use. Do not select an escaping or concurrently accessed view or depend on partial writes after an exception. The NLayer 3.0 profile targets the net8.0 assembly, which you supply separately.
 
