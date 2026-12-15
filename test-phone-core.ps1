@@ -1,0 +1,91 @@
+param([Parameter(Mandatory)][string]$Core, [string]$PhoneRefs="$PSScriptRoot/out/sdk/refs",[string]$Feed="$PSScriptRoot/out/feed")
+$ErrorActionPreference='Stop'
+Set-StrictMode -Version Latest
+Push-Location $PSScriptRoot
+try {
+    $version=([xml](Get-Content build/ILBackport.Build.csproj -Raw)).Project.PropertyGroup.Version
+    $root=(New-Item -Type Directory "out/phone-core-$([guid]::NewGuid())").FullName
+    "Evidence $root"
+    $cache=if($env:NUGET_PACKAGES){$env:NUGET_PACKAGES}else{"$HOME/.nuget/packages"}
+    [IO.Compression.ZipFile]::ExtractToDirectory("$Feed/ILBackport.Build.$version.nupkg","$root/pkg")
+    $tool="$root/pkg/tools/net10.0/ILBackport.dll"
+    $dest=(New-Item -Type Directory "$root/wp7").FullName
+    Copy-Item "$root/pkg/tools/wp7/*.dll" $dest
+    function Convert-PhoneInput([string]$inputFile,[string]$profile){
+        dotnet $tool $inputFile $dest $PhoneRefs $PhoneRefs $profile
+        if ($LASTEXITCODE) {throw "Conversion failed $inputFile"}
+        $report=Get-Content "$dest/$(Split-Path $inputFile -Leaf).report.json" -Raw|ConvertFrom-Json -AsHashtable
+        if ($report.Direct -or $report.Transitive -or $report.RejectBodies.Count -or $report.MethodRoots.Count -or $report.AllowUnsafe){throw 'Partial conversion'}
+        if($inputFile -match 'WindEngine.dll$'){
+            $expected = @(
+                'System.Buffers.MemoryHandle WindEngine.IO.NativeResidentBuffer::Pin(System.Int32)',
+                'System.Buffers.MemoryHandle WindEngine.IO.NativeResidentBuffer/GenerationMemory::Pin(System.Int32)',
+                'System.ReadOnlySpan`1<T> WindEngine.Compatibility.BclCompat::AsReadOnlySpan(T&,System.Int32)',
+                'System.Void WindEngine.IO.NativeResidentBuffer::Unpin()',
+                'System.Void WindEngine.IO.NativeResidentBuffer/GenerationMemory::Unpin()',
+                'WindEngine.IO.NativeResidentBuffer/BufferHandle'
+            ) + (Get-Content $profile -Raw|ConvertFrom-Json -AsHashtable).RetireAddressHelpers
+            if (Compare-Object $expected $report.OmittedMembers) {throw 'Review the changed address helper replacements'}
+        } elseif ($report.OmittedMembers.Count){throw "Unexpected omissions in $inputFile"}
+    }
+    Convert-PhoneInput "$cache/markdig/1.6.0/lib/net462/Markdig.dll" "$root/pkg/tools/profiles/markdig.wp7.json"
+    Convert-PhoneInput "$cache/nlayer/3.0.0/lib/net8.0/NLayer.dll" "$root/pkg/tools/profiles/nlayer.wp7.json"
+    Convert-PhoneInput $Core 'profiles/engine-full.wp7.json'
+    $all=(Get-ChildItem "$dest/*.dll").BaseName
+    dotnet $tool verify $dest $PhoneRefs @all
+    if ($LASTEXITCODE) {throw 'SDK check'}
+    $copy=(New-Item -Type Directory "$root/rebound").FullName
+    Copy-Item "$dest/*.dll" $copy
+    & ./rebind-phone.ps1 -Out $copy -Assemblies $all -Cecil "$root/pkg/tools/net10.0/Mono.Cecil.dll"
+    $pe="$([Environment]::GetFolderPath('ProgramFilesX86'))/Microsoft SDKs/Windows/v10.0A/bin/NETFX 4.8 Tools/PEVerify.exe"
+    if(Test-Path $pe){
+        foreach($name in 'Markdig','WindEngine','ILBackport.PhoneJson','Legacy'){
+            & $pe "$copy/$name.dll" /nologo *> "$copy/$name.verify.txt"
+            $status=$LASTEXITCODE
+            Get-Content "$copy/$name.verify.txt" -First 5
+            if ($status) {throw "PEVerify $name"}
+        }
+    }
+    $modern=(New-Item -Type Directory "$root/modern").FullName
+    Copy-Item $Core,"$cache/markdig/1.6.0/lib/net10.0/Markdig.dll","$cache/nlayer/3.0.0/lib/net8.0/NLayer.dll" $modern
+    $csc="$env:ProgramFiles/dotnet/sdk/$(dotnet --version)/Roslyn/bincore/csc.dll"
+    $flags=@($csc,'/nologo','/nostdlib','/noconfig','/optimize+','/unsafe-')
+    $net10=(Get-ChildItem "$env:ProgramFiles/dotnet/packs/Microsoft.NETCore.App.Ref/10.*/ref/net10.0" -Directory | Select-Object -Last 1).FullName
+    $refs=@(Get-ChildItem "$net10/*.dll"|ForEach-Object { "/r:$($_.FullName)" })
+    dotnet @flags @refs "/r:$modern/WindEngine.dll" "/r:$modern/Markdig.dll" "/out:$modern/Probe.dll" tests/native/PhoneCore.cs
+    if ($LASTEXITCODE) {throw 'Modern build'}
+    '{"runtimeOptions":{"tfm":"net10.0","framework":{"name":"Microsoft.NETCore.App","version":"10.0.0"}}}'|Set-Content "$modern/Probe.runtimeconfig.json"
+    dotnet "$modern/Probe.dll" "$root/base.txt" 10
+    if ($LASTEXITCODE) {throw 'Modern run'}
+    $fx="$env:WINDIR/Microsoft.NET/Framework/v2.0.50727"
+    $ref="$([Environment]::GetFolderPath('ProgramFilesX86'))/Reference Assemblies/Microsoft/Framework/v3.5"
+    foreach($arch in 'x86','x64'){
+        dotnet @flags "/platform:$arch" /define:PHONE "/r:$fx/mscorlib.dll" "/r:$fx/System.dll" "/r:$ref/System.Core.dll" "/r:$copy/Legacy.dll" "/r:$copy/WindEngine.dll" "/r:$copy/Markdig.dll" "/out:$copy/Probe-$arch.exe" tests/native/PhoneCore.cs
+        if ($LASTEXITCODE) {throw "CLR 2 build $arch"}
+        & "$copy/Probe-$arch.exe" "$root/$arch.txt" 2
+        if ($LASTEXITCODE -or (Get-FileHash "$root/base.txt").Hash -ne (Get-FileHash "$root/$arch.txt").Hash){throw "CLR 2 run $arch"}
+        "PASS $arch Markdown, URL output, settings rollback, byte windows, matrix and scalar cache"
+    }
+    # Reject a surviving caller of a changed byte& ABI, an unchecked fixed
+    # field, and a thread priority setter with no platform fallback.
+    $bad=(New-Item -Type Directory "$root/negative").FullName
+    Copy-Item "$dest/Legacy.dll" $bad
+    $cases=@(
+        @('Caller', 'using System; using System.IO; using System.Runtime.InteropServices; public class Sample { MemoryStream s = new(); public void Store(ref byte b,int n) { s.Read(MemoryMarshal.CreateSpan(ref b,n)); } public void Call(ref byte x) => Store(ref x,1); }', '{"Target":"wp7","ManagedStreamWindows":["System.Void Sample::Store(System.Byte&,System.Int32)"]}', 'unreferenced byte stream wrapper'),
+        @('Fixed', 'public unsafe struct Sample { fixed byte f[4]; public byte Read(int x) => f[x + 1]; }', '{"Target":"wp7","LowerFixedByteBuffers":true}', 'Unproven fixed buffer index'),
+        @('Priority', 'using System.Threading; public static class Sample { public static void Set(Thread t) => t.Priority=ThreadPriority.Normal; }', '{"Target":"wp7"}', 'blocked directly')
+    )
+    foreach($case in $cases){
+        $name,$source,$profileJson,$reason=$case
+        $source|Set-Content "$root/$name.cs"
+        $profileJson|Set-Content "$root/$name.json"
+        dotnet @flags @refs /unsafe+ /target:library "/out:$root/$name.dll" "$root/$name.cs"
+        if($LASTEXITCODE){throw "Negative input build $name"}
+        dotnet $tool "$root/$name.dll" $bad $PhoneRefs $PhoneRefs "$root/$name.json" *> "$root/$name.log"
+        if(!$LASTEXITCODE -or (Test-Path "$bad/$name.dll") -or !(Select-String "$root/$name.log" -Pattern $reason)){
+            Get-Content "$root/$name.log"
+            throw "Expected refusal for $name"
+        }
+        "PASS rejected $name"
+    }
+} finally {Pop-Location}

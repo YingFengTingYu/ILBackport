@@ -13,7 +13,7 @@ Run `dotnet new classlib -n Scores -f net10.0`. Add the following inside the `Pr
   <ILBackportTarget>net35</ILBackportTarget>
 </PropertyGroup>
 <ItemGroup>
-  <PackageReference Include="ILBackport.Build" Version="0.1.0-preview.14" PrivateAssets="all" />
+  <PackageReference Include="ILBackport.Build" Version="0.1.0-preview.15" PrivateAssets="all" />
 </ItemGroup>
 ```
 
@@ -94,7 +94,13 @@ WP7 has no desktop Trace listeners. To send single-string messages to the debugg
 
 WP7 applications can opt into the bounded binary WebSocket transport by adding `ILBackport.WebSockets` to `References` and `System.Net` to `FrameworkReferences`. Compile against the phone SDK, include the transport DLL and declare the phone networking capability in your app. The adapter accepts plain `ws://` only. It rejects TLS endpoints without downgrading the connection. Network access is subject to phone and server policies.
 
-For WP7 only, explicitly include `ILBackport.PhoneJson` in `References` to use the limited JSON adapter. It binds generated context metadata and delegates for simple objects, arrays, lists, string-keyed dictionaries, nullable values and selected primitives. It includes a read-only document API. It is a separate implementation, with no general reflection serializer, custom encoders, streaming reader or full System.Text.Json API. Do not reference both libraries. Compare round trips by value. Floating point formatting and escaping may differ.
+For WP7 only, explicitly include `ILBackport.PhoneJson` in `References` to use the limited JSON adapter. It binds generated context metadata and delegates for simple objects, arrays, lists, string-keyed dictionaries, nullable values and selected primitives. It includes read-only documents, simple mutable objects, arrays and scalar nodes, and a buffered UTF-8 stream writer. It is a separate implementation, with no general reflection serializer, custom encoders, streaming reader or full System.Text.Json API. Do not reference both libraries. Compare round trips by value. Floating point formatting and escaping may differ.
+
+The optional `markdig.wp7.json` profile converts Markdig 1.6.0 net462 as an unsigned copy. Keep the upstream notice. The link formatter accepts ASCII, common precomposed Latin-1 letters and basic CJK labels. Other hostnames can take the renderer’s invalid-host fallback. Do not use the formatter for DNS, security comparisons or general IDNA. The profile opts into opaque type keys for renderer lookup. Those values are process-local equality tokens and must never be dereferenced. Constant Form D normalization embeds canonical data from the build runtime.
+
+Phone file calls use the SDK’s synchronous handles with queued asynchronous operations. Phone sandbox rules still apply. ProcessPath can return null. Setting thread priority requires a platform exception fallback in the original method.
+
+Strict managed producers can opt into `ManagedStreamWindows` with exact method signatures. A verified unreferenced instance stream wrapper taking a byte by reference and a count now takes a bounded Span or ReadOnlySpan of bytes and the count. Recompile callers. `ManagedScalarSnapshots` accepts immediate read-only consumers of one scalar. The generic snapshot supports primitive numeric values, Boolean, Char, Vector2/3/4 and Matrix4x4. Unsupported layouts throw NotSupportedException. Use a byte span directly for custom records. `RetireAddressHelpers` requires exact signatures of unused internal pointer or pin methods and records removals in the conversion report.
 
 For array-backed profiles, `CopyCasts` and `WriteBackCasts` select methods by qualified name. Only opt in when a temporary copy is valid. Snapshots do not see subsequent mutations. Writable projections commit on normal completion of a recognized synchronous use. Do not select an escaping or concurrently accessed view or depend on partial writes after an exception. The NLayer 3.0 profile targets the net8.0 assembly, which you supply separately.
 

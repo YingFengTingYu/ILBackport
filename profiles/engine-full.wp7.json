@@ -1,0 +1,82 @@
+{
+  "Target": "wp7",
+  "LowerInlineIndexes": true,
+  "DropResources": false,
+  "Types": {
+    "ZstdSharp.Decompressor": "ILBackport.Compression.Decompressor",
+    "System.Collections.Generic.IReadOnlyList`1": "System.Collections.Generic.IList`1",
+    "System.Collections.Generic.IReadOnlyCollection`1": "System.Collections.Generic.ICollection`1",
+    "System.Collections.Generic.IReadOnlyDictionary`2": "System.Collections.Generic.IDictionary`2",
+    "System.Globalization.CultureNotFoundException": "System.ArgumentException",
+    "System.Drawing.Color": "ILBackport.NamedColor",
+    "StbImageSharp.ImageInfo": "ILBackport.Images.ImageInfo"
+  },
+  "ArrayBuffers": {
+    "WindEngine.IO.NativeResidentBuffer": "handle"
+  },
+  "DropAttributes": [
+    "System.Text.Json.Serialization.JsonIgnoreAttribute",
+    "System.Text.Json.Serialization.JsonPropertyNameAttribute",
+    "System.Text.Json.Serialization.JsonUnmappedMemberHandlingAttribute",
+    "System.Runtime.CompilerServices.CallerArgumentExpressionAttribute"
+  ],
+  "CopyCasts": [
+    "WindEngine.Fonts.Sources.FontFaceStore::LoadFace",
+    "WindEngine.Graphics.Drawing.TexturedGeometry::PrepareTriangles",
+    "WindEngine.Graphics.Rendering.RenderConstantCache::Update",
+    "WindEngine.Textures.Pixels.PixelBlock::Store",
+    "WindEngine.Textures.Pixels.PixelConverter::DecodePackedPixels",
+    "WindEngine.Textures.Pixels.PixelConverter::PrepareLayout"
+  ],
+  "References": [
+    "StbImageSharp",
+    "ILBackport.Png",
+    "ILBackport.Zstd",
+    "ICSharpCode.SharpZipLib",
+    "StbTrueTypeSharp",
+    "NLayer",
+    "ILBackport.PhoneJson",
+    "Markdig"
+  ],
+  "FixedCalls": [
+    "System.Void StbTrueTypeSharp.StbTrueType::stbrp_init_target(StbTrueTypeSharp.StbTrueType/stbrp_context*,System.Int32,System.Int32,StbTrueTypeSharp.StbTrueType/stbrp_node*,System.Int32)",
+    "System.Void StbTrueTypeSharp.StbTrueType::stbrp_pack_rects(StbTrueTypeSharp.StbTrueType/stbrp_context*,StbTrueTypeSharp.StbTrueType/stbrp_rect*,System.Int32)"
+  ],
+  "RedirectCalls": {
+    "StbImageSharp.ImageResult StbImageSharp.ImageResult::FromStream(System.IO.Stream,StbImageSharp.ColorComponents)": "StbImageSharp.ImageResult ILBackport.Images.Png::FromStream(System.IO.Stream,StbImageSharp.ColorComponents)",
+    "StbImageSharp.ImageResult StbImageSharp.ImageResult::FromMemory(System.Byte[],StbImageSharp.ColorComponents)": "StbImageSharp.ImageResult ILBackport.Images.Png::FromMemory(System.Byte[],StbImageSharp.ColorComponents)",
+    "System.Void System.Diagnostics.Trace::WriteLine(System.String)": "System.Void ILBackport.PhoneDiagnostics::WriteLine(System.String)",
+    "System.Void System.Diagnostics.Trace::WriteLine(System.Object)": "System.Void ILBackport.PhoneDiagnostics::WriteLine(System.Object)"
+  },
+  "AddressImports": {
+    "StbTrueTypeSharp.StbTrueType": "StbTrueTypeSharp.StbTrueType",
+    "StbImageSharp.StbImage": "ILBackport.Images.Png"
+  },
+  "ReadOnlyBytePins": [
+    "WindEngine.Compatibility.BclCompat::PinReadOnly"
+  ],
+  "ExportInlineArrays": [
+    "WindEngine.Input.InputGamePadFrame"
+  ],
+  "FrameworkReferences": [
+    "System.Net"
+  ],
+  "WriteBackCasts": [
+    "WindEngine.Textures.AssetImage::WindEngine.Graphics.Imaging.IImagePixelSource.Read",
+    "WindEngine.Textures.Decoding.TextureDecoder::Decode",
+    "WindEngine.Textures.Pixels.PixelConverter::PrepareLayout"
+  ],
+  "ManagedStreamWindows": [
+    "System.Void WindEngine.Buffer::ReadBytes(System.Byte&,System.Int32)",
+    "System.Void WindEngine.Buffer::WriteBytes(System.Byte&,System.Int32)"
+  ],
+  "ManagedScalarSnapshots": [
+    "System.Boolean WindEngine.Graphics.Rendering.RenderConstantCache::Update(T&)",
+    "System.Boolean WindEngine.Graphics.Geometry.PerspectiveCamera3D::IsFinite(System.Numerics.Matrix4x4&)"
+  ],
+  "RetireAddressHelpers": [
+    "System.Void* WindEngine.Compatibility.BclCompat::Alloc(System.UIntPtr)",
+    "System.Void WindEngine.Compatibility.BclCompat::Free(System.Void*)",
+    "T& modreq(System.Runtime.InteropServices.InAttribute) WindEngine.Compatibility.BclCompat::PinReadOnly(System.ReadOnlySpan`1<T>)"
+  ]
+}
