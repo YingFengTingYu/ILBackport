@@ -13,7 +13,7 @@ Run `dotnet new classlib -n Scores -f net10.0`. Add the following inside the `Pr
   <ILBackportTarget>net35</ILBackportTarget>
 </PropertyGroup>
 <ItemGroup>
-  <PackageReference Include="ILBackport.Build" Version="0.1.0-preview.3" PrivateAssets="all" />
+  <PackageReference Include="ILBackport.Build" Version="0.1.0-preview.4" PrivateAssets="all" />
 </ItemGroup>
 ```
 
@@ -51,6 +51,12 @@ The native runtime represents external storage with a pointer and an element cou
 - The default profile checks the entire assembly. Unsupported IL, missing target APIs or stale project dependencies fail the build. Check the build log and the `*.dll.report.json` file when available. Use only outputs from a successful build.
 
 This preview supports a subset of modern .NET. Reflection, native layouts and asynchronous behavior need application-level testing on CLR 2. Strong-named inputs are rejected by default.
+
+## Optional desktop library profiles
+
+The files in `tools/profiles/json-net35` select a subset of the net462 assemblies for the native-span desktop runtime. Convert System.Text.Encodings.Web and Microsoft.Bcl.AsyncInterfaces with `enc.json`, System.Memory 4.6.3 with `memory.json`, System.IO.Pipelines with `pipe.json`, then System.Text.Json with `serializer.json`. Use version 10.0.16 except for System.Memory. Supply the converted dependencies listed in each profile. The JSON profile covers DOM access and selected source-generated metadata paths. Test each application and its converters on CLR 2.
+
+`tools/profiles/markdig.net35.json` targets Markdig 1.6.0 for net462. These profiles opt into unsigned copies. Obtain the original libraries separately and preserve their license notices.
 
 ## Windows Phone 7.1 (experimental CLI)
 
