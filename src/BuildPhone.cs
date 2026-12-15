@@ -137,6 +137,32 @@ sealed class BuildPhone
         order.Add((file, plan with { References = references.Order().ToArray() }, infer));
     }
 
+    // A consumer can require byte views of a record from a dependency
+    // which never casts that type itself. Request the checked layout before
+    // emitting the producer. Existing target libraries remain read-only.
+    Dictionary<string, HashSet<string>> RecordRequests()
+    {
+        var requests = order.Where(p => p.Infer)
+            .ToDictionary(p => Path.GetFileNameWithoutExtension(p.File), _ => new HashSet<string>());
+        foreach (var item in order.Where(p => p.Infer))
+        {
+            using var consumer = ModuleDefinition.ReadModule(item.File);
+            if (!consumer.AssemblyReferences.Any(a => requests.ContainsKey(a.Name))) continue;
+            foreach (var method in consumer.GetTypes().SelectMany(t => t.Methods).Where(m => m.HasBody))
+            foreach (var instruction in method.Body.Instructions)
+            {
+                if (instruction.OpCode != Mono.Cecil.Cil.OpCodes.Call ||
+                    instruction.Operand is not GenericInstanceMethod { Name: "AsBytes" or "Cast",
+                        DeclaringType.FullName: "System.Runtime.InteropServices.MemoryMarshal" } call ||
+                    call.DeclaringType.Scope != consumer.TypeSystem.Object.Scope) continue;
+                foreach (var type in call.GenericArguments)
+                    if (type is { IsValueType: true, IsGenericInstance: false, Scope: AssemblyNameReference source } &&
+                        requests.TryGetValue(source.Name, out var records)) records.Add(type.FullName);
+            }
+        }
+        return requests;
+    }
+
     public static int Run(string[] args, Func<string[], Profile?, int> convert)
     {
         try { return new BuildPhone().Build(args, convert); }
@@ -217,12 +243,16 @@ sealed class BuildPhone
             foreach (var dependency in selected.Values.Concat(notices))
                 File.Copy(dependency, Path.Combine(stage, Path.GetFileName(dependency)));
             var names = selected.Keys.ToList();
+            var requests = RecordRequests();
             foreach (var item in order)
             {
+                var id = Path.GetFileNameWithoutExtension(item.File);
                 var parameters = new List<string> { item.File, stage, sdk, sdk, "wp7" };
                 if (item.Infer) parameters.Add("--infer-managed");
                 var actual = item.Plan with
                 {
+                    ManagedPackedRecords = item.Plan.ManagedPackedRecords.Concat(requests.GetValueOrDefault(id) ?? [])
+                        .Distinct().Order().ToArray(),
                     References = item.Plan.References.Concat(names.Where(n => n != "Legacy")).Distinct().Order().ToArray(),
                     FrameworkReferences = item.Plan.FrameworkReferences.Append("System.Net").Distinct().ToArray()
                 };
@@ -236,7 +266,7 @@ sealed class BuildPhone
                     }
                     throw new InvalidDataException("Cannot convert " + item.File);
                 }
-                names.Add(Path.GetFileNameWithoutExtension(item.File));
+                names.Add(id);
             }
             if (convert(["verify", stage, sdk, .. names], null) != 0 || !Matches(inputs))
                 throw new InvalidDataException("Invalid phone closure or inputs changed during conversion.");

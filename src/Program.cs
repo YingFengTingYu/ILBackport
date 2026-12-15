@@ -375,6 +375,8 @@ if (errors.Length > 0)
     return 1;
 }
 File.WriteAllBytes(dest, buffer.ToArray());
+if (profile.InferManaged && (removed.Length != 0 || spanReturns.Count != 0))
+    Console.WriteLine($"{check.Name} managed ABI changes: {removed.Length} retired declarations, {spanReturns.Count} rewritten span returns. See OmittedMembers and SpanReturns in {Path.GetFileName(dest)}.report.json");
 Console.WriteLine($"{check.Name} -> {check.RuntimeVersion}, {check.GetTypes().Count()} types, {check.GetTypes().Sum(t => t.Methods.Count)} methods, {redirect.Changes + pointerChanges} rewrites, {defaults} default methods lowered");
 return 0;
 }

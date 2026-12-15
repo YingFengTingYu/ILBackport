@@ -13,7 +13,7 @@ sealed class ManagedViewPlan
 
 static partial class InlineArrays
 {
-    public static Profile InferViews(ModuleDefinition module, Profile profile)
+    public static Profile InferViews(ModuleDefinition module, Target target, Profile profile)
     {
         var methods = module.GetTypes().SelectMany(t => t.Methods).Where(m => m.HasBody).ToArray();
         var plan = new ManagedViewPlan();
@@ -79,7 +79,7 @@ static partial class InlineArrays
         }
         foreach (var (owner, site) in groups) CheckGroupInput(owner, site);
         if (groups.Count != 0) new BorrowFlow(profile, new BorrowReport(), ViewMode.ReadOnlyGroup).Verify(groups);
-        if (live.Count != 0) new BorrowFlow(profile, new BorrowReport(), ViewMode.Projected, plan.Projected).Verify(live);
+        if (live.Count != 0) new BorrowFlow(profile, new BorrowReport(), ViewMode.Projected, plan.Projected, target).Verify(live);
         foreach (var m in methods)
         {
             var offsets = m.Body.Instructions.Where(plan.Snapshots.Contains).Select(i => i.Offset).ToArray();

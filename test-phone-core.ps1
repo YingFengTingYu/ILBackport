@@ -1,4 +1,5 @@
-param([Parameter(Mandatory)][string]$Core, [string]$PhoneRefs="$PSScriptRoot/out/sdk/refs",[string]$Feed="$PSScriptRoot/out/feed")
+param([Parameter(Mandatory)][string]$Core, [string]$PhoneRefs="$PSScriptRoot/out/sdk/refs",
+    [string]$Feed="$PSScriptRoot/out/feed", [string]$Assets)
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 Push-Location $PSScriptRoot
@@ -6,41 +7,60 @@ try {
     $version=([xml](Get-Content build/ILBackport.Build.csproj -Raw)).Project.PropertyGroup.Version
     $root=(New-Item -Type Directory "out/phone-core-$([guid]::NewGuid())").FullName
     "Evidence $root"
-    $cache=if($env:NUGET_PACKAGES){$env:NUGET_PACKAGES}else{"$HOME/.nuget/packages"}
+    $Core=(Resolve-Path $Core).Path
+    if (!$Assets) {
+        $dir=Split-Path $Core
+        $Assets=@("$dir/../../../obj/WindEngine/project.assets.json","$dir/../../../obj/project.assets.json") |
+            Where-Object {Test-Path -LiteralPath $_} | Select-Object -First 1
+    }
+    if (!$Assets) {throw 'Pass -Assets pointing to the matching project.assets.json'}
+    $Assets=(Resolve-Path $Assets).Path
+    $graph=Get-Content $Assets -Raw|ConvertFrom-Json -AsHashtable
     [IO.Compression.ZipFile]::ExtractToDirectory("$Feed/ILBackport.Build.$version.nupkg","$root/pkg")
     $tool="$root/pkg/tools/net10.0/ILBackport.dll"
     $dest=(New-Item -Type Directory "$root/wp7").FullName
-    Copy-Item "$root/pkg/tools/wp7/*.dll" $dest
-    function Convert-PhoneInput([string]$inputFile,[string]$profile){
-        dotnet $tool $inputFile $dest $PhoneRefs $PhoneRefs $profile
-        if ($LASTEXITCODE) {throw "Conversion failed $inputFile"}
-        $report=Get-Content "$dest/$(Split-Path $inputFile -Leaf).report.json" -Raw|ConvertFrom-Json -AsHashtable
-        if ($report.Direct -or $report.Transitive -or $report.RejectBodies.Count -or $report.MethodRoots.Count -or $report.AllowUnsafe){throw 'Partial conversion'}
-        if($inputFile -match 'WindEngine.dll$'){
-            $expected = @(
-                'System.Buffers.MemoryHandle WindEngine.IO.NativeResidentBuffer::Pin(System.Int32)',
-                'System.Buffers.MemoryHandle WindEngine.IO.NativeResidentBuffer/GenerationMemory::Pin(System.Int32)',
-                'System.ReadOnlySpan`1<T> WindEngine.Compatibility.BclCompat::AsReadOnlySpan(T&,System.Int32)',
-                'System.Void WindEngine.IO.NativeResidentBuffer::Unpin()',
-                'System.Void WindEngine.IO.NativeResidentBuffer/GenerationMemory::Unpin()',
-                'WindEngine.IO.NativeResidentBuffer/BufferHandle'
-            ) + (Get-Content $profile -Raw|ConvertFrom-Json -AsHashtable).RetireAddressHelpers
-            if (Compare-Object $expected $report.OmittedMembers) {throw 'Review the changed address helper replacements'}
-        } elseif ($report.OmittedMembers.Count){throw "Unexpected omissions in $inputFile"}
-    }
-    Convert-PhoneInput "$cache/markdig/1.6.0/lib/net462/Markdig.dll" "$root/pkg/tools/profiles/markdig.wp7.json"
-    Convert-PhoneInput "$cache/nlayer/3.0.0/lib/net8.0/NLayer.dll" "$root/pkg/tools/profiles/nlayer.wp7.json"
-    Convert-PhoneInput $Core 'profiles/engine-full.wp7.json'
     $modern=(New-Item -Type Directory "$root/modern").FullName
-    Copy-Item $Core,"$cache/markdig/1.6.0/lib/net10.0/Markdig.dll","$cache/nlayer/3.0.0/lib/net8.0/NLayer.dll" $modern
+    Copy-Item $Core $modern
+    foreach ($entry in $graph.targets['net10.0'].GetEnumerator()) {
+        if (!$entry.Value.Contains('runtime')) { continue }
+        foreach ($file in $entry.Value.runtime.Keys) {
+            if ($file -notlike '*.dll') { continue }
+            $package=$graph.libraries[$entry.Key].path
+            $path=$graph.packageFolders.Keys|ForEach-Object {"$_/$package/$file"}|
+                Where-Object {Test-Path -LiteralPath $_}|Select-Object -First 1
+            if (!$path) {throw "Missing $package/$file"}
+            Copy-Item -LiteralPath $path $modern
+        }
+    }
     $csc="$env:ProgramFiles/dotnet/sdk/$(dotnet --version)/Roslyn/bincore/csc.dll"
     $flags=@($csc,'/nologo','/nostdlib','/noconfig','/optimize+','/unsafe-')
     $net10=(Get-ChildItem "$env:ProgramFiles/dotnet/packs/Microsoft.NETCore.App.Ref/10.*/ref/net10.0" -Directory | Select-Object -Last 1).FullName
     $refs=@(Get-ChildItem "$net10/*.dll"|ForEach-Object { "/r:$($_.FullName)" })
     dotnet @flags @refs /target:library "/r:$modern/WindEngine.dll" "/out:$modern/ScalarCache.dll" tests/native/ScalarCache.cs tests/native/PrimitiveViews.cs tests/native/ByteRecords.cs tests/native/MixedRecords.cs tests/native/PhoneTextures.cs tests/native/VertexViews.cs
     if ($LASTEXITCODE) {throw 'Scalar caller build'}
-    '{"Target":"wp7","References":["WindEngine"],"ManagedPrimitiveViews":["PrimitiveViews::Run","PrimitiveViews::Edit","ByteRecords::Run","ByteRecords::Paint","MixedRecords::Run","VertexViews::Run"],"ManagedPackedRecords":["ByteRecords/Triple","MixedRecords/Padded","MixedRecords/Tight","MixedRecords/Sparse","MixedRecords/Tail"]}'|Set-Content "$root/scalar-caller.json"
-    Convert-PhoneInput "$modern/ScalarCache.dll" "$root/scalar-caller.json"
+    # Supply a project dependency and restore graph, with no producer or caller rules.
+    dotnet $tool buildwp7 "$modern/ScalarCache.dll" $Assets net10.0 $PhoneRefs $dest wp7 $Core
+    if ($LASTEXITCODE) {throw 'Conversion of the full caller graph failed'}
+    foreach ($name in 'WindEngine','Markdig','NLayer','ScalarCache') {
+        $report=Get-Content "$dest/$name.dll.report.json" -Raw|ConvertFrom-Json -AsHashtable
+        if ($report.Direct -or $report.Transitive -or $report.RejectBodies.Count -or $report.MethodRoots.Count -or $report.AllowUnsafe) {
+            throw "Partial conversion of $name"
+        }
+        if ($name -eq 'WindEngine') {
+            $expected = @(
+                'System.Buffers.MemoryHandle WindEngine.IO.NativeResidentBuffer::Pin(System.Int32)',
+                'System.Buffers.MemoryHandle WindEngine.IO.NativeResidentBuffer/GenerationMemory::Pin(System.Int32)',
+                'System.ReadOnlySpan`1<T> WindEngine.Compatibility.BclCompat::AsReadOnlySpan(T&,System.Int32)',
+                'System.Void WindEngine.IO.NativeResidentBuffer::Unpin()',
+                'System.Void WindEngine.IO.NativeResidentBuffer/GenerationMemory::Unpin()',
+                'WindEngine.IO.NativeResidentBuffer/BufferHandle',
+                'System.Void WindEngine.Compatibility.BclCompat::Free(System.Void*)',
+                'System.Void* WindEngine.Compatibility.BclCompat::Alloc(System.UIntPtr)',
+                'T& modreq(System.Runtime.InteropServices.InAttribute) WindEngine.Compatibility.BclCompat::PinReadOnly(System.ReadOnlySpan`1<T>)'
+            )
+            if (!$report.InferManaged -or (Compare-Object $expected $report.OmittedMembers)) {throw 'Review the changed address helper replacements'}
+        } elseif ($report.OmittedMembers.Count) {throw "Unexpected omissions in $name"}
+    }
     $report=Get-Content "$dest/ScalarCache.dll.report.json" -Raw|ConvertFrom-Json -AsHashtable
     $special=$report.ScalarSpecializations
     $closed='System.Int32','System.Int64','ScalarCache/Padded'|ForEach-Object {'ScalarCache/Packet`1<'+$_+'>'}

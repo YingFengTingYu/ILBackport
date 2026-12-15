@@ -12,6 +12,15 @@ try {
     '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>' |
         Set-Content "$child/Counter.csproj"
     'public class Counter { public static int Next(int i) => i + 1; }' | Set-Content "$child/Counter.cs"
+    @'
+using System;
+public struct Pixel { public byte R, G, B, A; }
+public sealed class Inspector
+{
+    public bool Test(ReadOnlySpan<byte> input) => input.Length == 4;
+    public bool UnsafeConsumer(ReadOnlySpan<byte> input) => input[0] == 0;
+}
+'@ | Set-Content "$child/Pixel.cs"
     @"
 <Project Sdk="Microsoft.NET.Sdk">
     <PropertyGroup>
@@ -26,7 +35,27 @@ try {
 </Project>
 "@ | Set-Content "$lib/BufferLab.csproj"
     Copy-Item "$PSScriptRoot/tests/native/DetectedStorage.cs","$PSScriptRoot/tests/native/DetectedViews.cs","$PSScriptRoot/tests/native/ScalarLibrary.cs" $lib
-    'public static class Count { public static int Start() => Counter.Next(4); }' | Set-Content "$lib/Count.cs"
+    @'
+using System;
+using System.Runtime.InteropServices;
+public static class Count
+{
+    public static int Start() => Counter.Next(4);
+    public static bool Show(Inspector inspector, Span<Pixel> pixels)
+    {
+        var bytes = MemoryMarshal.AsBytes(pixels);
+        try { return inspector.Test(bytes); }
+        catch (InvalidOperationException)
+        {
+#if INDIRECT_READ
+            return inspector.UnsafeConsumer(bytes);
+#else
+            return bytes.Length == 0;
+#endif
+        }
+    }
+}
+'@ | Set-Content "$lib/Count.cs"
     dotnet restore $lib --source $Feed --packages "$root/packages" -p:NuGetAudit=false
     if ($LASTEXITCODE) {throw 'restore'}
     $out="$lib/bin/Release/ilbackport/net10.0/wp7/BufferLab"
@@ -50,6 +79,14 @@ try {
     $report=Get-Content "$out/BufferLab.dll.report.json" -Raw|ConvertFrom-Json -AsHashtable
     if (!$report.InferManaged -or $report.ArrayBuffers.Region -ne 'storage' -or $report.Blocked.Count) {throw 'missing discovery report'}
     Test-PhoneBuild incremental 'cached WP7'
+    $contract=Get-Content "$out/Counter.dll.report.json" -Raw|ConvertFrom-Json -AsHashtable
+    if ($contract.ManagedPackedRecords -notcontains 'Pixel') {throw 'missing projected record across assemblies'}
+    Test-PhoneBuild opaque 'indirect or redirected call' @('-p:DefineConstants=INDIRECT_READ') -Fail
+    Test-PhoneBuild restored 'converted WP7'
+    # The tool and runtime are installed in this fixture's private restore.
+    Add-Content -LiteralPath "$(Split-Path $tool)/ILBackport.runtimeconfig.json" -Value ' '
+    Test-PhoneBuild tool 'converted WP7'
+    Test-PhoneBuild toolCache 'cached WP7'
     function Get-CounterBody {
         $module=[Mono.Cecil.ModuleDefinition]::ReadModule("$out/Counter.dll")
         try {return ($module.GetType('Counter').Methods|Where-Object Name -eq 'Next').Body.Instructions.OpCode.Name -join ','}

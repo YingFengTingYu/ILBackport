@@ -59,7 +59,7 @@ static partial class ManagedDiscovery
                 retire.Add(pin.FullName);
             }
         }
-        return InlineArrays.InferViews(module, profile) with
+        return InlineArrays.InferViews(module, target, profile) with
         {
             ArrayBuffers = buffers, AddressImports = imports, FixedCalls = fixedCalls.Order().ToArray(),
             ReadOnlyBytePins = pins.Order().ToArray(), RetireAddressHelpers = retire.Order().ToArray(),

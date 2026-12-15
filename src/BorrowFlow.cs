@@ -9,7 +9,7 @@ static partial class InlineArrays
     enum ViewMode { Borrow, ReadOnlyGroup, Projected }
 
     sealed class BorrowFlow(Profile profile, BorrowReport report, ViewMode mode = ViewMode.Borrow,
-        HashSet<Instruction>? projectedAccesses = null)
+        HashSet<Instruction>? projectedAccesses = null, Target? converted = null)
     {
         enum Kind : byte { Plain, View, Slot, Element }
 
@@ -99,6 +99,54 @@ static partial class InlineArrays
             };
         }
 
+        // These sinks use value access on the managed view, never a T& into
+        // an array of a different element type. Keep the accepted signatures
+        // and dispatch forms narrow. All target members are verified later.
+        bool ProjectionSink(MethodDefinition m, Instruction site, MethodReference call, Kind[] args)
+        {
+            if (profile.RedirectCalls.ContainsKey(call.GetElementMethod().FullName) ||
+                call.DeclaringType.Scope is not AssemblyNameReference assembly) return false;
+            if (args is [Kind.Plain, Kind.View] && call.HasThis &&
+                call.ReturnType.MetadataType == MetadataType.Boolean && call.Parameters.Count == 1 &&
+                profile.References.Contains(assembly.Name) && converted!.Assemblies.TryGetValue(assembly.Name, out var dependency) &&
+                dependency.MainModule.GetType(call.DeclaringType.FullName)?.Methods.SingleOrDefault(x => x.FullName == call.FullName)
+                    is { IsPublic: true, IsStatic: false, IsVirtual: false } sink)
+                return ScopedStreams.ReadsOnly(sink);
+            if (assembly != m.Module.TypeSystem.Object.Scope && assembly.Name != "System.Memory") return false;
+            if (site.OpCode == OpCodes.Callvirt && args is [Kind.Plain, Kind.View])
+                return call.FullName is "System.Int32 System.IO.Stream::Read(System.Span`1<System.Byte>)" or
+                    "System.Void System.IO.Stream::Write(System.ReadOnlySpan`1<System.Byte>)";
+            if (site.OpCode != OpCodes.Call) return false;
+            if (call.DeclaringType is GenericInstanceType span && Span(span))
+            {
+                if (args is [Kind.Slot] && call is { Name: "ToArray", HasThis: true } &&
+                    call.ReturnType.FullName == "!0[]") return true;
+                if (call.Name is "op_Equality" or "op_Inequality" && !call.HasThis &&
+                    call.ReturnType.MetadataType == MetadataType.Boolean &&
+                    args is [Kind.View or Kind.Plain, Kind.View or Kind.Plain] &&
+                    call.Parameters.All(p => p.ParameterType.FullName == span.ElementType.FullName + "<!0>")) return true;
+            }
+            if (call is GenericInstanceMethod { DeclaringType.FullName: "System.MemoryExtensions",
+                Name: "Overlaps" or "SequenceEqual", HasThis: false, GenericArguments.Count: 1,
+                ReturnType.MetadataType: MetadataType.Boolean } &&
+                args.Length is 2 or 3 && args[0] is Kind.Plain or Kind.View && args[1] is Kind.Plain or Kind.View &&
+                call.Parameters[0].ParameterType.FullName is "System.ReadOnlySpan`1<!!0>" or "System.Span`1<!!0>" &&
+                call.Parameters[1].ParameterType.FullName == "System.ReadOnlySpan`1<!!0>")
+                return args.Length == 2 || call.Name == "Overlaps" && args[2] == Kind.Plain &&
+                    call.Parameters[2].ParameterType.FullName == "System.Int32&";
+            if (call.DeclaringType.FullName != "System.Buffers.Binary.BinaryPrimitives" || call.HasThis ||
+                args is not ([Kind.View] or [Kind.View, Kind.Plain])) return false;
+            bool read = args.Length == 1;
+            if (!read && call.ReturnType.MetadataType != MetadataType.Void ||
+                call.Parameters[0].ParameterType.FullName != (read ? ReadName : SpanName) + "<System.Byte>") return false;
+            var value = read ? call.ReturnType : call.Parameters[1].ParameterType;
+            if (value.FullName is not ("System.Int16" or "System.UInt16" or "System.Int32" or "System.UInt32" or
+                "System.Int64" or "System.UInt64" or "System.Int128" or "System.UInt128" or
+                "System.Half" or "System.Single" or "System.Double")) return false;
+            string prefix = (read ? "Read" : "Write") + value.Name;
+            return call.Name == prefix + "LittleEndian" || call.Name == prefix + "BigEndian";
+        }
+
         Kind Invoke(MethodDefinition m, Instruction site, MethodReference call, Kind[] args)
         {
             if (sources.TryGetValue(m, out var sites) && sites.Contains(site))
@@ -108,6 +156,7 @@ static partial class InlineArrays
                 return call.ReturnType is ByReferenceType ? Kind.Element : Kind.View;
             }
             if (args.All(k => k == Kind.Plain)) return Kind.Plain;
+            if (mode == ViewMode.Projected && ProjectionSink(m, site, call, args)) return Kind.Plain;
             if (mode == ViewMode.Projected && site.OpCode.Code == Code.Callvirt &&
                 call is MethodDefinition { Name: "Invoke", ReturnType.MetadataType: MetadataType.Void,
                     DeclaringType.BaseType.FullName: "System.MulticastDelegate" } invoke && args[0] == Kind.Plain)
@@ -226,7 +275,7 @@ static partial class InlineArrays
             var body = m.Body;
             var code = body.Instructions;
             if (body.HasExceptionHandlers && (mode != ViewMode.Projected ||
-                    body.ExceptionHandlers.Any(h => h.HandlerType != ExceptionHandlerType.Finally)) ||
+                    body.ExceptionHandlers.Any(h => h.HandlerType is not (ExceptionHandlerType.Finally or ExceptionHandlerType.Catch))) ||
                 m.CallingConvention == MethodCallingConvention.VarArg)
                 throw Reject(m, code[0], "unsupported control flow or calling convention");
             var args = inputs[m];
@@ -261,7 +310,10 @@ static partial class InlineArrays
             };
 
             Visit(code[0], []);
-            foreach (var h in body.ExceptionHandlers) Visit(h.HandlerStart, []);
+            // A catch starts with its exception on the stack. The same
+            // conservative local-slot analysis covers normal and exceptional edges.
+            foreach (var h in body.ExceptionHandlers)
+                Visit(h.HandlerStart, h.HandlerType == ExceptionHandlerType.Catch ? [Kind.Plain] : []);
             while (work.TryDequeue(out var i))
             {
                 var stack = new List<Kind>(states[i]);
@@ -276,7 +328,8 @@ static partial class InlineArrays
                 switch (op)
                 {
                     case Code.Endfinally when mode == ViewMode.Projected:
-                        if (stack.Count != 0) throw Reject(m, i, "invalid finally stack");
+                    case Code.Rethrow when mode == ViewMode.Projected:
+                        if (stack.Count != 0) throw Reject(m, i, "invalid exception handler stack");
                         continue;
                     case Code.Leave or Code.Leave_S when mode == ViewMode.Projected:
                         stack.Clear();
