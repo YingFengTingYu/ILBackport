@@ -32,6 +32,8 @@ sealed record Profile
             throw new InvalidDataException("Choose inferred or explicit native inline borrows.");
         if (LowerSpanReturns && (Target != "net35" || !result.UnsafeEnabled || CompatibleOnly))
             throw new InvalidDataException("LowerSpanReturns requires strict unsafe net35.");
+        if (LowerInlineIndexes && (Target is not ("net35" or "wp7") || result.UnsafeEnabled || CompatibleOnly))
+            throw new InvalidDataException("LowerInlineIndexes requires strict managed net35 or wp7.");
         if (NoOptimization.Length != 0 && Target != "net35")
             throw new InvalidDataException("NoOptimization requires net35.");
         return result;
@@ -44,6 +46,7 @@ sealed record Profile
     public string[] NativeInlineBorrows { get; init; } = [];
     public bool InferNativeInlineBorrows { get; init; }
     public bool LowerSpanReturns { get; init; }
+    public bool LowerInlineIndexes { get; init; }
     public string[] ExportInlineArrays { get; init; } = [];
     public string[] SnapshotDictionaries { get; init; } = [];
     public string[] RoundSingles { get; init; } = [];

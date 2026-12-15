@@ -124,12 +124,9 @@ static partial class InlineArrays
         return null;
     }
 
-    static void LowerSpanViews(ModuleDefinition module, Target target, Profile profile, MethodDefinition[] helpers,
-        Dictionary<TypeDefinition,FieldDefinition[]> buffers, Dictionary<string,string> report)
+    static IEnumerable<(MethodDefinition Method, GenericInstanceType Result, GenericInstanceMethod Forward, FieldDefinition[] Fields)>
+        InlineGetters(Profile profile, MethodDefinition[] helpers, Dictionary<TypeDefinition,FieldDefinition[]> buffers)
     {
-        if (!profile.LowerSpanReturns && profile.References.Length == 0) return;
-        var views = new Dictionary<MethodDefinition, SplitView>();
-        if (profile.LowerSpanReturns)
         foreach (var (owner, fields) in buffers)
         {
             if (owner.HasGenericParameters || !owner.IsSequentialLayout || owner.HasLayoutInfo ||
@@ -149,9 +146,21 @@ static partial class InlineArrays
                     result.GenericArguments[0].FullName != fields[0].FieldType.FullName) continue;
                 if (!CompilerView(forward))
                     throw new InvalidDataException("Unexpected inline array intrinsic in " + m);
-                views.Add(m, new SplitView(m, result));
-                LowerInlineGetter(m, fields, target, report);
+                yield return (m, result, forward, fields);
             }
+        }
+    }
+
+    static void LowerSpanViews(ModuleDefinition module, Target target, Profile profile, MethodDefinition[] helpers,
+        Dictionary<TypeDefinition,FieldDefinition[]> buffers, Dictionary<string,string> report)
+    {
+        if (!profile.LowerSpanReturns && profile.References.Length == 0) return;
+        var views = new Dictionary<MethodDefinition, SplitView>();
+        if (profile.LowerSpanReturns)
+        foreach (var (m, result, _, fields) in InlineGetters(profile, helpers, buffers))
+        {
+            views.Add(m, new SplitView(m, result));
+            LowerInlineGetter(m, fields, target, report);
         }
 
         var callers = new Dictionary<MethodDefinition,List<(MethodDefinition,Instruction)>>();
@@ -256,6 +265,9 @@ static partial class InlineArrays
     // Follow an item address until the final read or write. Do not let a
     // stack-backed element escape through a ref return, pointer, or callee.
     static bool ConsumesItem(MethodBody body, Instruction item, bool readOnly)
+        => ItemUse(body, item, readOnly) != null;
+
+    static Instruction? ItemUse(MethodBody body, Instruction item, bool readOnly)
     {
         int above = 0;
         for (var i = item.Next; i != null && !HasOtherEntry(body, i); i = i.Next)
@@ -263,19 +275,19 @@ static partial class InlineArrays
             var code = i.OpCode.Code;
             if (above == 0)
             {
-                if (code is Code.Ldfld or Code.Ldobj or >= Code.Ldind_I1 and <= Code.Ldind_Ref) return true;
+                if (code is Code.Ldfld or Code.Ldobj or >= Code.Ldind_I1 and <= Code.Ldind_Ref) return i;
                 if (code == Code.Ldflda) continue;
-                if (code == Code.Initobj) return !readOnly;
+                if (code == Code.Initobj) return readOnly ? null : i;
             }
             if (above == 1 && code is Code.Stfld or Code.Stobj or Code.Stind_I or >= Code.Stind_Ref and <= Code.Stind_R8)
-                return !readOnly;
+                return readOnly ? null : i;
             if (SimpleLoad(i) || code is Code.Ldc_R4 or Code.Ldc_R8 or Code.Ldc_I8) { above++; continue; }
             if (above > 0 && i.OpCode.Name.StartsWith("conv.", StringComparison.Ordinal)) continue;
             if (above >= 2 && code is Code.Add or Code.Sub or Code.Mul or Code.And or Code.Or or Code.Xor)
             { above--; continue; }
-            return false;
+            return null;
         }
-        return false;
+        return null;
     }
 
     // Decompose a local span into two locals. All uses must be recognized

@@ -281,6 +281,11 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
                 bool write = profile.WriteBackCasts.Contains(key);
                 if (write || profile.CopyCasts.Contains(key))
                 {
+                    // CopyCasts selects a name, so it may also match overloads with
+                    // an open element type. The float snapshot rule cannot prove
+                    // that layout. Leave the call to normal target validation.
+                    if (!write && bytes.GenericArguments.Any(t => t.ContainsGenericParameter))
+                        continue;
                     if (!write && name == "Cast" && bytes.GenericArguments[0].FullName == "System.Numerics.Matrix4x4" &&
                         bytes.GenericArguments[1].MetadataType == MetadataType.Single &&
                         ins.Previous is { OpCode.Code: Code.Newobj, Operand: MethodReference singleMatrix } loadMatrix &&

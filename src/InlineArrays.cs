@@ -334,6 +334,8 @@ static partial class InlineArrays
             LowerNativeBorrows(module, profile, helpers, buffers, privateForwarders, borrows);
         if (target.AllowUnsafe && profile.Target == "net35")
             LowerSpanViews(module, target, profile, helpers, buffers, spanReturns);
+        if (!target.AllowUnsafe && !profile.Standard)
+            LowerIndexedViews(module, target, profile, helpers, buffers, spanReturns, blocked);
         if (details == null) return blocked;
         if (!profile.Standard && helpers.Length != 0)
         {

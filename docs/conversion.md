@@ -87,6 +87,14 @@ if (length != 0) first = 42;
 - 对返回栈上局部变量的视图、未知调用、未经验证的指针转换、视图装箱、重赋值和复杂控制流，转换器会拒绝无法证明的用法。此模式没有实现任意 ref struct 或任意 Span 返回。可以同时启用同步借用规则。
 - `test-span-returns.ps1` 用本地包验证生产库、中间库、消费程序和直接 net35 调用方。默认模式、net35 托管模式和 WP7 不开启此接口变换。
 
+### 托管目标的内联数组索引
+
+WP7 和关闭 unsafe 的 net35 可在生产库的严格配置中启用 `"LowerInlineIndexes": true`。它会改变二进制接口。对顺序布局、元素无托管引用的非泛型内联数组，转换器检查编译器生成的视图转发体，将 `Span<int> Edit()` 展开为 `int Edit(int index)` 和 `void Edit(int index, int value)`。只读视图只提供读方法。`SpanReturns` 记录转换后保留的读方法。读写按下标检查边界并直接访问原字段，结构体副本保持独立。
+
+先转换生产库，再把它列入调用方的 `References` 并提供转换后的 DLL。调用方可直接针对新接口编译。对从现代 IL 转换的调用方，支持保存在单次赋值局部变量中的视图、简单下标读写、`Length`、`IsEmpty` 和存入新局部变量的 `Slice`。原对象的托管引用只保留在调用方栈帧内。切片只保存偏移和长度，无须租用元素数组。跨库转交、捕获或返回视图等未验证的使用方式会阻止转换。
+
+`test-inline-indexes.ps1` 对照 .NET 10 与 CLR 2 双位宽执行结果，并以 WP7 SDK 引用检查产物。安装 NETFX 4.8 Tools 时还对 net35 托管模式的测试程序集执行 PEVerify。SDK 检查不代表手机端运行结果。
+
 ## 托管指针与裁剪
 
 - `BytePointers` 先检查方法的求值栈，再改写确认来自 `&byteArray[index]`、`stackalloc byte[n]` 或 `NativeMemory.Alloc(n)` 的局部字节指针。`BytePointer` 保存数组与偏移，支持部分整数循环、加减、按字节读写和 `finally` 内的释放。允许偏移恰好等于数组长度，解引用需要有效下标。`Free` 释放指令上的引用，存储由 GC 回收。内存会清零。数组长度受 `Int32` 和运行时限制。该模式只处理局部指针。跨方法传递需要下面的独立配置。

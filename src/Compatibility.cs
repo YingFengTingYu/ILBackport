@@ -172,13 +172,21 @@ sealed class Compatibility(ModuleDefinition module, Target target, HashSet<TypeR
             }
         } while (before != reasons.Count);
         var kept = edges.Keys.Except(reasons.Keys).Order().ToArray();
+        if (profile.LowerInlineIndexes)
+        {
+            // Root selection runs after view lowering. Report only the indexed
+            // methods in the surviving closure, never unrelated decoders.
+            var included = module.GetTypes().Where(t => !reasons.ContainsKey(Root(t).FullName))
+                .SelectMany(t => t.Methods).Select(m => m.FullName).ToHashSet(StringComparer.Ordinal);
+            spanReturns = spanReturns.Where(pair => included.Contains(pair.Value)).ToDictionary();
+        }
         File.WriteAllText(report, JsonSerializer.Serialize(new { Total = edges.Count, Direct = direct,
             Transitive = reasons.Count - direct, Compatible = kept, Blocked = reasons, OmittedMembers = removed, profile.RedirectCalls, profile.RejectBodies, profile.PointerSubset, profile.FixedCalls, profile.AddressImports, profile.ReadOnlyBytePins,
             AllowUnsafe = target.AllowUnsafe, profile.DesktopInterop, profile.NativeImports, profile.CheckedObjectCasts, profile.RejectAsPlatformUnsupported,
             profile.PrivateReadOnlyContracts, profile.NativeInlineBorrows, profile.ExportInlineArrays,
             profile.SnapshotDictionaries, profile.RoundSingles, profile.NoOptimization, profile.MethodRoots,
             profile.PublicApiRoots, profile.CheckedGenericCasts, profile.ExternalTypes, profile.EmptyArrayFields, profile.StaticContainers,
-            profile.LowerSpanReturns, SpanReturns = spanReturns,
+            profile.LowerSpanReturns, profile.LowerInlineIndexes, SpanReturns = spanReturns,
             profile.InferNativeInlineBorrows, InlineBorrows = inlineBorrows,
             profile.PruneIntrinsicHelpers, HardwareGuards = guards,
             Dependencies = edges.ToDictionary(e => e.Key, e => e.Value.Where(v => v != e.Key).Order().ToArray()) }, new JsonSerializerOptions { WriteIndented = true }));
