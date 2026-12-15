@@ -7,6 +7,7 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
     static string Key(TypeReference t) => t switch
     {
         GenericParameter p => "!!" + p.Position,
+        ByReferenceType r => Key(r.ElementType) + "&",
         GenericInstanceType g => g.ElementType.FullName + "<" + string.Join(",", g.GenericArguments.Select(Key)) + ">",
         ArrayType a => Key(a.ElementType) + "[]",
         _ => t.FullName
@@ -256,6 +257,18 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
             if (!profile.Standard && LowerCollectionCall(ins, method)) { Changes++; continue; }
             string? helper = (type, name) switch
             {
+                ("System.Enum" or "System.Version", "TryParse") when profile.Target == "net35" => name,
+                ("System.Reflection.ParameterInfo", "get_HasDefaultValue" or "GetCustomAttributesData") or
+                ("System.Reflection.MemberInfo" or "System.Reflection.Module", "GetCustomAttributesData") or
+                ("System.Reflection.MethodInfo", "CreateDelegate") or
+                ("System.Reflection.CustomAttributeData", "get_AttributeType") or
+                ("System.Reflection.PropertyInfo", "get_GetMethod" or "get_SetMethod") or
+                ("System.Threading.Interlocked", "MemoryBarrier") or
+                ("System.Runtime.CompilerServices.RuntimeHelpers", "EnsureSufficientExecutionStack")
+                    when profile.Target == "net35" => name,
+                ("System.Reflection.Assembly" or "System.Reflection.ConstructorInfo" or "System.Reflection.MemberInfo" or
+                    "System.Reflection.MethodInfo", "op_Equality" or "op_Inequality") when profile.Target == "net35" =>
+                        name == "op_Equality" ? "ReflectionEquals" : "ReflectionNotEquals",
                 ("System.Enum", "HasFlag" or "IsDefined") when !profile.Standard => name,
                 ("System.Convert", "ToBase64String") when !profile.Standard => name,
                 ("System.String", "Join") when !profile.Standard => name,

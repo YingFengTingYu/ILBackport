@@ -1,0 +1,30 @@
+{
+  "Target": "net35",
+  "CompatibleOnly": false,
+  "DropResources": false,
+  "Types": {
+    "System.Collections.Generic.IReadOnlyList`1": "System.Collections.Generic.IList`1",
+    "System.Collections.Generic.IReadOnlyCollection`1": "System.Collections.Generic.ICollection`1",
+    "System.Collections.Generic.IReadOnlyDictionary`2": "System.Collections.Generic.IDictionary`2"
+  },
+  "References": [
+    "System.Text.Json",
+    "System.Memory",
+    "System.IO.Pipelines",
+    "Microsoft.Bcl.AsyncInterfaces",
+    "System.Text.Encodings.Web",
+    "Flipside.Game",
+    "WindEngine"
+  ],
+  "StaticContainers": [
+    "Flipside.Client.Presentation.AssetBank",
+    "Flipside.Client.Presentation.ScreenLayer"
+  ],
+  "MethodRoots": [
+    "Flipside.Client.TitleFrameJson::get_Default",
+    "Flipside.Client.TitleFrameJson::get_TitleRaceFrame",
+    "System.Collections.Generic.Dictionary`2<System.String,Flipside.Client.Presentation.ScreenItem[]> Flipside.Client.Presentation.ScreenLayer::ReadLayouts(System.IO.Stream)",
+    "System.Collections.Generic.Dictionary`2<System.String,Flipside.Client.Presentation.AssetBank/SourceFrame[]> Flipside.Client.Presentation.AssetBank::ReadSprites(System.Text.Json.JsonElement)",
+    "System.Collections.Generic.Dictionary`2<System.String,WindEngine.Resources.ResourceId> Flipside.Client.Presentation.AssetBank::ReadCues(System.Text.Json.JsonElement)"
+  ]
+}

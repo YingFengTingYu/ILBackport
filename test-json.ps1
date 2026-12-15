@@ -20,7 +20,8 @@ try {
     $fx = "$env:WINDIR/Microsoft.NET/Framework/v2.0.50727"
     $ref = "${env:ProgramFiles(x86)}/Reference Assemblies/Microsoft/Framework/v3.5"
     $tool = 'src/bin/Release/net10.0/ILBackport.dll'
-    $profile = @{Target='net35';References=@('System.Memory','System.Text.Json','System.Text.Encodings.Web')}
+    $profile = @{Target='net35';References=@('System.Memory','System.Text.Json','System.Text.Encodings.Web',
+        'Microsoft.Bcl.AsyncInterfaces','System.IO.Pipelines')}
     $profile | ConvertTo-Json | Set-Content "$dest/client.json"
     dotnet $tool "$root/JsonDom.exe" $dest $fx $ref "$dest/client.json"
     if ($LASTEXITCODE) { throw 'client' }

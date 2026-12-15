@@ -40,6 +40,12 @@ namespace System.Runtime.InteropServices
             T copy = value;
             new ReadOnlySpan<byte>(&copy, width).CopyTo(destination);
         }
+        public static bool TryWrite<T>(Span<byte> destination, ref T value) where T : struct
+        {
+            if (destination.Length < SpanElement<T>.Width()) return false;
+            Write(destination, ref value);
+            return true;
+        }
 #pragma warning restore CS8500
         public static ref T GetReference<T>(Span<T> span) => ref span.GetReference();
         public static ref T GetReference<T>(ReadOnlySpan<T> span) => ref span.View.GetReference();

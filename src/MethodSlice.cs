@@ -6,8 +6,8 @@ using Mono.Cecil.Cil;
 sealed class MethodSlice(ModuleDefinition module, Target target)
 {
     readonly Dictionary<TypeDefinition, TypeDefinition> external = [];
-    readonly HashSet<MethodDefinition> unused = [];
     readonly HashSet<TypeDefinition> types = [];
+    readonly HashSet<TypeDefinition> staticOnly = [];
     readonly HashSet<MethodDefinition> methods = [];
     readonly Queue<MethodDefinition> pending = new();
 
@@ -27,10 +27,13 @@ sealed class MethodSlice(ModuleDefinition module, Target target)
         Type(type.BaseType);
         Attr(type);
         Generics(type);
-        foreach (var i in type.Interfaces) { Type(i.InterfaceType); Attr(i); }
-        foreach (var field in type.Fields) { Type(field.FieldType); Attr(field); }
+        bool container = staticOnly.Contains(type);
+        if (!container)
+            foreach (var i in type.Interfaces) { Type(i.InterfaceType); Attr(i); }
+        foreach (var field in type.Fields)
+            if (!container || field.IsStatic) { Type(field.FieldType); Attr(field); }
         foreach (var m in type.Methods)
-            if (m.IsVirtual || m.HasOverrides || m.Name == ".cctor" && !unused.Contains(m) || type.IsInterface ||
+            if ((!container && (m.IsVirtual || m.HasOverrides)) || m.Name == ".cctor" || type.IsInterface ||
                 type.BaseType?.FullName == "System.MulticastDelegate") Keep(m);
     }
 
@@ -74,6 +77,8 @@ sealed class MethodSlice(ModuleDefinition module, Target target)
 
     void Keep(MethodDefinition method)
     {
+        if (staticOnly.Contains(method.DeclaringType) && !method.IsStatic)
+            throw new InvalidDataException("Static slice requires instance method " + method.FullName);
         if (method.Module == module && methods.Add(method)) pending.Enqueue(method);
     }
 
@@ -104,10 +109,31 @@ sealed class MethodSlice(ModuleDefinition module, Target target)
             switch (i.Operand)
             {
                 case MethodReference call: Method(call); break;
-                case FieldReference field: Type(field.DeclaringType); Type(field.FieldType); break;
+                case FieldReference field:
+                    if (field.DeclaringType is TypeDefinition container && staticOnly.Contains(container) && field.Resolve() is not { IsStatic: true })
+                        throw new InvalidDataException("Static slice requires instance field " + field.FullName);
+                    Type(field.DeclaringType); Type(field.FieldType); break;
                 case TypeReference t: Type(t); break;
                 case CallSite site: Signature(site); break;
             }
+        }
+    }
+
+    static void CheckIntegerPattern(IEnumerable<MethodDefinition> methods)
+    {
+        foreach (var method in methods.Where(m => m.HasBody))
+        foreach (var i in method.Body.Instructions)
+        {
+            if (i.Operand is not MethodReference { Name: ".ctor", DeclaringType.FullName: "System.Text.RegularExpressions.Regex" }) continue;
+            if (i.OpCode.Code != Code.Newobj || i.Previous?.Operand is not MethodReference
+                { FullName: "System.TimeSpan System.TimeSpan::FromMilliseconds(System.Double)" } ||
+                i.Previous.Previous is not { OpCode.Code: Code.Ldc_R8, Operand: double timeout } || !(timeout > 0) ||
+                i.Previous.Previous.Previous?.OpCode.Code != Code.Ldc_I4_8 ||
+                i.Previous.Previous.Previous.Previous?.Operand is not @"^\s*(?:\+|\-)?[0-9]+\s*$" ||
+                method.Body.Instructions.Any(x => x.Operand is Instruction a && a.Offset > i.Previous.Previous.Previous.Previous.Offset &&
+                    a.Offset <= i.Offset || x.Operand is Instruction[] j && j.Any(t =>
+                        t.Offset > i.Previous.Previous.Previous.Previous.Offset && t.Offset <= i.Offset)))
+                throw new InvalidDataException("Unrecognized integer pattern in " + method.FullName);
         }
     }
 
@@ -115,14 +141,21 @@ sealed class MethodSlice(ModuleDefinition module, Target target)
     {
         if (profile.MethodRoots.Length == 0)
         {
-            if (profile.ExternalTypes.Length + profile.UnusedInitializers.Length + profile.EmptyArrayFields.Length > 0)
-                throw new InvalidDataException("ExternalTypes and UnusedInitializers require explicit MethodRoots.");
+            if (profile.ExternalTypes.Length + profile.EmptyArrayFields.Length + profile.StaticContainers.Length > 0)
+                throw new InvalidDataException("Additional method selection options require explicit MethodRoots.");
             return [];
         }
         if (module.EntryPoint != null || profile.CompatibleOnly || profile.Include.Length != 0 ||
             profile.Exclude.Length != 0 || profile.OmitMembers.Count != 0 || profile.PointerSubset != null)
             throw new InvalidDataException("MethodRoots requires a strict library conversion without other selections.");
         var all = module.GetTypes().ToArray();
+        foreach (var name in profile.StaticContainers)
+        {
+            if (module.GetType(name) is not { IsSealed: true, HasGenericParameters: false, BaseType.FullName: "System.Object" } owner ||
+                owner.Methods.Any(m => m.Name == "Finalize"))
+                throw new InvalidDataException("Expected sealed static slice container " + name);
+            staticOnly.Add(owner);
+        }
         foreach (var name in profile.EmptyArrayFields)
         {
             var field = all.SelectMany(t => t.Fields).SingleOrDefault(f => f.DeclaringType.FullName + "::" + f.Name == name);
@@ -159,18 +192,6 @@ sealed class MethodSlice(ModuleDefinition module, Target target)
                 throw new InvalidDataException("No matching external type " + name);
             external.Add(from, to);
         }
-        foreach (var name in profile.UnusedInitializers)
-        {
-            // Explicit opt-in only. The cctor may initialize one private or
-            // internal field with a factory. Check every use before omitting.
-            var init = module.GetType(name)?.Methods.SingleOrDefault(m => m.Name == ".cctor");
-            if (init?.Body?.Instructions is not [{ OpCode.Code: Code.Call, Operand: MethodDefinition { IsStatic: true, HasParameters: false } },
-                { OpCode.Code: Code.Stsfld, Operand: FieldDefinition f }, { OpCode.Code: Code.Ret }] ||
-                f.DeclaringType != init.DeclaringType || !f.IsInitOnly ||
-                !(f.IsPrivate || f.IsAssembly || f.DeclaringType.IsNotPublic))
-                throw new InvalidDataException("Unsupported initializer " + name);
-            unused.Add(init);
-        }
         Type(module.GetType("<Module>"));
         Attr(module);
         Attr(module.Assembly);
@@ -182,19 +203,23 @@ sealed class MethodSlice(ModuleDefinition module, Target target)
             foreach (var method in matches) Keep(method);
         }
         while (pending.TryDequeue(out var method)) Scan(method);
-        foreach (var init in unused)
-        {
-            var field = (FieldReference)init.Body.Instructions[1].Operand;
-            if (!types.Contains(init.DeclaringType) || methods.Contains(init) ||
-                methods.Any(m => m.HasBody && m.Body.Instructions.Any(i => i.Operand is FieldReference f &&
-                    f.DeclaringType.GetElementType() == field.DeclaringType && f.Name == field.Name)))
-                throw new InvalidDataException("Initializer cannot be removed: " + init.FullName);
-            init.DeclaringType.Fields.Remove((FieldDefinition)field);
-        }
+        if (profile.Types.GetValueOrDefault("System.Text.RegularExpressions.Regex") == "ILBackport.IntegerPattern")
+            CheckIntegerPattern(methods);
         if (external.Keys.Any(t => methods.Any(m => m.DeclaringType == t)))
             throw new InvalidDataException("A root cannot be externalized.");
         if (external.Count > 0) new ExternalTypes(module, external).Rebind(types, methods);
-        var removed = all.SelectMany(t => t.Methods).Where(m => !methods.Contains(m)).Select(m => m.FullName).ToArray();
+        var removed = all.SelectMany(t => t.Methods).Where(m => !methods.Contains(m)).Select(m => m.FullName).ToList();
+        foreach (var t in staticOnly)
+        {
+            if (!types.Contains(t)) throw new InvalidDataException("Unused static slice container " + t.FullName);
+            t.Interfaces.Clear();
+            t.IsAbstract = true;
+            foreach (var field in t.Fields.Where(f => !f.IsStatic).ToArray())
+            {
+                removed.Add(field.FullName);
+                t.Fields.Remove(field);
+            }
+        }
         foreach (var t in all.Reverse())
         {
             if (!types.Contains(t))
@@ -215,6 +240,6 @@ sealed class MethodSlice(ModuleDefinition module, Target target)
             foreach (var m in t.Methods.Where(m => !methods.Contains(m)).ToArray()) t.Methods.Remove(m);
         }
         Console.WriteLine($"Selected {methods.Count} methods in {types.Count} types for {profile.MethodRoots.Length} roots.");
-        return removed;
+        return removed.ToArray();
     }
 }

@@ -14,6 +14,7 @@ namespace System.Runtime.ExceptionServices
         readonly Exception error;
         ExceptionDispatchInfo(Exception e) => error = e ?? throw new ArgumentNullException("e");
         public static ExceptionDispatchInfo Capture(Exception e) => new ExceptionDispatchInfo(e);
+        public Exception SourceException => error;
         public void Throw() { throw error; }
     }
 }
@@ -25,6 +26,7 @@ namespace System.Threading.Tasks
     {
         TaskScheduler() { }
         public static TaskScheduler Default { get; } = new TaskScheduler();
+        public static TaskScheduler Current => Default;
     }
 }
 

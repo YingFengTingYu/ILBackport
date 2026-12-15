@@ -31,6 +31,9 @@ namespace ILBackport
             return completion.Task;
         }
         public static Task FlushAsync(Stream s) => FlushAsync(s, default);
+        public static Task BaseFlushAsync(Stream s) => FlushAsync(s, default);
+        public static Task BaseWriteAsync(Stream s, byte[] b, int offset, int count) => WriteAsync(s, b, offset, count, default);
+        public static Task<int> BaseReadAsync(Stream s, byte[] b, int offset, int count) => ReadAsync(s, b, offset, count, default);
         public static Task FlushAsync(Stream s, CancellationToken token) =>
             s is IStreamFlush f ? f.FlushAsync(token) : BaseFlushAsync(s, token);
         public static Task BaseFlushAsync(Stream s, CancellationToken token) =>

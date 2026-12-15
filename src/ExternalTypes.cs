@@ -16,15 +16,15 @@ sealed class ExternalTypes(ModuleDefinition module, Dictionary<TypeDefinition, T
             foreach (var arg in g.GenericArguments) result.GenericArguments.Add(Bind(arg));
             return result;
         }
-        if (item == s.ElementType) return t;
+        if (item == s.ElementType && s is not IModifierType) return t;
         return s switch
         {
             ByReferenceType => new ByReferenceType(item),
             PointerType => new PointerType(item),
             ArrayType { IsVector: true } => new ArrayType(item),
             PinnedType => new PinnedType(item),
-            RequiredModifierType req => new RequiredModifierType(req.ModifierType, item),
-            OptionalModifierType opt => new OptionalModifierType(opt.ModifierType, item),
+            RequiredModifierType req => new RequiredModifierType(Bind(req.ModifierType), item),
+            OptionalModifierType opt => new OptionalModifierType(Bind(opt.ModifierType), item),
             _ => throw new InvalidDataException("Unsupported external signature " + t)
         };
     }

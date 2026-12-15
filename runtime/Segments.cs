@@ -80,6 +80,10 @@ namespace System
         public ref readonly T GetPinnableReference() => ref view.GetPinnableReference();
         internal Span<T> View => view;
         internal bool IsArray => view.IsArray;
+        public static bool operator ==(ReadOnlySpan<T> a, ReadOnlySpan<T> b) => a.view == b.view;
+        public static bool operator !=(ReadOnlySpan<T> a, ReadOnlySpan<T> b) => !(a == b);
+        public override bool Equals(object obj) => throw new NotSupportedException();
+        public override int GetHashCode() => throw new NotSupportedException();
 #endif
         internal ReadOnlySpan(Span<T> span) { view = span; }
         public ReadOnlySpan(T[] a) { view = new Span<T>(a); }

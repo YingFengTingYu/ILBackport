@@ -1,0 +1,28 @@
+{
+  "Target": "net35",
+  "CompatibleOnly": false,
+  "DropResources": false,
+  "Types": {
+    "System.Collections.Generic.IReadOnlyList`1": "System.Collections.Generic.IList`1",
+    "System.Collections.Generic.IReadOnlyCollection`1": "System.Collections.Generic.ICollection`1",
+    "System.Collections.Generic.IReadOnlyDictionary`2": "System.Collections.Generic.IDictionary`2"
+  },
+  "UnsignedCopy": true,
+  "DropAttributes": [
+    "System.Runtime.InteropServices.DefaultDllImportSearchPathsAttribute"
+  ],
+  "References": [
+    "System.Memory"
+  ],
+  "MethodRoots": [
+    "System.Void System.IO.Pipelines.PipeWriter::.ctor()",
+    "System.IO.Pipelines.PipeOptions::get_Default",
+    "System.IO.Pipelines.PipeOptions::get_MinimumSegmentSize",
+    "System.IO.Pipelines.ReadResult::.ctor",
+    "System.IO.Pipelines.ReadResult::get_Buffer",
+    "System.IO.Pipelines.ReadResult::get_IsCanceled",
+    "System.IO.Pipelines.ReadResult::get_IsCompleted",
+    "System.IO.Pipelines.PipeReader::AdvanceTo",
+    "System.IO.Pipelines.PipeReader::ReadAtLeastAsync"
+  ]
+}

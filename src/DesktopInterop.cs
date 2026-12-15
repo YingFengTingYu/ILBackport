@@ -14,6 +14,24 @@ sealed partial class Rewriter
             _ => 0
         };
         if (Width(a) != 0 && Width(a) == Width(b)) return true;
+        if (a.IsValueType && b.IsValueType && a is not TypeSpecification && b is not TypeSpecification)
+        {
+            // A sequential struct of primitive integer fields can be viewed
+            // through a second layout with the same widths and packing.
+            try
+            {
+                if (a.Resolve() is { IsSequentialLayout: true, HasGenericParameters: false } x &&
+                    b.Resolve() is { IsSequentialLayout: true, HasGenericParameters: false } y &&
+                    x.PackingSize == y.PackingSize && x.ClassSize == y.ClassSize)
+                {
+                    int[] Layout(TypeDefinition type) => type.Fields.Where(f => !f.IsStatic)
+                        .Select(f => Width(f.FieldType)).ToArray();
+                    var widths = Layout(x);
+                    return widths.Length > 0 && !widths.Contains(0) && widths.SequenceEqual(Layout(y));
+                }
+            }
+            catch (AssemblyResolutionException) { return false; }
+        }
         // Generic arguments that never occur in the storage cannot change
         // the GC map or size. Do not erase casts between arbitrary structs.
         return a is GenericInstanceType left && b is GenericInstanceType right &&

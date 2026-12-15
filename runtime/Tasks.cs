@@ -12,6 +12,9 @@ namespace System.Threading.Tasks
 
     public class Task
     {
+#if !WP7
+        public static TaskFactory Factory { get; } = new TaskFactory();
+#endif
         internal bool DispatchAsync;
         bool canceled;
         public bool IsCanceled { get { lock (gate) return canceled; } }
@@ -201,6 +204,11 @@ namespace System.Threading.Tasks
         public static ValueTask FromCanceled(CancellationToken token) => new ValueTask(Task.FromCanceled(token));
         public static ValueTask<T> FromCanceled<T>(CancellationToken token) => new ValueTask<T>(Task.FromCanceled<T>(token));
         public ValueTask(Task task) { this.task = task ?? throw new ArgumentNullException(); }
+#if !WP7
+        public ValueTask(Sources.IValueTaskSource source, short token) =>
+            task = SourceTask.Bind(source ?? throw new ArgumentNullException(nameof(source)), token);
+#endif
+        public bool IsCompletedSuccessfully => task == null || task.IsCompletedSuccessfully;
         public Task AsTask() => task ?? Task.CompletedTask;
         public bool IsCompleted => task == null || task.IsCompleted;
         public ValueTaskAwaiter GetAwaiter() => new ValueTaskAwaiter(this);
@@ -212,6 +220,11 @@ namespace System.Threading.Tasks
         readonly T value;
         public ValueTask(T value) { this.value = value; task = null; }
         public ValueTask(Task<T> task) { value = default; this.task = task ?? throw new ArgumentNullException(); }
+#if !WP7
+        public ValueTask(Sources.IValueTaskSource<T> source, short token) =>
+            task = SourceTask.Bind(source ?? throw new ArgumentNullException(nameof(source)), token);
+#endif
+        public bool IsCompletedSuccessfully => task == null || task.IsCompletedSuccessfully;
         public T Result => task == null ? value : task.Result;
         public bool IsCompleted => task == null || task.IsCompleted;
         public Task<T> AsTask() => task ?? Task.FromResult(value);

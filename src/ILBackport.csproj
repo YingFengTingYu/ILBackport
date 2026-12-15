@@ -20,6 +20,8 @@
   </ItemGroup>
   <ItemGroup Condition="'$(JsonRefs)' == 'true'">
     <PackageDownload Include="System.Text.Json" Version="[10.0.16]" />
+    <PackageDownload Include="Microsoft.Bcl.AsyncInterfaces" Version="[10.0.16]" />
+    <PackageDownload Include="System.IO.Pipelines" Version="[10.0.16]" />
     <PackageDownload Include="System.Text.Encodings.Web" Version="[10.0.16]" />
     <PackageDownload Include="System.Memory" Version="[4.6.3]" />
   </ItemGroup>

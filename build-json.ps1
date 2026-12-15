@@ -20,7 +20,9 @@ try {
     $inputs = @(
         @('System.Text.Encodings.Web','10.0.16','enc'),
         @('System.Memory','4.6.3','memory'),
-        @('System.Text.Json','10.0.16','dom')
+        @('Microsoft.Bcl.AsyncInterfaces','10.0.16','enc'),
+        @('System.IO.Pipelines','10.0.16','pipe'),
+        @('System.Text.Json','10.0.16','serializer')
     )
     foreach ($entry in $inputs) {
         $name, $version, $profile = $entry

@@ -117,6 +117,14 @@ namespace System
             }
             return ref ((ISpanStorage)owner).At<T>(start);
         }
+        public static bool operator ==(Span<T> a, Span<T> b)
+        {
+            if (a.Length != b.Length) return false;
+            fixed (T* x = &a.GetReference(), y = &b.GetReference()) return x == y;
+        }
+        public static bool operator !=(Span<T> a, Span<T> b) => !(a == b);
+        public override bool Equals(object obj) => throw new NotSupportedException();
+        public override int GetHashCode() => throw new NotSupportedException();
         public Span<T> Slice(int offset) => Slice(offset, Length - offset);
         public Span<T> Slice(int offset, int count)
         {

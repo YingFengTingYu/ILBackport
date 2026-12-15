@@ -69,37 +69,4 @@ namespace System.Runtime.CompilerServices
             inner.AwaitUnsafeOnCompleted(ref awaiter, ref state);
     }
 }
-
-namespace System.Buffers
-{
-    public interface IBufferWriter<T>
-    {
-        void Advance(int count);
-        Memory<T> GetMemory(int sizeHint = 0);
-        Span<T> GetSpan(int sizeHint = 0);
-    }
-}
-
-namespace System.IO.Pipelines
-{
-    public struct FlushResult
-    {
-        public bool IsCanceled { get; }
-        public bool IsCompleted { get; }
-        public FlushResult(bool isCanceled, bool isCompleted) { IsCanceled = isCanceled; IsCompleted = isCompleted; }
-    }
-
-    // Contract for derived writers. No Pipe implementation or scheduler.
-    public abstract class PipeWriter : Buffers.IBufferWriter<byte>
-    {
-        public abstract void Advance(int count);
-        public abstract Memory<byte> GetMemory(int sizeHint = 0);
-        public abstract Span<byte> GetSpan(int sizeHint = 0);
-        public abstract void CancelPendingFlush();
-        public abstract void Complete(Exception exception = null);
-        public abstract ValueTask<FlushResult> FlushAsync(CancellationToken token = default);
-        public virtual bool CanGetUnflushedBytes => false;
-        public virtual long UnflushedBytes => throw new NotSupportedException();
-    }
-}
 #endif
