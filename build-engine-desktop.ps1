@@ -28,14 +28,17 @@ try {
         $Core = "$root/engine/bin/WindEngine/release_net10.0/WindEngine.dll"
     }
     $deps = Split-Path $Core
-    Invoke-DesktopBuild ($build + @('ports/Zstd','--artifacts-path',"$root/zstd"))
     & ./build-json.ps1 -Output $stage
     $libs = Get-Content profiles/net35.json -Raw | ConvertFrom-Json -AsHashtable
     $libs.UnsignedCopy = $true
     $libs.CompatibleOnly = $libs.DropResources = $false
     $libs | ConvertTo-Json -Depth 8 | Set-Content "$stage/libraries.json"
-    $zstd = (Get-ChildItem "$root/zstd/bin" -Filter ILBackport.Zstd.dll -Recurse -File | Select-Object -First 1).FullName
-    foreach ($inputPath in $zstd,"$deps/StbTrueTypeSharp.dll","$deps/StbImageSharp.dll","$deps/NLayer.dll") {
+    $zstd = "$cache/zstdsharp.port/0.8.8/lib/net462/ZstdSharp.dll"
+    if ([Reflection.AssemblyName]::GetAssemblyName($zstd).FullName -ne [Reflection.AssemblyName]::GetAssemblyName("$deps/ZstdSharp.dll").FullName) {
+        throw 'Expected matching ZstdSharp inputs for desktop and modern builds'
+    }
+    Invoke-DesktopBuild @($tool,$zstd,$stage,$fx,$ref,'profiles/zstdsharp.net35.json')
+    foreach ($inputPath in "$deps/StbTrueTypeSharp.dll","$deps/StbImageSharp.dll","$deps/NLayer.dll") {
         "$inputPath $((Get-FileHash $inputPath).Hash)"
         Invoke-DesktopBuild @($tool,$inputPath,$stage,$fx,$ref,"$stage/libraries.json")
     }

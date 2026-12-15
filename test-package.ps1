@@ -16,6 +16,7 @@ try {
             'tools/wp7/THIRD-PARTY.wp7.txt','tools/wp7/LICENSE.SharpZipLib.txt',
             'build/ILBackport.Build.targets', 'tools/profiles/default.json', 'tools/net35/Legacy.dll', 'tools/net35/ILBackport.Zstd.dll', 'tools/net35-safe/Legacy.dll',
             'tools/profiles/markdig.net35.json','tools/profiles/json-net35/enc.json','tools/profiles/json-net35/memory.json',
+            'tools/profiles/zstdsharp.net35.json',
             'tools/net35/ILBackport.WebSockets.dll',
             'tools/profiles/json-net35/pipe.json','tools/profiles/json-net35/serializer.json',
             'tools/net10.0/ILBackport.dll', 'tools/net10.0/ILBackport.runtimeconfig.json',

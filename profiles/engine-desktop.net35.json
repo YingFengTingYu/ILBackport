@@ -4,7 +4,6 @@
     "System.Collections.Generic.IReadOnlyList`1": "System.Collections.Generic.IList`1",
     "System.Collections.Generic.IReadOnlyCollection`1": "System.Collections.Generic.ICollection`1",
     "System.Collections.Generic.IReadOnlyDictionary`2": "System.Collections.Generic.IDictionary`2",
-    "ZstdSharp.Decompressor": "ILBackport.Compression.Decompressor",
     "System.Globalization.CultureNotFoundException": "System.ArgumentException",
     "Microsoft.Win32.SafeHandles.SafeFileHandle": "ILBackport.PositionedReader"
   },
@@ -19,7 +18,7 @@
   "References": [
     "StbTrueTypeSharp",
     "StbImageSharp",
-    "ILBackport.Zstd",
+    "ZstdSharp",
     "System.Memory",
     "System.IO.Pipelines",
     "Microsoft.Bcl.AsyncInterfaces",

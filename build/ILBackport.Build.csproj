@@ -2,7 +2,7 @@
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <PackageId>ILBackport.Build</PackageId>
-    <Version>0.1.0-preview.6</Version>
+    <Version>0.1.0-preview.7</Version>
     <Authors>YingFengTingYu</Authors>
     <Copyright>Copyright (c) 2026 YingFengTingYu</Copyright>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
@@ -11,7 +11,7 @@
     <RepositoryType>git</RepositoryType>
     <PackageTags>msbuild;il;cil;backport;net35;wp7;dotnet-framework;clr2</PackageTags>
     <Description>Opt-in MSBuild task for rewriting supported .NET 10 libraries to run on .NET Framework 3.5 (CLR 2). Includes command-line support for Windows Phone 7.1 with SDK reference checks.</Description>
-    <PackageReleaseNotes>Adapts object equality comparers at supported dictionary and set constructors on CLR 2. Includes optional net35 binary WebSocket support for plain ws:// connections, bounded reader waits and timed cancellation.</PackageReleaseNotes>
+    <PackageReleaseNotes>Supports static managed function pointers on unsafe net35, unaligned block operations, linked cancellation and dynamic delegates. Includes profiles for unsliced net462 ZstdSharp, System.Text.Json and System.IO.Pipelines.</PackageReleaseNotes>
     <IncludeBuildOutput>false</IncludeBuildOutput>
     <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
     <NuGetAudit>false</NuGetAudit>
@@ -29,6 +29,7 @@
     <None Include="default.json" Pack="true" PackagePath="tools/profiles/" />
     <None Include="../profiles/json-net35/*.json" Pack="true" PackagePath="tools/profiles/json-net35/" />
     <None Include="../profiles/markdig.net35.json" Pack="true" PackagePath="tools/profiles/" />
+    <None Include="../profiles/zstdsharp.net35.json" Pack="true" PackagePath="tools/profiles/" />
   </ItemGroup>
   <Target Name="ValidateSupport" BeforeTargets="GenerateNuspec">
     <Error Condition="'$(SupportDir)' == '' or !Exists('$(SupportDir)/safe/Legacy.dll') or !Exists('$(SupportDir)/Legacy.dll') or !Exists('$(SupportDir)/ILBackport.Zstd.dll') or !Exists('$(SupportDir)/tool/ILBackport.dll') or !Exists('$(SupportDir)/phone/Legacy.dll')"
