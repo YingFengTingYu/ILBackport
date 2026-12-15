@@ -1,5 +1,33 @@
 # ILBackport 验收记录
 
+## 2026-12-15 CLR 2 内联数组返回值
+
+ILBackport 实验分支 `codex/intrinsic-lowering` 包含转换实现 `22e6525`、用例和桌面配置 `c4dc968`、本地包 `8310f56`。WindEngine 独立工作树 `codex/ilbackport-simd` 为 `9b7bcf4c`，仅改 Windows.Legacy 的配置、包引用及 README。Flipside 为未修改的 `13f9320`，现代游戏输入使用引擎 dev.90。以下命令在 ILBackport 仓库执行，`$tree` 指向独立工作树。
+
+~~~powershell
+pwsh ./test-package.ps1
+pwsh ./test-span-returns.ps1
+Copy-Item ./out/feed/ILBackport.Build.0.1.0-preview.11.nupkg "$tree/artifacts/packages/"
+pwsh ./test-client-assets.ps1 -WindEngine $tree
+pwsh ./test-legacy-host.ps1 -WindEngine $tree -Window Race
+pwsh "$tree/tests/WindowsLegacySmoke/Test-Desktop.ps1"
+pwsh ./test-native-game.ps1 -WindEngine $tree -LastTrack 1
+~~~
+
+### 方法及生命周期
+
+- 本地包 SHA256 为 `4DF2D31C2192D4EB223D46231081EE10E874054553BA94C7A18DFC56DEE6C9FC`。按 preview.10 的 `OmittedMembers` 逐条比对 preview.11 的 `SpanReturns` 键，并用 Cecil 确认每个新签名在宿主实际使用的 WindEngine.dll 中存在。Core 方法数 13,119 → 13,176，省略 57 → 0，阻塞 0。对应 28 种内联数组各一对访问器和一个带动态长度的 BclCompat 泛型只读入口。
+- 以上 57 个方法保留名称并更改签名。视图通过 ref 或 ref readonly 和 out 长度传递。现有明确指定的同步借用点仍可内联。此结果不代表完整保留 .NET 10 的二进制接口。
+- `tests/native/CheckSpanReturns.cs` 用 CLR 2 动态方法直接调用公开与非公开类型中的访问器，未改被测 DLL。每个访问器取堆数组中第二个结构的首引用，触发 GC 后逐项与字段地址比较。x86 和 x64 每边各通过 56 个内联入口、1,382 次地址比较，另用非零数组偏移及长度 7 验证泛型入口。按需处理的流写入、渲染常量、矩阵扫描及纹理解码另由应用测试验证。
+- `out/span-returns-47efe457-b3b7-451b-b64b-7727dccafc16` 包含三个单独编译的现代程序集。两个库分别转换，应用不启用接口变换也能调用转换后的库。两层切片、值复制、GC 后写回、负下标、越界和整数溢出形状在 .NET 10.0.16 及 CLR 2.0.50727.9188 双位宽通过。直接编译的 net35 调用方也通过，给只读引用赋值产生 CS8331。裸指针捕获、未启用变换的转交、局部地址逃逸及未知调用均按预期失败。
+
+### 应用回归
+
+- `out/client-assets-f8a24c42-3088-4e99-a955-fd07f985ef2c` 的资源与纹理摘要分别为 `20B1F8B5FBC7966FF8FEDA8455FD605303E16926FB04782B1F81DEC5E50EA311` 和 `B35268B7AFB729BB38E9FC93AC65FB58B113BD349EA1B3B08CEEF6618409CBB1`。两份目录、三份 bundle 及离线缓存通过。
+- 实测用 `-GameArtifacts` 复用上述目录下的 game，`-Window Build` 后分别启动 play-x86.exe 和 play-x64.exe 执行 race、reload。宿主目录为 `out/host-ce6ddd52-d87c-429d-9168-bd76174a2bd0`。Core SHA256 为 `B7AB06F8E230B8E90B57A4A8D645E9FB787239A927A44FE6D3CFEA0D8A9D972C`，与 MSBuild 产物一致。两边通过窗口菜单进入首关，均解锁第二关并在新进程读回 1,819 帧。D3D9 分别呈现 3,284 和 4,797 次。两张结算图 SHA256 均为 `26CC2C0D4AF2682B90C244B683A1A150DA58D8C0381B19BC9ADAFAB15719B64A`，与 preview.10 的第一名 1,354 分结算图一致。桌面冒烟通过输入、PNG、音频、混合、回读及退出。本次未重测联机。
+- `out/reg11` 下 13 组回归均通过，含托管与原生内联数组、ATC、地址、构建包公开入口、通用指令转换、JSON、音频和原版 ZstdSharp 互解。另在 `out/game-cecb0c644c70474098b710b9eddcae8d` 跑裁剪版回放，CLR 2 双位宽与 .NET Core 3.1.27 上的 Standard 2.0、2.1 均与 .NET 10 匹配。
+- WP7Smoke 仅在本次测试进程覆盖包版本为 preview.11，沿用安全模式。XAP SHA256 为 `3B59A4531F74D05AF09F87AB40E542931E4D04AD050CBF607A5E89D09A405FFB`，9 个程序集通过 SDK 引用和安全检查。未运行 WPR、官方模拟器和真机。引擎编译仍有 NVorbis 的 CA2265 警告。
+
 ## 2026-12-15 System.Memory 的公开入口和 CLR 2 泛型引用
 
 本地构建使用 ILBackport `codex/intrinsic-lowering` 的 `ca19259`，另有独立包测试 `5e5ef0e`。WindEngine 在 `codex/ilbackport-simd` 工作树提交 `1a197311`，只调整 Windows.Legacy 的本地包版本和说明。Flipside 为 `13f9320`，现代游戏输入使用引擎 dev.90。包 `ILBackport.Build.0.1.0-preview.10.nupkg` 的 SHA256 为 `DDB163D86B049689BCCD0FF116DD8925633C2F17056B5E2E87E3D7439C494DF0`。宿主和该包的 net35/Legacy.dll 均为 `BD973162CE589B4DCCF90A46C03D521AA7D113CB2BC45D0E0FB0A6F2B3771B2C`。以下命令在 ILBackport 项目中执行，`$tree` 指向隔离的 WindEngine 工作树。
