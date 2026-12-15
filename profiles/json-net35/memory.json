@@ -24,6 +24,11 @@
     "System.SpanHelpers/PerTypeValues`1::EmptyArray"
   ],
   "MethodRoots": [
+    "System.Void System.Buffers.ReadOnlySequenceSegment`1::.ctor()",
+    "System.Void System.Buffers.ReadOnlySequence`1::.ctor(System.Buffers.ReadOnlySequenceSegment`1<T>,System.Int32,System.Buffers.ReadOnlySequenceSegment`1<T>,System.Int32)",
+    "System.Void System.Buffers.ReadOnlySequenceSegment`1::set_Memory(System.ReadOnlyMemory`1<T>)",
+    "System.Void System.Buffers.ReadOnlySequenceSegment`1::set_Next(System.Buffers.ReadOnlySequenceSegment`1<T>)",
+    "System.Void System.Buffers.ReadOnlySequenceSegment`1::set_RunningIndex(System.Int64)",
     "System.Boolean System.Buffers.Text.Utf8Parser::TryParse(System.ReadOnlySpan`1<System.Byte>,System.Single&,System.Int32&,System.Char)",
     "System.Boolean System.Buffers.Text.Utf8Parser::TryParse(System.ReadOnlySpan`1<System.Byte>,System.Double&,System.Int32&,System.Char)",
     "System.Boolean System.Buffers.Text.Utf8Parser::TryParse(System.ReadOnlySpan`1<System.Byte>,System.Int32&,System.Int32&,System.Char)",

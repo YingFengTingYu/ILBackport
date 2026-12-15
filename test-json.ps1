@@ -7,6 +7,12 @@ try {
     "Evidence $root"
     $dest = "$root/net35"
     & ./build-json.ps1 -Output $dest
+    foreach ($name in 'System.Text.Json','System.IO.Pipelines') {
+        $report = Get-Content "$dest/$name.dll.report.json" -Raw | ConvertFrom-Json -AsHashtable
+        if ($report.Blocked.Count -or $report.OmittedMembers.Count -or $report.MethodRoots.Count) {
+            throw "Expected an unsliced $name"
+        }
+    }
     $modern = (Get-ChildItem "$env:ProgramFiles/dotnet/packs/Microsoft.NETCore.App.Ref/10.*/ref/net10.0" -Directory | Select-Object -Last 1).FullName
     $csc = "$env:ProgramFiles/dotnet/sdk/$(dotnet --version)/Roslyn/bincore/csc.dll"
     $flags = @($csc,'/nologo','/nostdlib','/noconfig','/optimize+','/unsafe-')

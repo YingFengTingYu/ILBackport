@@ -3,9 +3,46 @@ using System.IO;
 using System.Text;
 using System.Text.Json;
 using System.Text.Encodings.Web;
+using System.Collections.Generic;
+using System.Threading;
+using System.IO.Pipelines;
 
 public class JsonDom
 {
+    public sealed class Player
+    {
+        public string Name { get; set; }
+        public List<int> Times { get; set; }
+    }
+    static void Reflection()
+    {
+        var player = new Player { Name = "试跑", Times = new List<int> { 7, 13 } };
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(player);
+        var copy = JsonSerializer.Deserialize<Player>(bytes);
+        if (copy.Name != player.Name || copy.Times[1] != 13) throw new Exception("reflection");
+        Console.WriteLine(Encoding.UTF8.GetString(bytes));
+        using (var first = new CancellationTokenSource())
+        using (var second = new CancellationTokenSource())
+        using (var link = CancellationTokenSource.CreateLinkedTokenSource(first.Token, second.Token))
+        using (var ms = new MemoryStream())
+        {
+            if (link.Token.Equals(first.Token) || !first.Token.Equals(first.Token)) throw new Exception("token");
+            JsonSerializer.SerializeAsync(ms, player, cancellationToken: link.Token).GetAwaiter().GetResult();
+            ms.Position = 0;
+            copy = JsonSerializer.DeserializeAsync<Player>(ms, cancellationToken: link.Token).GetAwaiter().GetResult();
+            if (copy.Name != player.Name || copy.Times[0] != 7) throw new Exception("async");
+            second.Cancel();
+            if (!link.IsCancellationRequested || first.IsCancellationRequested) throw new Exception("cancel");
+            Console.WriteLine("PASS reflection, async stream, linked cancellation");
+            var pipe = new Pipe();
+            JsonSerializer.SerializeAsync(pipe.Writer, player).GetAwaiter().GetResult();
+            pipe.Writer.Complete();
+            copy = JsonSerializer.DeserializeAsync<Player>(pipe.Reader).GetAwaiter().GetResult();
+            pipe.Reader.Complete();
+            if (copy.Name != player.Name || copy.Times[1] != 13) throw new Exception("pipe");
+            Console.WriteLine("PASS pipe");
+        }
+    }
     static int count;
     static ulong hash;
     static void Add(string text)
@@ -84,6 +121,7 @@ public class JsonDom
             try { using (var invalid = JsonDocument.Parse("[1,]")) return 2; }
             catch (JsonException) { }
             Console.WriteLine("PASS clone, escapes, exponent, invalid JSON");
+            Reflection();
             return 0;
         }
         catch (Exception e) { Console.WriteLine(e); return 1; }

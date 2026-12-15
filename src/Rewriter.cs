@@ -73,6 +73,14 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
             }
             if (ins.Operand is not MethodReference method) continue;
             if (profile.Target == "net35" && ins.OpCode == OpCodes.Newobj &&
+                method.FullName == "System.Void System.OperationCanceledException::.ctor(System.String,System.Exception,System.Threading.CancellationToken)")
+            {
+                ins.Operand = module.ImportReference(library.Methods.Single(m => m.Name == "CancellationError"));
+                ins.OpCode = OpCodes.Call;
+                Changes++;
+                continue;
+            }
+            if (profile.Target == "net35" && ins.OpCode == OpCodes.Newobj &&
                 method.FullName == "System.Void System.ReadOnlySpan`1<System.Char>::.ctor(!0&)" &&
                 ins.Next is { OpCode.Code: Code.Call, Operand: MethodReference concat } &&
                 concat.FullName == "System.String System.String::Concat(System.ReadOnlySpan`1<System.Char>,System.ReadOnlySpan`1<System.Char>)" &&
@@ -398,6 +406,7 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
                 ("System.TimeSpan", "get_TotalSeconds") => "TotalSeconds",
                 ("System.Xml.Linq.XElement", "Load") => name,
                 ("System.Type", "op_Equality") => "TypeEquals",
+                ("System.Type", "get_IsConstructedGenericType") when profile.Target == "net35" => "ConstructedGenericType",
                 ("System.Type", "op_Inequality") when profile.Target == "net35" => "TypeNotEquals",
                 ("System.IntPtr", "op_Addition") when profile.Target == "net35" => "AddBytes",
                 ("System.IntPtr", "op_Subtraction") when profile.Target == "net35" => "SubtractBytes",

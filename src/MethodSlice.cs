@@ -143,6 +143,8 @@ sealed class MethodSlice(ModuleDefinition module, Target target)
         {
             if (profile.ExternalTypes.Length + profile.EmptyArrayFields.Length + profile.StaticContainers.Length > 0)
                 throw new InvalidDataException("Additional method selection options require explicit MethodRoots.");
+            if (profile.Types.GetValueOrDefault("System.Text.RegularExpressions.Regex") == "ILBackport.IntegerPattern")
+                CheckIntegerPattern(module.GetTypes().SelectMany(t => t.Methods));
             return [];
         }
         if (module.EntryPoint != null || profile.CompatibleOnly || profile.Include.Length != 0 ||

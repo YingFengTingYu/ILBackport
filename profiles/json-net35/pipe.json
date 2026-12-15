@@ -13,16 +13,5 @@
   ],
   "References": [
     "System.Memory"
-  ],
-  "MethodRoots": [
-    "System.Void System.IO.Pipelines.PipeWriter::.ctor()",
-    "System.IO.Pipelines.PipeOptions::get_Default",
-    "System.IO.Pipelines.PipeOptions::get_MinimumSegmentSize",
-    "System.IO.Pipelines.ReadResult::.ctor",
-    "System.IO.Pipelines.ReadResult::get_Buffer",
-    "System.IO.Pipelines.ReadResult::get_IsCanceled",
-    "System.IO.Pipelines.ReadResult::get_IsCompleted",
-    "System.IO.Pipelines.PipeReader::AdvanceTo",
-    "System.IO.Pipelines.PipeReader::ReadAtLeastAsync"
   ]
 }

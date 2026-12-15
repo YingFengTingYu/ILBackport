@@ -30,6 +30,7 @@ namespace ILBackport
 {
     public static partial class Library
     {
+        public static bool ConstructedGenericType(Type type) => type.IsGenericType && !type.IsGenericTypeDefinition;
         public static void EnsureSufficientExecutionStack()
         {
             try { System.Runtime.CompilerServices.RuntimeHelpers.ProbeForSufficientStack(); }
@@ -54,7 +55,12 @@ namespace ILBackport
             catch (ArgumentException) { return false; }
             catch (OverflowException) { return false; }
         }
-        public static Delegate CreateDelegate(MethodInfo method, Type type) => Delegate.CreateDelegate(type, method);
+        public static Delegate CreateDelegate(MethodInfo method, Type type)
+        {
+            if (method == null) throw new NullReferenceException();
+            return method is System.Reflection.Emit.DynamicMethod generated
+                ? generated.CreateDelegate(type) : Delegate.CreateDelegate(type, method);
+        }
         public static MethodInfo get_GetMethod(PropertyInfo property) => property.GetGetMethod(true);
         public static MethodInfo get_SetMethod(PropertyInfo property) => property.GetSetMethod(true);
         public static bool get_HasDefaultValue(ParameterInfo info) => info.DefaultValue != DBNull.Value && info.DefaultValue != Missing.Value;
