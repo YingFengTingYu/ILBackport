@@ -38,6 +38,33 @@ namespace ILBackport
             new ValueTuple<double, double>(Math.Sin(angle), Math.Cos(angle));
         public static Half UInt16BitsToHalf(ushort value) => new Half(value);
 #if !WP7
+        public static bool IsWindows() => Environment.OSVersion.Platform == PlatformID.Win32NT;
+        public static bool IsIOS() => false;
+        public static bool IsBrowser() => false;
+        public static int MaxArrayLength => 0x7fffffc7;
+        public static void Move(string source, string destination, bool overwrite)
+        {
+            if (!overwrite) { File.Move(source, destination); return; }
+            if (string.Equals(Path.GetFullPath(source), Path.GetFullPath(destination), StringComparison.OrdinalIgnoreCase))
+            { File.Move(source, destination); return; }
+            try { File.Move(source, destination); }
+            catch (IOException)
+            {
+                if (!File.Exists(destination)) throw;
+                File.Replace(source, destination, null);
+            }
+        }
+        public static IEnumerable<T> DistinctBy<T,K>(IEnumerable<T> values, Func<T,K> key)
+        {
+            if (values == null) throw new ArgumentNullException(nameof(values));
+            if (key == null) throw new ArgumentNullException(nameof(key));
+            return Distinct();
+            IEnumerable<T> Distinct()
+            {
+                var used = new HashSet<K>();
+                foreach (var item in values) if (used.Add(key(item))) yield return item;
+            }
+        }
         public static string ToBase64String(ReadOnlySpan<byte> value, Base64FormattingOptions options) =>
             Convert.ToBase64String(value.ToArray(), options);
         public static long ToUnixTimeMilliseconds(ref DateTimeOffset value) =>
@@ -87,6 +114,17 @@ namespace System.Collections.Generic
 }
 namespace System.Security.Cryptography
 {
+    public static class CryptographicOperations
+    {
+        [MethodImpl(MethodImplOptions.NoInlining | MethodImplOptions.NoOptimization)]
+        public static bool FixedTimeEquals(ReadOnlySpan<byte> left, ReadOnlySpan<byte> right)
+        {
+            if (left.Length != right.Length) return false;
+            int difference = 0;
+            for (int i = 0; i < left.Length; i++) difference |= left[i] ^ right[i];
+            return difference == 0;
+        }
+    }
     public struct HashAlgorithmName
     {
         public string Name { get; }

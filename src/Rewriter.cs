@@ -257,6 +257,10 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
             if (!profile.Standard && LowerCollectionCall(ins, method)) { Changes++; continue; }
             string? helper = (type, name) switch
             {
+                ("System.OperatingSystem", "IsWindows" or "IsIOS" or "IsBrowser") or
+                ("System.IO.File", "Move") or ("System.Linq.Enumerable", "DistinctBy")
+                    when profile.Target == "net35" => name,
+                ("System.Array", "get_MaxLength") when profile.Target == "net35" => "get_MaxArrayLength",
                 ("System.Enum" or "System.Version", "TryParse") when profile.Target == "net35" => name,
                 ("System.Reflection.ParameterInfo", "get_HasDefaultValue" or "GetCustomAttributesData") or
                 ("System.Reflection.MemberInfo" or "System.Reflection.Module", "GetCustomAttributesData") or

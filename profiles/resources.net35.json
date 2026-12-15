@@ -29,17 +29,6 @@
       "get_Application",
       "Attach"
     ],
-    "WindEngine.Compatibility.BclCompat": [
-      "AsReadOnlySpan",
-      "IsIOS",
-      "IsWindows",
-      "get_MaxArrayLength",
-      "ForEachAsync",
-      "System.Void WindEngine.Compatibility.BclCompat::ReverseEndianness(System.ReadOnlySpan`1<System.UInt16>,System.Span`1<System.UInt16>)",
-      "System.Void WindEngine.Compatibility.BclCompat::ReverseEndianness(System.ReadOnlySpan`1<System.Int32>,System.Span`1<System.Int32>)",
-      "System.Void WindEngine.Compatibility.BclCompat::ReverseEndianness(System.ReadOnlySpan`1<System.UInt32>,System.Span`1<System.UInt32>)",
-      "MoveFile"
-    ],
     "WindEngine.Assets.Storage.ContentArchive": [
       "Publish"
     ]

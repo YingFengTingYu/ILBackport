@@ -15,6 +15,18 @@ namespace ILBackport
 
     public static partial class Library
     {
+#if NATIVE_SPANS
+        public static unsafe int ReadScoped(Stream stream, ref byte data, int count)
+        {
+            if (stream == null) throw new NullReferenceException();
+            fixed (byte* p = &data) return Read(stream, new Span<byte>(p, count));
+        }
+        public static unsafe void WriteScoped(Stream stream, ref byte data, int count)
+        {
+            if (stream == null) throw new NullReferenceException();
+            fixed (byte* p = &data) Write(stream, new ReadOnlySpan<byte>(p, count));
+        }
+#endif
         // CLR 2 streams have no TAP virtual slots. Preserve converted overrides
         // and run synchronous fallbacks on the pool, never on the UI thread.
         static Task<T> QueueIO<T>(CancellationToken token, Func<T> work)

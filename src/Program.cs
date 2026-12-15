@@ -159,6 +159,7 @@ if (profile.AddressImports.Count != 0)
 var removed = ArrayBuffers.Lower(module, target, profile, unsupported, consumers)
     .Concat(privateForwarders)
     .Concat(unselected)
+    .Concat(ScopedStreams.Lower(module, target, profile))
     .Concat(MemberSelection.Apply(module, profile, target, unsupported)).Order().ToArray();
 AssociationKeys.Lower(module, target);
 if (profile.FixedCalls.Length != 0)

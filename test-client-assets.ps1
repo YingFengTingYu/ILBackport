@@ -51,7 +51,8 @@ try {
     $zstd = (Get-ChildItem "$root/zstd/bin" -Filter ILBackport.Zstd.dll -Recurse -File | Select-Object -First 1).FullName
     Invoke-ClientBuild @($tool,$zstd,$dest,$fx,$ref,'net35')
     $profile = Get-Content profiles/resources.net35.json -Raw | ConvertFrom-Json -AsHashtable
-    $profile.Include += @('WindEngine.Transform2D','WindEngine.Rect','WindEngine.Graphics.Drawing.Color')
+    $profile.Include += @('WindEngine.Transform2D','WindEngine.Rect','WindEngine.Graphics.Drawing.Color',
+        'WindEngine.Buffer','WindEngine.Graphics.Rendering.RenderConstantCache','WindEngine.Graphics.Geometry.PerspectiveCamera3D')
     $profile | ConvertTo-Json -Depth 8 | Set-Content "$dest/core.json"
     Invoke-ClientBuild @($tool,$core,$dest,$fx,$ref,"$dest/core.json")
     $game = Get-Content flipside/net35.json -Raw | ConvertFrom-Json -AsHashtable

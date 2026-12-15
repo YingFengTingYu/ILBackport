@@ -89,11 +89,35 @@ public class JsonTitle
             output.Write(d.Screen); output.Write(d.Lighten);
         }
     }
+    static void CheckBorrowedMemory()
+    {
+        var buffer = new WindEngine.Buffer();
+        var data = new byte[] { 0, 10, 20, 30, 0 };
+        buffer.WriteBytes(in data[1], 3);
+        buffer.InnerStream.Position = 0;
+        var copy = new byte[5];
+        buffer.ReadBytes(ref copy[1], 3);
+        if (Convert.ToHexString(copy) != "000A141E00") throw new Exception("stream offset");
+        var cache = new WindEngine.Graphics.Rendering.RenderConstantCache();
+        var values = new float[3];
+        if (!cache.Update(in values[1]) || cache.Update(in values[1])) throw new Exception("unchanged");
+        values[1] = -0.0f;
+        if (!cache.Update(in values[1])) throw new Exception("negative zero");
+        var finite = typeof(WindEngine.Graphics.Geometry.PerspectiveCamera3D).GetMethod("IsFinite",
+            BindingFlags.Static | BindingFlags.NonPublic, null,
+            new[] { typeof(System.Numerics.Matrix4x4).MakeByRefType() }, null);
+        var matrix = System.Numerics.Matrix4x4.Identity;
+        if (!(bool)finite.Invoke(null, new object[] { matrix })) throw new Exception("finite");
+        matrix.M44 = float.NaN;
+        if ((bool)finite.Invoke(null, new object[] { matrix })) throw new Exception("NaN");
+        Console.WriteLine("PASS borrowed byte ranges, render constants and matrix scan");
+    }
     public static int Main(string[] args)
     {
         try
         {
             if (Environment.Version.Major != int.Parse(args[1])) return 3;
+            CheckBorrowedMemory();
             var client = Assembly.Load("Flipside.Client");
             var contextType = client.GetType("Flipside.Client.TitleFrameJson", true);
             var context = contextType.GetProperty("Default").GetValue(null, null);

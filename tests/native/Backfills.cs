@@ -71,6 +71,12 @@ public static class Backfills
 
     static void Views()
     {
+        var words = new int[] { 1, 2, 3, 4 };
+        BinaryPrimitives.ReverseEndianness(words.AsSpan(0, 3), words.AsSpan(1));
+        Check(words[0] == 1 && words[1] == 1 << 24 && words[2] == 2 << 24 && words[3] == 3 << 24, "overlap");
+        var bytes = new byte[] { 1, 2, 1, 2 };
+        Check(CryptographicOperations.FixedTimeEquals(bytes.AsSpan(0, 2), bytes.AsSpan(2)) &&
+            !CryptographicOperations.FixedTimeEquals(bytes.AsSpan(0, 2), bytes.AsSpan(1, 2)), "fixed time compare");
         var array = new int[] { 9, 3, 2, 7 };
         var m = new ReadOnlyMemory<int>(array);
         Check(default(ReadOnlyMemory<int>).Equals(ReadOnlyMemory<int>.Empty) &&
@@ -102,6 +108,39 @@ public static class Backfills
         Check(tcs.TrySetCanceled() && !tcs.TrySetCanceled() && tcs.Task.IsCanceled, "cancel");
         Check(Task.FromException<int>(new Exception()).IsFaulted && Task.FromCanceled(token).IsCanceled, "status");
         Check(ValueTask.FromCanceled<int>(token).AsTask().IsCanceled && ValueTask.FromCanceled(token).AsTask().IsCanceled, "value task");
+    }
+
+    static async Task<int> Workers()
+    {
+        using var canceled = new CancellationTokenSource();
+        using var gate = new SemaphoreSlim(0, 1);
+        var first = gate.WaitAsync(canceled.Token);
+        var second = gate.WaitAsync();
+        canceled.Cancel();
+        try { await first; throw new Exception("missing cancellation"); }
+        catch (OperationCanceledException) { }
+        Check(gate.Release() == 0, "release to waiter");
+        await second;
+        Check(gate.CurrentCount == 0 && gate.Release() == 0 && gate.CurrentCount == 1, "permit count");
+        var options = new ParallelOptions { MaxDegreeOfParallelism = 2 };
+        var source = new int[] { 1, 2, 3, 4, 5, 6 };
+        int workers = 0, total = 0;
+        await Parallel.ForEachAsync(source, options, async (item, token) =>
+        {
+            Check(Interlocked.Increment(ref workers) <= 2, "degree");
+            await Task.Yield();
+            Interlocked.Add(ref total, item);
+            Interlocked.Decrement(ref workers);
+        });
+        try
+        {
+            await Parallel.ForEachAsync(source, options, (item, token) => throw new InvalidDataException());
+            throw new Exception("missing worker failure");
+        }
+        catch (InvalidDataException) { }
+        options.CancellationToken = canceled.Token;
+        Check(Parallel.ForEachAsync(source, options, (item, token) => default).IsCanceled, "worker cancellation");
+        return total;
     }
 
     sealed class SourceStream : Stream
@@ -179,6 +218,7 @@ public static class Backfills
         try
         {
             Hash(); Values(); Views(); Tasks();
+            Check(Workers().Result == 21, "workers");
             Check(AsyncStreams().AsTask().Result == 4, "async value");
 #if NATIVE
             Native();

@@ -28,6 +28,21 @@ namespace System.Buffers.Binary
 {
     public static class BinaryPrimitives
     {
+        public static void ReverseEndianness(ReadOnlySpan<ushort> source, Span<ushort> destination)
+        {
+            source.CopyTo(destination);
+            for (int i = 0; i < source.Length; ++i) destination[i] = ReverseEndianness(destination[i]);
+        }
+        public static void ReverseEndianness(ReadOnlySpan<int> source, Span<int> destination)
+        {
+            source.CopyTo(destination);
+            for (int i = 0; i < source.Length; ++i) destination[i] = ReverseEndianness(destination[i]);
+        }
+        public static void ReverseEndianness(ReadOnlySpan<uint> source, Span<uint> destination)
+        {
+            source.CopyTo(destination);
+            for (int i = 0; i < source.Length; ++i) destination[i] = ReverseEndianness(destination[i]);
+        }
         public static UInt128 ReadUInt128LittleEndian(ReadOnlySpan<byte> bytes)
         {
             if (bytes.Length < 16) throw new ArgumentOutOfRangeException(nameof(bytes));
