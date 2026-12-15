@@ -17,8 +17,62 @@ static class MemoryApi
         }
     }
 
+    sealed class Owner : MemoryManager<int>
+    {
+        internal readonly int[] Values = { -1, 1, 3, 5, 7, 9, -1 };
+        public override Span<int> GetSpan() => Values.AsSpan(1, 5);
+        public override Memory<int> Memory => CreateMemory(5);
+        public override MemoryHandle Pin(int index) => Values.AsMemory(1 + index).Pin();
+        public override void Unpin() { }
+        protected override void Dispose(bool disposing) { }
+        protected override bool TryGetArray(out ArraySegment<int> segment)
+        {
+            segment = new ArraySegment<int>(Values, 1, 5);
+            return true;
+        }
+    }
+
+    static unsafe void ManagedViews()
+    {
+        using (IMemoryOwner<int> owner = new Owner())
+        {
+            ReadOnlyMemory<int> slice = owner.Memory.Slice(1).Slice(1, 2);
+            if (!MemoryMarshal.TryGetMemoryManager<int, Owner>(slice, out var manager, out int offset, out int length) ||
+                !ReferenceEquals(manager, owner) || offset != 2 || length != 2 ||
+                !MemoryMarshal.TryGetArray(slice, out var a) || a.Offset != 3 || a.Count != length ||
+                !ReferenceEquals(a.Array, manager.Values)) throw new Exception("owner offset");
+            var sequence = new ReadOnlySequence<int>(slice);
+            if (!sequence.First.Equals(slice) || sequence.First.Span[1] != 7) throw new Exception("manager segment");
+            using (var handle = slice.Pin())
+            {
+                GC.Collect();
+                if (*(int*)handle.Pointer != 5) throw new Exception("pin owner");
+            }
+            var span = owner.Memory.Span;
+            if (span.BinarySearch(5, System.Collections.Generic.Comparer<int>.Default) != 2 ||
+                span.BinarySearch(2) != ~1 || span.LastIndexOfAny(1, 3, 5) != 2 ||
+                !span.Slice(2).Overlaps(span.Slice(1), out offset) || offset != -1 ||
+                span.Slice(0, 2).Overlaps(span.Slice(2), out offset) || offset != 0)
+                throw new Exception("search, overlap");
+            foreach (ref int item in span) { GC.Collect(); item *= 2; }
+            span.Reverse();
+            int code = 0;
+            foreach (ref readonly int item in slice.Span) code = code * 100 + item;
+            if (code != 1006 || manager.Values[1] != 18 || manager.Values[5] != 2)
+                throw new Exception("span enumeration");
+        }
+        var raw = new byte[11];
+        var x = MemoryMarshal.Cast<byte, int>(raw.AsSpan(0, 8));
+        var y = MemoryMarshal.Cast<byte, int>(raw.AsSpan(1, 8));
+        if (!x.Overlaps(y)) throw new Exception("byte overlap");
+        try { x.Overlaps(y, out _); throw new Exception("unaligned offset"); }
+        catch (ArgumentException) { }
+        Console.WriteLine("PASS memory owner, ref enumeration, search and misaligned overlap");
+    }
+
     public static unsafe void Run()
     {
+        ManagedViews();
         string text = new string("..A汉BçCD!".ToCharArray());
         var view = text.AsMemory(1, 7).Slice(2, 4);
         GC.Collect();

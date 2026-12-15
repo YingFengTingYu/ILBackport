@@ -21,30 +21,31 @@ try {
     $cache = if ($env:NUGET_PACKAGES) { $env:NUGET_PACKAGES } else { "$env:USERPROFILE/.nuget/packages" }
     $original = [Mono.Cecil.ModuleDefinition]::ReadModule("$cache/system.memory/4.6.3/lib/net462/System.Memory.dll")
     $port = [Mono.Cecil.ModuleDefinition]::ReadModule("$dest/System.Memory.dll")
+    $legacy = [Mono.Cecil.ModuleDefinition]::ReadModule("$dest/Legacy.dll")
     function Test-ExportedType($t) {
         if ($t.IsPublic) { return $true }
         if (!$t.IsNestedPublic -and !$t.IsNestedFamily -and !$t.IsNestedFamilyOrAssembly) { return $false }
         return Test-ExportedType $t.DeclaringType
     }
     try {
-        $count = 0
+        $count = $shared = 0
         foreach ($t in $original.GetTypes()) {
             if (!(Test-ExportedType $t)) { continue }
             $outType = $port.GetType($t.FullName)
             if ($t.FullName.Split('/')[0] -in $report.ExternalTypes) {
                 if ($outType) { throw "Duplicate memory type $t" }
-                continue
+                $outType = $legacy.GetType($t.FullName)
             }
             if (!$outType) { throw "Lost public type $t" }
             $members = @($outType.Methods | Where-Object { $_.IsPublic -or $_.IsFamily -or $_.IsFamilyOrAssembly } | ForEach-Object FullName)
             foreach ($method in $t.Methods) {
                 if (!$method.IsPublic -and !$method.IsFamily -and !$method.IsFamilyOrAssembly) { continue }
                 if ($method.FullName -cnotin $members) { throw "Lost public method $method" }
-                $count++
+                if ($outType.Module -eq $legacy) { $shared++ } else { $count++ }
             }
         }
-        "PASS System.Memory public and protected signatures $count"
-    } finally { $original.Dispose(); $port.Dispose() }
+        "PASS System.Memory public and protected signatures, port $count, shared $shared"
+    } finally { $original.Dispose(); $port.Dispose(); $legacy.Dispose() }
     $modern = (Get-ChildItem "$env:ProgramFiles/dotnet/packs/Microsoft.NETCore.App.Ref/10.*/ref/net10.0" -Directory | Select-Object -Last 1).FullName
     $csc = "$env:ProgramFiles/dotnet/sdk/$(dotnet --version)/Roslyn/bincore/csc.dll"
     $flags = @($csc,'/nologo','/nostdlib','/noconfig','/optimize+','/unsafe-')

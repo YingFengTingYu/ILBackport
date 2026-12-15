@@ -81,6 +81,15 @@ namespace System
         public unsafe ReadOnlySpan(void* pointer, int length) { view = new Span<T>(pointer, length); }
         public ref readonly T GetPinnableReference() => ref view.GetPinnableReference();
         internal Span<T> View => view;
+        public Enumerator GetEnumerator() => new Enumerator(this);
+        public struct Enumerator
+        {
+            ReadOnlySpan<T> span;
+            int index;
+            internal Enumerator(ReadOnlySpan<T> span) { this.span = span; index = -1; }
+            public bool MoveNext() => ++index < span.Length;
+            public ref readonly T Current => ref span[index];
+        }
         internal bool IsArray => view.IsArray;
         public static bool operator ==(ReadOnlySpan<T> a, ReadOnlySpan<T> b) => a.view == b.view;
         public static bool operator !=(ReadOnlySpan<T> a, ReadOnlySpan<T> b) => !(a == b);
@@ -172,6 +181,30 @@ namespace System
             return new Memory<T>(data.Slice(start, count), Start + start);
         }
         public static implicit operator Memory<T>(T[] a) => new Memory<T>(a);
+        public static implicit operator Memory<T>(ArraySegment<T> a) => new Memory<T>(a.Array, a.Offset, a.Count);
+        public bool Equals(Memory<T> other) => SameStorage(other);
+        public override bool Equals(object other) => other is Memory<T> m ? Equals(m) :
+            other is ReadOnlyMemory<T> ro && Equals(ro.Data);
+#if NATIVE_SPANS
+        public override int GetHashCode()
+        {
+            object owner = Manager;
+            int offset = Start;
+            if (owner == null) owner = Text;
+            if (owner == null)
+            {
+                owner = data.Data.Array;
+                offset = data.Data.Offset;
+            }
+            if (owner == null) return 0;
+            return unchecked((Runtime.CompilerServices.RuntimeHelpers.GetHashCode(owner) * 31 + offset) * 31 + Length);
+        }
+        public override string ToString() => typeof(T) == typeof(char) ? Span.ToString() :
+            "System.Memory<" + typeof(T).Name + ">[" + Length + "]";
+#else
+        public override int GetHashCode() => Length;
+#endif
+        public bool TryCopyTo(Memory<T> target) => Span.TryCopyTo(target.Span);
         public static implicit operator ReadOnlyMemory<T>(Memory<T> m) => new ReadOnlyMemory<T>(m);
         public void CopyTo(Memory<T> target) => Span.CopyTo(target.Span);
         public T[] ToArray() => Span.ToArray();
@@ -184,6 +217,12 @@ namespace System
         public ReadOnlyMemory(T[] a, int start, int count) { Data = new Memory<T>(a, start, count); }
         internal ReadOnlyMemory(Memory<T> view) { Data = view; }
         public bool Equals(ReadOnlyMemory<T> other) => Data.SameStorage(other.Data);
+        public override bool Equals(object other) => Data.Equals(other);
+        public override int GetHashCode() => Data.GetHashCode();
+#if NATIVE_SPANS
+        public override string ToString() => typeof(T) == typeof(char) ? Span.ToString() :
+            "System.ReadOnlyMemory<" + typeof(T).Name + ">[" + Length + "]";
+#endif
 #if NATIVE_SPANS
         public Buffers.MemoryHandle Pin() => Data.Pin();
 #endif
@@ -194,6 +233,8 @@ namespace System
         public ReadOnlyMemory<T> Slice(int start) => Data.Slice(start);
         public ReadOnlyMemory<T> Slice(int start, int count) => Data.Slice(start, count);
         public static implicit operator ReadOnlyMemory<T>(T[] a) => new ReadOnlyMemory<T>(a);
+        public static implicit operator ReadOnlyMemory<T>(ArraySegment<T> a) => new ReadOnlyMemory<T>(a.Array, a.Offset, a.Count);
+        public bool TryCopyTo(Memory<T> target) => Data.TryCopyTo(target);
         public void CopyTo(Memory<T> target) => Data.CopyTo(target);
         public T[] ToArray() => Data.ToArray();
     }
@@ -305,8 +346,9 @@ namespace System
         }
         public static bool StartsWith<T>(ReadOnlySpan<T> a, ReadOnlySpan<T> b) => a.Length >= b.Length && SequenceEqual(a.Slice(0, b.Length), b);
         public static bool EndsWith<T>(ReadOnlySpan<T> a, ReadOnlySpan<T> b) => a.Length >= b.Length && SequenceEqual(a.Slice(a.Length - b.Length), b);
-        public static int BinarySearch<T,U>(ReadOnlySpan<T> values, U search) where U : IComparable<T>
+        public static int BinarySearch<T,TComparable>(ReadOnlySpan<T> values, TComparable search) where TComparable : IComparable<T>
         {
+            if (search == null) throw new ArgumentNullException(nameof(search));
             int low = 0, high = values.Length - 1;
             while (low <= high)
             {

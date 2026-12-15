@@ -18,6 +18,7 @@
     "System.ReadOnlySpan`1",
     "System.Span`1",
     "System.Runtime.InteropServices.MemoryMarshal",
+    "System.Buffers.IMemoryOwner`1",
     "System.Buffers.IPinnable",
     "System.Buffers.MemoryHandle",
     "System.Buffers.MemoryManager`1",

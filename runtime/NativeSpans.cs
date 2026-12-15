@@ -92,6 +92,15 @@ namespace System
             return new Span<U>((ISpanStorage)owner, start, count);
         }
         public static Span<T> Empty => default;
+        public Enumerator GetEnumerator() => new Enumerator(this);
+        public struct Enumerator
+        {
+            Span<T> span;
+            int index;
+            internal Enumerator(Span<T> span) { this.span = span; index = -1; }
+            public bool MoveNext() => ++index < span.Length;
+            public ref T Current => ref span[index];
+        }
         public bool IsEmpty => Length == 0;
         public ref T this[int index]
         {

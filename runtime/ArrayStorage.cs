@@ -3,7 +3,12 @@ using System;
 #if !NETSTANDARD2_0 && !NETSTANDARD2_1
 namespace System.Buffers
 {
-    public abstract class MemoryManager<T> : IDisposable
+    public interface IMemoryOwner<T> : IDisposable
+    {
+        Memory<T> Memory { get; }
+    }
+
+    public abstract class MemoryManager<T> : IMemoryOwner<T>, IDisposable
 #if NATIVE_SPANS
         , IPinnable
 #endif
@@ -13,6 +18,17 @@ namespace System.Buffers
         public abstract void Unpin();
 #endif
         public virtual Memory<T> Memory => new Memory<T>(this, 0, GetSpan().Length);
+        protected Memory<T> CreateMemory(int length) => CreateMemory(0, length);
+        protected Memory<T> CreateMemory(int start, int length)
+        {
+            if (start < 0 || length < 0) throw new ArgumentOutOfRangeException();
+            return new Memory<T>(this, start, length);
+        }
+        protected internal virtual bool TryGetArray(out ArraySegment<T> segment)
+        {
+            segment = default;
+            return false;
+        }
         public abstract Span<T> GetSpan();
         protected abstract void Dispose(bool disposing);
         void IDisposable.Dispose() { Dispose(true); }
@@ -32,6 +48,21 @@ namespace System.Runtime.InteropServices
             T value = default;
             source.Slice(0, width).CopyTo(new Span<byte>(&value, width));
             return value;
+        }
+        public static bool TryRead<T>(ReadOnlySpan<byte> source, out T value) where T : struct
+        {
+            if (source.Length < SpanElement<T>.Width()) { value = default; return false; }
+            value = Read<T>(source);
+            return true;
+        }
+        // A caller-owned pin still works with Memory.Pin taking an independent
+        // handle. Never infer ownership of or release the caller's handle.
+        public static Memory<T> CreateFromPinnedArray<T>(T[] array, int start, int length) =>
+            new Memory<T>(array, start, length);
+        public static Memory<T> AsMemory<T>(ReadOnlyMemory<T> memory) => memory.Data;
+        public static Collections.Generic.IEnumerable<T> ToEnumerable<T>(ReadOnlyMemory<T> memory)
+        {
+            for (int i = 0; i < memory.Length; i++) yield return memory.Span[i];
         }
         public static unsafe void Write<T>(Span<byte> destination, ref T value) where T : struct
         {
@@ -58,17 +89,25 @@ namespace System.Runtime.InteropServices
         public static ref T GetReference<T>(ReadOnlySpan<T> span) => ref span.View.GetReference();
         public static Span<byte> AsBytes<T>(Span<T> span) where T : struct => span.Cast<byte>();
         public static ReadOnlySpan<byte> AsBytes<T>(ReadOnlySpan<T> span) where T : struct => span.View.Cast<byte>();
-        public static Span<U> Cast<T,U>(Span<T> span) where T : struct where U : struct => span.Cast<U>();
-        public static ReadOnlySpan<U> Cast<T,U>(ReadOnlySpan<T> span) where T : struct where U : struct => span.View.Cast<U>();
+        public static Span<TTo> Cast<TFrom,TTo>(Span<TFrom> span) where TFrom : struct where TTo : struct => span.Cast<TTo>();
+        public static ReadOnlySpan<TTo> Cast<TFrom,TTo>(ReadOnlySpan<TFrom> span) where TFrom : struct where TTo : struct => span.View.Cast<TTo>();
 #endif
         public static bool TryGetArray<T>(ReadOnlyMemory<T> memory, out ArraySegment<T> segment)
         {
-            // Do not expose or extend the lifetime of a revocable manager's array.
-            if (memory.Data.Manager == null
+            // Only a manager explicitly exposing its array permits this.
+            if (memory.Data.Manager != null)
+            {
+                if (memory.Data.Manager.TryGetArray(out var whole))
+                {
+                    segment = new ArraySegment<T>(whole.Array, checked(whole.Offset + memory.Data.Start), memory.Length);
+                    return true;
+                }
+            }
 #if NATIVE_SPANS
-                && memory.Data.Text == null
+            else if (memory.Data.Text == null)
+#else
+            else
 #endif
-                )
             {
                 segment = memory.Span.Data;
                 if (segment.Array != null) return true;
@@ -82,6 +121,8 @@ namespace System.Runtime.InteropServices
             return false;
         }
 
+        public static bool TryGetMemoryManager<T, TManager>(ReadOnlyMemory<T> memory, out TManager manager)
+            where TManager : Buffers.MemoryManager<T> => TryGetMemoryManager(memory, out manager, out _, out _);
         public static bool TryGetMemoryManager<T, TManager>(ReadOnlyMemory<T> memory,
             out TManager manager, out int start, out int length) where TManager : Buffers.MemoryManager<T>
         {
