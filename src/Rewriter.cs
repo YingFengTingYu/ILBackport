@@ -22,6 +22,7 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
         if (!profile.Standard) LowerStringLookup(owner);
         foreach (var ins in body.Instructions.ToArray())
         {
+            if (!profile.Standard && ins.OpCode == OpCodes.Newobj) AdaptComparer(owner, ins);
             if (!profile.Standard && ins.OpCode == OpCodes.Box &&
                 ins.Operand is GenericInstanceType range && range.ElementType.FullName == "System.ArraySegment`1" &&
                 SegmentConsumer(owner, ins.Next, range.GenericArguments[0]))

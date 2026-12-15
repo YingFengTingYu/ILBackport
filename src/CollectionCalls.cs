@@ -3,6 +3,40 @@ using Mono.Cecil.Cil;
 
 sealed partial class Rewriter
 {
+    // A property or field can hide ReferenceEqualityComparer.Instance or
+    // supply a custom object comparer. CLR 2 cannot call it as IEqualityComparer<K>.
+    void AdaptComparer(MethodDefinition owner, Instruction site)
+    {
+        const string prefix = "System.Collections.Generic.";
+        if (site.Operand is not MethodReference { Name: ".ctor", DeclaringType: GenericInstanceType collection } ctor ||
+            collection.ElementType.FullName is not (prefix + "Dictionary`2" or prefix + "HashSet`1") ||
+            ctor.Parameters.Count == 0 ||
+            ctor.Parameters[^1].ParameterType.FullName != prefix + "IEqualityComparer`1<!0>" ||
+            collection.GenericArguments[0] is not { IsValueType: false } key || key.MetadataType == MetadataType.Object ||
+            key is GenericParameter { HasReferenceTypeConstraint: false } || site.Previous is not { } source) return;
+        var body = owner.Body;
+        TypeReference? producer = source.OpCode.Code switch
+        {
+            Code.Call or Code.Callvirt => ((MethodReference)source.Operand).ReturnType,
+            Code.Ldsfld or Code.Ldfld => ((FieldReference)source.Operand).FieldType,
+            Code.Ldloc or Code.Ldloc_S => ((VariableDefinition)source.Operand).VariableType,
+            >= Code.Ldloc_0 and <= Code.Ldloc_3 => body.Variables[source.OpCode.Code - Code.Ldloc_0].VariableType,
+            Code.Ldarg or Code.Ldarg_S => ((ParameterDefinition)source.Operand).ParameterType,
+            >= Code.Ldarg_0 and <= Code.Ldarg_3 => Argument(source.OpCode.Code - Code.Ldarg_0),
+            _ => null
+        };
+        if (producer?.FullName != prefix + "IEqualityComparer`1<System.Object>") return;
+        if (body.Instructions.Any(i => i.Operand == site || i.Operand is Instruction[] targets && targets.Contains(site)))
+            throw new InvalidDataException("Multiple incoming comparer values at " + owner.FullName);
+        var helper = new GenericInstanceMethod(module.ImportReference(library.Methods.Single(m => m.Name == "NarrowComparer")));
+        helper.GenericArguments.Add(key);
+        body.GetILProcessor().InsertBefore(site, Instruction.Create(OpCodes.Call, helper));
+        Changes++;
+
+        TypeReference Argument(int index) => owner.HasThis && index == 0 ? owner.DeclaringType :
+            owner.Parameters[owner.HasThis ? index - 1 : index].ParameterType;
+    }
+
     // CLR 2 invalidates enumerators when the current key is removed. Opt in
     // only for loops that retire current entries and do not mutate future ones.
     public void SnapshotDictionaries()

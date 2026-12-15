@@ -12,6 +12,13 @@ using System.Threading.Tasks;
 
 public static class Backfills
 {
+    static IEqualityComparer<object> ByReference => ReferenceEqualityComparer.Instance;
+    sealed class IgnoreCase : IEqualityComparer<object>
+    {
+        public new bool Equals(object a, object b) => StringComparer.OrdinalIgnoreCase.Equals((string)a, (string)b);
+        public int GetHashCode(object a) => StringComparer.OrdinalIgnoreCase.GetHashCode((string)a);
+    }
+    static HashSet<string> MakeSet(IEqualityComparer<object> comparer) => new HashSet<string>(comparer);
     [Flags] enum Bits { None = 0, One = 1, Sign = int.MinValue }
 
     static void Check(bool ok, string name)
@@ -103,6 +110,13 @@ public static class Backfills
         var comparer = ReferenceEqualityComparer.Instance;
         object a = 1, b = 1;
         Check(comparer.Equals(a, a) && !comparer.Equals(a, b), "identity");
+        var keys = new Dictionary<string,int>(ByReference);
+        keys.Add(new string('a', 2), 1);
+        keys.Add(new string('a', 2), 2);
+        Check(keys.Count == 2, "indirect reference comparer");
+        var folded = MakeSet(new IgnoreCase());
+        Check(folded.Add("case") && !folded.Add("CASE"), "custom comparer");
+        Check(MakeSet(null).Add("standard"), "default comparer");
 #if NATIVE
         ref int cell = ref Unsafe.AsRef(in array[0]);
         GC.Collect();

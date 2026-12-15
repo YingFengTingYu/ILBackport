@@ -109,6 +109,20 @@ namespace ILBackport
             for (int i = 0; i < list.Count; i++) array[index++] = list[i];
         }
         public static IEqualityComparer<T> Identity<T>() => IdentityComparer<T>.Instance;
+        public static IEqualityComparer<T> NarrowComparer<T>(IEqualityComparer<object> comparer) where T : class
+        {
+            if (comparer == null) return null;
+            if (comparer is IEqualityComparer<T> typed) return typed;
+#if !WP7
+            if (ReferenceEquals(comparer, ReferenceEqualityComparer.Instance)) return Identity<T>();
+#endif
+            return new ObjectComparer<T>(comparer);
+        }
+        sealed class ObjectComparer<T>(IEqualityComparer<object> inner) : IEqualityComparer<T> where T : class
+        {
+            public bool Equals(T x, T y) => inner.Equals(x, y);
+            public int GetHashCode(T value) => inner.GetHashCode(value);
+        }
         public static void SplitPair<K,V>(ref KeyValuePair<K,V> pair, out K key, out V value)
         {
             key = pair.Key;
