@@ -1,5 +1,49 @@
 # ILBackport 验收记录
 
+## 2026-12-15 Windows.Legacy 应用、音频与双窗口联机
+
+ILBackport `9ba0dc6`、WindEngine `5cb4a8ea`、Flipside `13f9320`。使用本地 ILBackport.Build 0.1.0-preview.6，SHA256 为 `328D153EF3C3B4893BE9DF92C51ABA607158D963AFA951A0AC1A564ACB1C5378`。这些是本地源码构建，未发布平台包。测试使用同级目录下的原版游戏、关卡资源和中继，Flipside 无修改。
+
+### 复现
+
+在 Windows 上从 ILBackport 仓库运行以下命令。构建包需要 WP7 SDK 引用，默认目录为 `out/sdk/refs`。游戏的现代构建使用已还原的 WindEngine 0.1.0-dev.90。实际桌面 Core、D3D9 和平台均从相邻引擎源码构建。需要 .NET 10 SDK、.NET Framework 3.5 和可用的图形及音频设备。
+
+```powershell
+pwsh ./test-package.ps1
+New-Item -ItemType Directory -Force ../WindEngine/artifacts/packages | Out-Null
+Copy-Item ./out/feed/ILBackport.Build.0.1.0-preview.6.nupkg ../WindEngine/artifacts/packages/
+pwsh ../WindEngine/tests/WindowsLegacySmoke/Test-Desktop.ps1
+pwsh ./test-legacy-host.ps1 -Window Race
+pwsh ./test-legacy-host.ps1 -Window Online -Relay
+```
+
+`-Window Build` 仅生成程序。脚本先核对平台构建清单里的工具和库哈希，再用同一版本的 build35 转换 Flipside.Game、Flipside.Network、Flipside.Client。游戏使用 [network.net35.json](flipside/network.net35.json)，保留网络程序集的 14 个类型、107 个方法，未替换 Connect。独立资源测试 `test-client-assets.ps1` 仍额外检查主动禁用联机的配置。其可选窗口测试转调新宿主。
+
+在输出目录中，直接启动 `net35/play-x86.exe` 或 `net35/play-x64.exe` 可手动游戏。可将独立的数据目录作为第一个参数。默认读写程序目录下的 `local-test-data`。联机测试另构建原版 .NET 10 服务端，绑定本机环回地址的动态端口，退出时清理子进程。
+
+### 桌面运行证据
+
+- Windows.Legacy 的 `Run(factory, storage)` 创建真实引擎应用。客户端测试不再自建窗体、调用 Tick、模拟时间或自行执行 Present。使用窗口消息输入，在平台的 BeforePresent 事件中直接回读 D3D9 后缓冲。测试进程通过反射观察游戏界面、赛程、存档和音频计数。未修改比赛状态。最终程序还分别以无参数模式运行 15 秒，向自己的窗口发送 WM_CLOSE 后均返回 0。
+- 单人赛使用与双窗口联机测试相同的一组 net35 文件。CLR 2.0.50727.9188 x86 和 x64 均通过片头、主菜单、单人选关、三圈第一名、1354 分、解锁第二关，重启读出 1819 帧。动态比赛截图随插值时点不同，结算 PNG 和 63 字节存档分别与此前实验宿主的结果逐字节相同。未做现代客户端窗口像素对照。
+- 音频用引擎原版解码、混音和限幅器，通过 WinMM 默认设备输出 44100 Hz 立体声 PCM16。计数只统计 WHDR_DONE 返回的缓冲，非静音块至少有一个采样非零。自动化只降低测试程序的混音音量。三块缓冲时，x64 隐藏窗口 96.04 秒完成 2938368 帧，常规窗口 95.93 秒完成 2947584 帧。脱离图形与游戏，依次使用 3、4、5、6、3 块 512 帧缓冲独立测量，完成速率分别为 30712、44262、44130、44136、30881 帧/秒。选择四块后，WindowsLegacySmoke 在 x86、x64 分别测得 43944 和 44212 帧/秒。
+- 两个单人窗口同时运行四块缓冲的最终版本。x86 用时 104.65 秒，3226 次 Present，完成 4597248 个音频帧，8264 个非静音块。x64 用时 95.58 秒，4841 次 Present，完成 4199936 个音频帧，7491 个非静音块。计时包括窗口和应用初始化。这些是设备返还的计数，未验证音箱听感、全程无断音或切换输出设备。
+- 两个游戏窗口从主菜单进入联机大厅，使用 Ctrl+A、字符输入和鼠标设置中继地址与房间号。x64 建房，x86 加入。均完成异步赛道加载并在第一关比赛。比较第 145 至 175 帧区间中双方都观察到的 25 帧，校验值逐一相同，第 175 帧为 `E61D6B08`。房主使用游戏生成的随机种子，跨次运行可不同。此项验证到比赛中途。
+- 在调整音频缓冲之前，另用原版 Flipside.Peer.Checks 和 Flipside.Server 验证协议。x86 对 .NET 10 和 .NET 10 对 x64 均完成 260 帧，各 11 次校验一致，最终为 `9EDA13EF`。x64 对 x86 通过原始 `track1-dual.inputs` 运行完整 2660 帧，107 次校验一致，最终为 `239D3D68`。这项覆盖双人比赛终点，不经过窗口。
+- [SocketChecks](tests/native/SocketChecks.cs) 在两种位数验证多个通道等待者、关闭、故障、取消、重置期限、非零偏移的分片接收、Ping/Pong、关闭帧、错误握手、非法掩码和断线。可选组件仅支持 [RFC 6455](https://www.rfc-editor.org/rfc/rfc6455.html) 的明文二进制客户端子集，详见[转换说明](docs/conversion.md)。未验证跨机器网络或公网条件。
+- 实际进入大厅曾在 UiLayoutContext.Track 触发 EntryPointNotFoundException。原因是 CLR 2 无法把属性返回的 `IEqualityComparer<object>` 当作 `IEqualityComparer<UiNode>` 调用。降级器现对受支持的构造函数插入带类型的比较器。另在切换编辑框时修复了没有预编辑却发出组合取消事件引起的焦点重入。WindowsLegacySmoke 测试键鼠、UTF-16 代理对、控制字符、中文设置、视口变化、D3D9 纹理混合和清理。没有测试原生输入法候选框。
+
+本地包通过内容检查、MSBuild native → safe → native 切换及 README 示例。另通过 test-native-game、test-addresses、test-backfills、test-protocol、test-native、test-inline、test-views、test-inline-atc、test-json、test-media、test-client-assets。第一关独立逻辑回放在 CLR 2 x86/x64、.NET Core 3.1.27 承载的 netstandard2.0/2.1 与 .NET 10 上均为 `9D52670FE9230D65539E2599705D716908CF6889DCFB27DDB8A921FA55EBC8A2`。本轮 WP7 只做编译和 SDK 检查，没有在 WPR、官方模拟器或手机上运行。
+
+| 本次 net35 产物 | SHA256 |
+| --- | --- |
+| WindEngine.Platforms.Windows.Legacy.dll | `22739D434D150F094EA309E4775142ADA22B9F46CE5E1423BC82A55BD5402CAA` |
+| WindEngine.dll | `0491C8CF6CFD704E9873E0578903643F253EEF53FCBF301A0FF90B72ACBEFB68` |
+| WindEngine.Graphics.Direct3D9.dll | `5561A01B3A8E5DECBAEEDB868B517D344B292F1C7AE05C2B0CB3F9830CBAD6A4` |
+| Flipside.Game.dll | `9C7204350B7913569E82D13E9990AA81A6E4651C1035F11F6B20B6EC059A2ECC` |
+| Flipside.Client.dll | `05CE67D5C36CC76137E55D62A50C54DD4A3819653855BEADCBCB4538693F9F74` |
+| Flipside.Network.dll | `F984F48AAD60F3361CBF33E63908FACCFBDCA460B694E24F3BA40F232E030F3E` |
+| ILBackport.WebSockets.dll | `F03F62E6E6E2B441C58704DC49399518F461DC992803CEAF632D719573DDC1D4` |
+
 ## 2026-12-15 原版 System.Text.Json 与 Flipside.Client 桌面单人赛
 
 ILBackport 从 `d7b70c7` 到 `befac52`，WindEngine `a4000465`，Flipside `13f9320`。这轮只改 ILBackport。桌面使用 net35 unsafe，基线为 .NET 10.0.16。以下命令在 Windows 的 ILBackport 仓库根目录运行，游戏和引擎使用相邻检出。

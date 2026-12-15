@@ -81,9 +81,15 @@ net35 和 wp7 会保留结构体的值复制语义。一般的内联数组展开
 
 桌面 unsafe 模式保留 `Unsafe.AsRef<T>(in T)` 的同类型托管引用。`Unsafe.Add` 和 `AddByteOffset` 的受支持重载在托管引用上做偏移计算。`Unsafe.As<TFrom,TTo>(ref value)` 只接受通过布局检查的同宽整数或顺序布局的整数字段组合。对 `Unsafe.As<T>(object)` 显式启用 `CheckedObjectCasts` 才会对特定类和带引用类型约束的泛型参数生成 `castclass`。不兼容的对象会抛出异常。数组重解释和任意泛型指针转换仍受限。
 
-异步方法继续使用编译器生成的状态机。兼容库用任务实现部分 `ValueTask` 构建器和等待器，用线程池执行缺少异步重载的同步流操作。取消可阻止尚未开始的工作，已经在进行的同步系统调用可能要等到它返回。并行遍历接受并发上限和取消令牌。有界通道只提供非阻塞的尝试读取、写入和结束操作。HTTP 适配只覆盖绝对地址的 GET、缓冲读取和按响应头返回的流，使用系统的 `HttpWebRequest`。它不提供 WebSocket。数值向量的兼容实现使用标量运算。
+异步方法继续使用编译器生成的状态机。兼容库用任务实现部分 `ValueTask` 构建器和等待器，用线程池执行缺少异步重载的同步流操作。取消可阻止尚未开始的工作，已经在进行的同步系统调用可能要等到它返回。并行遍历接受并发上限和取消令牌。数值向量的兼容实现使用标量运算。
+
+桌面版 `CancellationTokenSource` 支持构造时设置期限及 `CancelAfter` 重置和禁用期限。有界通道提供 `TryRead`、`TryWrite`、`TryComplete` 和可取消的 `WaitToReadAsync`。多个等待者可同时收到可读通知，取值仍需调用 `TryRead`。未实现异步等待可写。已编译的状态机可显式把 `PoolingAsyncValueTaskMethodBuilder<T>` 映射到 `AsyncValueTaskMethodBuilder<T>` 并移除编译器使用的 `AsyncMethodBuilderAttribute`。这会保留等待流程，失去构建器的池化效果。
+
+HTTP 适配只覆盖绝对地址的 GET、缓冲读取和按响应头返回的流，使用系统的 `HttpWebRequest`。另有可选的 `tools/net35/ILBackport.WebSockets.dll`，面向可信本地中继。把它作为 `ILBackportSupport` 传入，并在配置的 `References` 中列出 `ILBackport.WebSockets`。这个原生 Span 桌面组件只接受明文 `ws://`。它使用线程池执行阻塞套接字操作，每连接支持并发的一读一写，取消会断开连接。只发送整条二进制消息，支持分片接收、Ping、Pong 和收到关闭帧后应答。单条消息上限 1 MiB。未支持文本、TLS、代理、扩展和主动关闭握手。不要用它传输敏感数据。
 
 需要持久化写盘的 Windows 程序可以显式启用 `DesktopInterop` 并在 `NativeImports` 中允许 `kernel32.dll!FlushFileBuffers`。转换器在调用程序集里生成该导入。`FileStream.Flush(true)` 会先刷新托管缓冲并在持有文件句柄时请求系统刷新。未授权该导入的配置仍会报告缺失的重载。
+
+CLR 2 上 `IEqualityComparer<object>` 不能直接作为 `IEqualityComparer<TKey>` 调用。若字典或 HashSet 构造函数的最后一个参数直接来自返回对象比较器的方法、字段、参数或局部变量，转换器可以生成适配器。键须为引用类型。空比较器保留默认行为，引用比较器使用带类型的实例，自定义比较器仍调用原来的 Equals 和 GetHashCode。未实现一般性的泛型逆变。
 
 打包后运行 `./test-addresses.ps1 -Feed ./out/feed -PhoneRefs <SDK 引用目录>`，检查跨库调用、局部别名、`finally` 和切片边界。脚本在 CLR 2 执行用例，并对手机输出进行 SDK 检查。
 
