@@ -1,5 +1,33 @@
 # ILBackport 验收记录
 
+## 2026-12-15 跨程序集混合字段视图
+
+本地 `ILBackport.Build 0.1.0-preview.20` 的版本提交为 `988b076`，包 SHA256 为 `C4D9D87BB51DA6CFED767983139BF0C9E1C2DDE3169B6E9F1F46F5679FB3E284`。独立 WindEngine 工作树 `73341ed2` 只改实验 WP7 引用与说明。游戏沿用 Flipside `13f9320` 的归档，未改动游戏仓库。
+
+### 转换与限制
+
+- `21f0455` 扩展严格托管模式的 `ManagedPackedRecords`。定义程序集按字段宽度、顺序布局的 Pack 或显式偏移规划 1 至 64 字节的结构体。允许可写的定宽整数、float 和 double。用 `References` 引用已转换的类库，在调用方用 `ManagedPrimitiveViews` 选择生产与消费方法。支持整项、单字段、单一定义的局部引用、错位和跨元素切片。转换时校验导入布局，运行时校验 sizeof。
+- 首轮 x86 上，改一个无关字节会把浮点字段 `0x7FA12345` 改为 `0x7FE12345`。现在按原位整数传输浮点存储，避免整项复制和部分写回时经过浮点运算。显式布局、私有非序列化的填充字段和浮点别名、显式接口会反映在元数据中，使用默认相等性或反射时应核对其影响。
+- 拒绝重叠的源字段、只读字段、非数值字段、泛型或嵌套结构体字段、缺少导出契约和引用逃逸。只读标量快照另有一套支持范围。未提供跨线程并发写入保证。
+- `0c0cab1` 选入 WindEngine 的 TriVertex。独立调用程序集修改两项顶点的共享字节和字段，核对原数组、偏移保护、RenderConstantCache.UpdateBytes 命中和失效。此项由测试显式触发。引擎 PrepareTriangles 对三顶点内联数组仍使用复制，未把所有 MemoryMarshal 调用替换为共享视图。
+
+### 复测
+
+1. `test-primitive-views.ps1` 在 .NET 10 和托管 net35 的 CLR 2.0.50727.9188 x86、x64 比较输出，Models 和 Views 均通过 PEVerify。覆盖字段间隙、尾部填充、非零偏移、Pack=1、显式大小与乱序偏移、负零、两种 signaling NaN 和部分重叠写入。
+2. `test-phone-core.ps1` 在 WP7Smoke 重建前后各跑一次。重建后的原始 Core SHA256 为 `09DFEAA9A5862057B705BBD33EC824E3D06F41FD004B6FBCB3ED72954732336D`。两轮 .NET 10 与两种位数的 CLR 2 换绑结果均为 `20EB9B52F3665075AEEDBF5250420B6C7F2F4FA5DADF64B1491B2B66D872EB72`，八种纹理的 2,308 字节 RGBA 仍为 `CCA35AF1BB944DED74FCF3851AAB26A871B7A9B18D6040671BEEA036E17B67D6`。23 个拒绝用例通过。Core 的 PEVerify 元数据警告 0x801312A0 仍在。
+3. 包构建及 MSBuild 缓存切换、phone-records、scalar-records 和 16 组回归全部通过。默认 net35 x86、x64、netstandard2.0、2.1 以及普通 XAP 换绑后的 CLR 2 x86、x64 第一关双人完整输入回放同 .NET 10 一致，2,660 帧，校验值 239D3D68，输出 SHA256 为 `9D52670FE9230D65539E2599705D716908CF6889DCFB27DDB8A921FA55EBC8A2`。手机换绑双人回放首次并行运行时，x86 输出在第 1,402 帧中断，无明确错误。单独重跑 x86 正常退出并通过完整哈希校验，首次中断原因未确认。
+4. 分别用这些目标、.NET 10 和 Full.xap 换绑后的 CLR 2 x86、x64 跑 `Replay 180 15 1`。15 条赛道各 180 帧，合计 2,700 帧校验和与 286 条绘制统计。七份输出 SHA256 均为 `7529B50005CC5A6F3DA238BE6591D1FE10FEEBEC07EB36CE0880E820FC68021F`。手机库的默认 ResourceManager 构造函数要求平台提供安装资源流。桌面测试宿主用 File.OpenRead 打开 XAP 解包目录里的原始目录和资源包，通过 ResourceManager 和 TrackContent.Load 读取。仅替换宿主的加载入口。
+
+### WP7.1 与 WPR 0.2.21
+
+- WP7Smoke 通过 9 个程序集的 SDK 校验。完整配置下，普通包和回放包各 16 个程序集，诊断包 17 个。WindEngine 750 组全部通过转换检查，仍按配置移除 9 个地址相关成员。Flipside.Client、Game、Network 没有成员裁剪。联网未测。
+- Full.xap 和 FullRace.xap 分别在桌面换绑 14 个非 XNA 库，标题 121 帧、53,645 条绘制命令的差异仅在透明度，x86 最大约 1.19e-7，x64 最大约 1.49e-8。未逐像素对照整屏。普通包只做 SDK 和桌面换绑验证。
+- WPR 在两个隔离进程中分别安装 FullScalar.xap 和 FullRace.xap。核验安装改写前全部 DLL 及五份原始资源。诊断包启动时实跑 19 项缓存、数值视图、三字节结构体、混合字段、跨程序集顶点和八种纹理解码，对照 .NET 10 通过。随后 FlipsideApp 打开两个目录并在第 240 帧退出。
+- 回放包从窗口点击 PLAY、单人和第一关，比赛期间由宿主按当前帧提供键盘状态。看到 LEVEL COMPLETE、3/3、1ST，记录 1,979 逻辑帧、1,354 分。选择 END GAME 后回到标题，通过返回键退出，日志为 `exit 3383`。63 字节隔离存档 v2 已解锁第二关，最佳 1,819 帧。没有手动驾驶和读档复测。
+- WPR 在两次安装中均重排了 WindEngine 102 个方法内的 175 个代码块。两次退出均报告加载上下文在 12 次 GC 后未卸载，已关闭各自进程。未验证同进程重复加载、WP7 真机或微软模拟器。
+
+本机 `out/full20` 保存构建、测试和桌面日志。另见 `out/wpr20/Verify.ps1`、`VerifyRace.ps1`、`Short.ps1` 和 `CheckDual.ps1`。XAP、游戏专用测试脚本和隔离存档不加入通用工具仓库。
+
 ## 2026-12-15 可写字节结构体与纹理解码
 
 本地包 `ILBackport.Build 0.1.0-preview.19` 的版本提交为 `3372dac`，SHA256 为 `32D1B80BDED2FF765BCC612539230F1DDC29CBF6DF3A699AF29CE379D7BB3068`。WindEngine 独立实验工作树 `19d5f425` 只更新测试包引用和说明。仍使用 Flipside `13f9320` 的归档输入。没有发布包或推送。
