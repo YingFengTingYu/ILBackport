@@ -13,6 +13,12 @@ sealed partial class Rewriter
         var value = call.GenericArguments[0];
         switch (call.Name)
         {
+            case "AsRef" when args is ["!!0&"] && result == "!!0&" && def.GenericParameters.Count == 1:
+                // The in/ref distinction on this overload has no stack effect.
+                // Do not treat AsRef(void*) or cross-type As<T,U> this way.
+                i.OpCode = OpCodes.Nop;
+                i.Operand = null;
+                return true;
             case "NullRef" when args.Length == 0 && result == "!!0&":
                 i.OpCode = OpCodes.Ldc_I4_0;
                 i.Operand = null;

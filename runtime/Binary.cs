@@ -28,6 +28,11 @@ namespace System.Buffers.Binary
 {
     public static class BinaryPrimitives
     {
+        public static UInt128 ReadUInt128LittleEndian(ReadOnlySpan<byte> bytes)
+        {
+            if (bytes.Length < 16) throw new ArgumentOutOfRangeException(nameof(bytes));
+            return new UInt128(ReadUInt64LittleEndian(bytes.Slice(8)), ReadUInt64LittleEndian(bytes));
+        }
         static ulong Read(ReadOnlySpan<byte> bytes, int width, bool big)
         {
             if (bytes.Length < width) throw new ArgumentOutOfRangeException();

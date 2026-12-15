@@ -180,7 +180,7 @@ static partial class InlineArrays
             next.Operand is MethodReference consumer && consumer.Parameters.Count > 0 &&
             consumer.Parameters[^1].ParameterType.GetElementType().FullName == "System.ReadOnlySpan`1" &&
             (consumer.ReturnType.MetadataType == MetadataType.Void ||
-             consumer is { Name: "Format", DeclaringType.FullName: "System.String", HasThis: false, ReturnType.MetadataType: MetadataType.String });
+             consumer is { Name: "Format" or "Join", DeclaringType.FullName: "System.String", HasThis: false, ReturnType.MetadataType: MetadataType.String });
         if (!read && spec.Name == "InlineArrayAsReadOnlySpan" &&
             create.Previous.Previous.OpCode.Code is Code.Ldloca or Code.Ldloca_S)
         {

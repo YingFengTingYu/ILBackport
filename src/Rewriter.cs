@@ -245,6 +245,16 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
             if (!profile.Standard && LowerCollectionCall(ins, method)) { Changes++; continue; }
             string? helper = (type, name) switch
             {
+                ("System.Enum", "HasFlag" or "IsDefined") when !profile.Standard => name,
+                ("System.Convert", "ToBase64String") when !profile.Standard => name,
+                ("System.String", "Join") when !profile.Standard => name,
+                ("System.String", "GetHashCode") when !profile.Standard && !def.HasThis => "HashChars",
+                ("System.UInt16", "TryParse") when !profile.Standard => name,
+                ("System.Math", "SinCos") when !profile.Standard => name,
+                ("System.BitConverter", "UInt16BitsToHalf") when !profile.Standard => name,
+                ("System.DateTimeOffset", "ToUnixTimeMilliseconds") when profile.Target == "net35" => name,
+                ("System.IO.Path", "Combine" or "TrimEndingDirectorySeparator") when profile.Target == "net35" => name,
+                ("System.IO.DirectoryInfo" or "System.IO.Directory", "EnumerateFiles") when profile.Target == "net35" => name,
                 ("System.Threading.Tasks.ValueTask", "FromCanceled") when profile.Standard => name,
                 ("System.Threading.Tasks.ValueTask", "get_CompletedTask") when profile.Standard => "get_CompletedValueTask",
                 ("System.Threading.Tasks.Task", "get_IsCompletedSuccessfully") when profile.Target == "netstandard2.0" => "CompletedSuccessfully",
@@ -311,7 +321,7 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
                 // Synthetic record formatting. CLR 2 has no equivalent stack probe.
                 ins.OpCode = OpCodes.Nop; ins.Operand = null; Changes++;
             }
-            if (helper == null) continue;
+            if (helper == null || ins.Previous is { OpCode.Code: Code.Constrained }) continue;
             var signature = def.Parameters.Select(p => Key(p.ParameterType));
             if (def.HasThis) signature = signature.Prepend(type + (def.DeclaringType.IsValueType ? "&" : ""));
             var match = library.Methods.SingleOrDefault(m => m.Name == helper && m.GenericParameters.Count == def.GenericParameters.Count &&

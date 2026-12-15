@@ -8,6 +8,9 @@ namespace System
         internal readonly ulong Hi, Lo;
         internal UInt128(ulong hi, ulong lo) { Hi = hi; Lo = lo; }
         public static UInt128 MaxValue => new UInt128(ulong.MaxValue, ulong.MaxValue);
+        public static UInt128 Zero => default;
+        public static UInt128 One => new UInt128(0, 1);
+        public static explicit operator int(UInt128 v) => unchecked((int)v.Lo);
         public static implicit operator UInt128(byte v) => new UInt128(0, v);
         public static implicit operator UInt128(ulong v) => new UInt128(0, v);
         public static explicit operator UInt128(int v) => (UInt128)(long)v;
@@ -167,6 +170,12 @@ namespace System.Numerics
 {
     public static class BitOperations
     {
+        public static int TrailingZeroCount(uint value) => value == 0 ? 32 : Log2(value & unchecked(0u - value));
+        public static uint RoundUpToPowerOf2(uint value)
+        {
+            if (value == 0 || value > 0x80000000u) return 0;
+            return value == 1 ? 1u : 2u << Log2(value - 1);
+        }
         public static bool IsPow2(int value) => value > 0 && IsPow2((uint)value);
         public static bool IsPow2(uint value) => value != 0 && (value & (value - 1)) == 0;
         public static int Log2(uint v) => Log2((ulong)v);

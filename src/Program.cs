@@ -126,7 +126,7 @@ void Filter(ICustomAttributeProvider provider)
             or "AssemblyMetadataAttribute" or "SkipLocalsInitAttribute" or "DebuggableAttribute" or "CompilationRelaxationsAttribute" or "RuntimeCompatibilityAttribute"
             or "IteratorStateMachineAttribute" or "CompilerFeatureRequiredAttribute" or "RequiredMemberAttribute"
             or "SetsRequiredMembersAttribute" or "IsUnmanagedAttribute" or "NativeIntegerAttribute"
-            or "ScopedRefAttribute" or "InterpolatedStringHandlerArgumentAttribute"
+            or "ScopedRefAttribute" or "InterpolatedStringHandlerArgumentAttribute" or "RequiresLocationAttribute"
             or "MemberNotNullWhenAttribute" or "NotNullWhenAttribute" or "NotNullAttribute" or "MaybeNullWhenAttribute"
             or "MaybeNullAttribute" or "DoesNotReturnAttribute" or "UnscopedRefAttribute" or "ParamCollectionAttribute"
             or "AsyncStateMachineAttribute" or "NullablePublicOnlyAttribute" ||

@@ -16,6 +16,15 @@ namespace System.Threading.Tasks
         bool canceled;
         public bool IsCanceled { get { lock (gate) return canceled; } }
         public bool IsFaulted { get { lock (gate) return !canceled && error != null; } }
+        public static Task FromCanceled(CancellationToken token) => FromCanceled<object>(token);
+        public static Task<T> FromException<T>(Exception error)
+        {
+            if (error == null) throw new ArgumentNullException(nameof(error));
+            var result = new Task<T>();
+            result.Finish(error);
+            return result;
+        }
+        public static Task FromException(Exception error) => FromException<object>(error);
         public static Task<T> FromCanceled<T>(CancellationToken token)
         {
             if (!token.IsCancellationRequested) throw new ArgumentOutOfRangeException("token");
@@ -189,6 +198,8 @@ namespace System.Threading.Tasks
     {
         readonly Task task;
         public static ValueTask CompletedTask => default;
+        public static ValueTask FromCanceled(CancellationToken token) => new ValueTask(Task.FromCanceled(token));
+        public static ValueTask<T> FromCanceled<T>(CancellationToken token) => new ValueTask<T>(Task.FromCanceled<T>(token));
         public ValueTask(Task task) { this.task = task ?? throw new ArgumentNullException(); }
         public Task AsTask() => task ?? Task.CompletedTask;
         public bool IsCompleted => task == null || task.IsCompleted;
@@ -246,6 +257,7 @@ namespace System.Threading.Tasks
         public bool TrySetResult(T value) => Task.TryResolve(value);
         public bool TrySetException(Exception error) => Task.TryFinish(error ?? throw new ArgumentNullException("error"));
         public bool TrySetCanceled(CancellationToken token) => Task.TryCancel(token);
+        public bool TrySetCanceled() => Task.TryCancel(default);
         public void SetResult(T value) => Task.Resolve(value);
         public void SetException(Exception error) => Task.Finish(error ?? throw new ArgumentNullException(nameof(error)));
     }

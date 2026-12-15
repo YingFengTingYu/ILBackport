@@ -112,6 +112,12 @@ namespace System
         public Memory(T[] a) : this(new Span<T>(a)) { }
         public Memory(T[] a, int start, int count) : this(new Span<T>(a, start, count)) { }
         Memory(Span<T> view) { data = view; Length = view.Length; }
+        internal bool SameStorage(Memory<T> other)
+        {
+            if (Length != other.Length || !ReferenceEquals(Manager, other.Manager)) return false;
+            if (Manager != null) return Start == other.Start;
+            return ReferenceEquals(data.Data.Array, other.data.Data.Array) && data.Data.Offset == other.data.Data.Offset;
+        }
         internal Memory(Buffers.MemoryManager<T> manager, int start, int count)
         {
             Manager = manager;
@@ -152,6 +158,7 @@ namespace System
         public ReadOnlyMemory(T[] a) { Data = new Memory<T>(a); }
         public ReadOnlyMemory(T[] a, int start, int count) { Data = new Memory<T>(a, start, count); }
         internal ReadOnlyMemory(Memory<T> view) { Data = view; }
+        public bool Equals(ReadOnlyMemory<T> other) => Data.SameStorage(other.Data);
 #if NATIVE_SPANS
         public Buffers.MemoryHandle Pin() => Data.Pin();
 #endif
@@ -167,6 +174,21 @@ namespace System
     }
     public static class MemoryExtensions
     {
+        public static void Sort<T>(Span<T> values)
+        {
+            if (values.Length <= 1) return;
+#if NATIVE_SPANS
+            if (!values.IsArray)
+            {
+                var copy = values.ToArray();
+                Array.Sort(copy);
+                new Span<T>(copy).CopyTo(values);
+                return;
+            }
+#endif
+            var segment = values.Data;
+            Array.Sort(segment.Array, segment.Offset, segment.Count);
+        }
         public static Span<T> AsSpan<T>(T[] a, int start, int length) => new Span<T>(a, start, length);
         public static Span<T> AsSpan<T>(T[] a, int start) => new Span<T>(a).Slice(start);
         public static Span<T> AsSpan<T>(T[] a, Range range)
