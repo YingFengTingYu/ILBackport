@@ -39,8 +39,8 @@ try {
     $refs=@(Get-ChildItem "$net10/*.dll"|ForEach-Object { "/r:$($_.FullName)" })
     dotnet @flags @refs /target:library "/r:$modern/WindEngine.dll" "/out:$modern/ScalarCache.dll" tests/native/ScalarCache.cs
     if ($LASTEXITCODE) {throw 'Scalar caller build'}
-    '{"Target":"wp7","References":["WindEngine"]}'|Set-Content "$root/caller.json"
-    Convert-PhoneInput "$modern/ScalarCache.dll" "$root/caller.json"
+    '{"Target":"wp7","References":["WindEngine"]}'|Set-Content "$root/scalar-caller.json"
+    Convert-PhoneInput "$modern/ScalarCache.dll" "$root/scalar-caller.json"
     $generated=(Get-Content "$dest/ScalarCache.dll.report.json" -Raw|ConvertFrom-Json).GeneratedScalarRecords
     $expected='Constants','Packed','Padded','Pair`1','Sparse' | ForEach-Object {"ScalarCache/$_"}
     if (Compare-Object $expected $generated) {throw 'Unexpected scalar writers'}

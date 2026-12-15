@@ -1,5 +1,34 @@
 # ILBackport 验收记录
 
+## 2026-12-15 托管泛型单值快照与 WP7.1 实测
+
+本地 `ILBackport.Build 0.1.0-preview.16` 来自 `07d5863`，转换器实现为 `ac11761`。包 SHA256 为 `A909D18391B4A6A6D8791B9AA7265C6D302F37B3C2DBDCFBC2E208FE91977DA3`。独立 WindEngine 工作树 `bb034eed` 仅调整实验包版本和说明。使用 Flipside `13f9320` 的归档输入。WindEngine 主分支和 Flipside 仓库未写入。
+
+### 转换范围
+
+对 `ManagedScalarSnapshots` 中已验证的同步单值读取，转换器从泛型调用追溯具体类型，在所属结构体内生成写入方法。可读私有字段、嵌套结构、枚举和无重叠的显式布局。非泛型结构体采用固定偏移，用私有非序列化字段保存实际填充。这会改变反射可见的字段及布局元数据，默认相等性、散列和按字段序列化可能受影响。闭合泛型结构体要求值类型约束和无空隙的顺序布局。转换报告的 `GeneratedScalarRecords` 给出生成列表。
+
+直接用 CLR 2 顺序排布嵌套测试数据时，现代 128 字节数据在 x86 和 x64 上分别占 132、144 字节。按源布局写入无重叠的明确偏移后，两端均为 128 字节。已知的重叠联合体、原生地址、自动布局、引用字段和有填充的泛型结构体均在转换时拒绝。无法静态发现的外部类型可以在定义库中配置 `ManagedScalarRecords`，或由直接面向旧版编译的调用方显式实现 `IScalarSnapshot`。缺少支持的运行时类型抛出 NotSupportedException。快照会分配字节数组，不能用作可写别名。
+
+### 可复测检查
+
+- `pwsh ./test-package.ps1` 通过本地打包、MSBuild 原生与托管切换、现代输出完整性和 CLR 2 消费测试。`pwsh ./test-scalar-records.ps1` 分开转换定义库和调用者，在 safe net35 上检查跨程序集泛型转发、嵌套私有字段改变、未导出写入方法时的构建失败。PEVerify、CLR 2.0.50727.9188 x86 和 x64 全部通过。
+- `pwsh ./test-phone-core.ps1 -Core <WindEngine.dll>` 把 .NET 10 调用者和引擎均转换为手机程序集。12 个程序集通过 SDK 引用检查。五种结构体生成写入方法。与 .NET 10.0.16 对照实际 RenderConstantCache 的 11 组内容，包括非零填充、Pack=1、显式布局、嵌套泛型、负零和 NaN 载荷。两种位宽的 CLR 2 换绑结果连同 Markdown 输出 SHA256 均为 `6358CFB00A147A6B3CF196AEC5B48DA1484F81990EAEC35B2C6986D8729A5840`。PEVerify 未报告 IL 错误，Core 原有 0x801312A0 元数据警告仍在。八个负例通过。
+- `pwsh ./test-phone-records.ps1` 以及 16 组既有回归均通过。独立运行 `test-native-game.ps1` 第一关，net35 x86/x64、netstandard2.0/2.1 回放 SHA256 均为 `9D52670FE9230D65539E2599705D716908CF6889DCFB27DDB8A921FA55EBC8A2`。
+- WP7Smoke 的 9 个程序集通过 SDK 检查。全量 Core 配置保留 750 组及原有的 9 项内部地址实现移除。普通版和回放版各 16 个程序集，三份 Flipside DLL 均无方法裁剪或抛错替身。两包各取 14 个可移植程序集换绑，两种位宽对照 121 帧、53,645 条标题绘制命令。仅透明度舍入不同，x86 最大约 1.19e-7，x64 最大约 1.49e-8。未对照像素。
+
+### WPR 0.2.21
+
+游戏 XNA 路径没有自行触发新记录写入方法。额外诊断包在 LoadContent 调用降级后的 ScalarCache 和原版 RenderConstantCache，随后用 UpdateBytes 比对 .NET 10 产生的十组预期数据。十组全部相同。非零填充用例依赖测试端的私有反射，仅在 CLR 2 上对照。随后启动 Flipside.Client.FlipsideApp、打开两个目录和原版资源，按设定在第 240 帧退出。已核对安装哈希、重写前的 17 个 DLL 和五项资源。诊断包与普通包之间的 15 个共用 DLL 哈希相同。
+
+普通包 Full.xap、带输入回放的 FullRace.xap 和增加单值测试的 FullScalar.xap 的 SHA256 依次为 `CD2A09772935165893AAFDD1CE5BF8DC6FBB5B1F1C3D1FF5919D9E5CF5A6B46C`、`DD240CDDF737AC1E8F2ECB11B0DABD1CA96EB5FA0C41119522E162FEB2FE45BD`、`A0E40421A4449021825734CE91D3CA3A4FCC201AC68E3BC8F719324E7FA05F8D`。
+
+回放包在隔离存档下通过标题、单人和第一关入口。比赛中仅提供 TrackOne 轨迹的方向和跳跃键。三圈第一名，1,979 逻辑帧，1,354 分。点击结束返回标题并退出。核对重写前 16 个 DLL 和五份资源。63 字节 v2 存档的第二关已解锁，最佳 1,819 帧，SHA256 为 `A47185E725785FD0E05909935C92ABBEBC365E0825DFCAC67405DE8F24BE8C9F`。
+
+WPR 退出游戏时报告加载上下文在 12 次尝试后仍未卸载。同一进程再次启动回放包后，标题画面和音频继续，应用日志没有收到新的触摸事件，返回键也未能正常退出。停止了该隔离测试进程。另起进程和隔离目录，载入相同的 XAP 和逐字节相同的存档副本。触摸正常，选关画面显示第一、二关已解锁，返回标题后正常退出，存档哈希不变。尚未确定同进程输入异常的原因。
+
+WPR 在运行前重写了程序集，包括重排 Core 的 102 个方法中的 175 个代码块。本次仅回放包与单值诊断包在 WPR 内运行，普通包做了 SDK 和桌面换绑验证。没有测试手机、官方模拟器、联网或真机内存预算。
+
 ## 2026-12-15 WP7.1 Core 全程序集转换与 Flipside 离线验证
 
 ILBackport `5ebeefb` 对应的本地 `0.1.0-preview.15` 包 SHA256 为 `CE7A4AF185077F1388F514DB3CB495FD625EC96A6636AFD3D83C18F2889F70C0`。使用 WindEngine 独立工作树 `6d8e6c1e` 的 XNA 源文件和 Flipside `13f9320` 归档构建的 .NET 10 客户端、游戏、网络程序集。Core 输入来自启用 WindEngineWP7 的现代构建。先用上次审计的同一份输入复现 16 组直接阻塞和 430 组传递阻塞，再用新配置和转换器复测，最后重建 Core 再测。
