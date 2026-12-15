@@ -47,7 +47,7 @@ try {
             if($file -eq 'Client.exe'){
                 $name=$report.ScalarSpecializations['Packet`1<System.Int32>']
                 if(!$name -or $report.ScalarSpecializations.Count -ne 1){throw 'Specialization count'}
-                $expected=@('Message','Packet`1',$name)
+                $expected=@('Alias','Message','Packet`1',$name)
             }
             if($report.AllowUnsafe -or (Compare-Object $expected $report.GeneratedScalarRecords)){throw "Unexpected writers in $file"}
             if(Test-Path $pe){

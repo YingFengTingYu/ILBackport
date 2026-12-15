@@ -17,16 +17,26 @@ namespace ILBackport
             [ThreadStatic] internal static T[] Input;
         }
 
-        static int Primitive<T>(byte[] destination, int offset, T value) where T : struct
+        static int Primitive<T>(byte[] destination, int offset, T value, int skip = 0) where T : struct
         {
             var cell = ScalarCell<T>.Input ?? (ScalarCell<T>.Input = new T[1]);
             int size = Buffer.ByteLength(cell);
+            if ((uint)skip >= (uint)size) throw new ArgumentOutOfRangeException(nameof(skip));
             if (destination != null)
             {
                 cell[0] = value;
-                Buffer.BlockCopy(cell, 0, destination, offset, size);
+                Buffer.BlockCopy(cell, skip, destination, offset, size - skip);
             }
-            return checked(offset + size);
+            return checked(offset + (size - skip));
+        }
+
+        // Two fields already overlap in the source record. Only append bytes
+        // beyond the range supplied by earlier fields in address order.
+        public static int StoreScalarSuffix<T>(byte[] destination, int offset, T value, int skip) where T : struct
+        {
+            if (!typeof(T).IsPrimitive || typeof(T) == typeof(IntPtr) || typeof(T) == typeof(UIntPtr))
+                throw new NotSupportedException(typeof(T).FullName);
+            return Primitive(destination, offset, value, skip);
         }
 
         static int EnumBytes(byte[] destination, int offset, Type type, object value)

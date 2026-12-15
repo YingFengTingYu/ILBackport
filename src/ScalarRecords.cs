@@ -133,20 +133,32 @@ sealed class ScalarRecords(ModuleDefinition module, TypeDefinition contract)
             throw Bad(type, "generic record requires sequential layout and value constraints");
         var fields = def.Fields.Where(f => !f.IsStatic).ToArray();
         if (fields.Length > 1024) throw Bad(type, "too many fields");
-        if (def.IsExplicitLayout) fields = fields.OrderBy(f => f.Offset).ToArray();
-        int end = 0, align = 1;
+        // Prefer an integral view to loading a NaN through a floating-point
+        // register. Never add aliases, only use existing explicit fields.
+        if (def.IsExplicitLayout) fields = fields.OrderBy(f => f.Offset)
+            .ThenBy(f => f.FieldType.MetadataType is MetadataType.Single or MetadataType.Double).ToArray();
+        int end = 0, align = 1, protectedEnd = 0;
         bool padded = false;
-        var ordered = new List<FieldDefinition>();
+        var ordered = new List<(FieldDefinition Field, int Skip)>();
         foreach (var field in fields)
         {
             var part = Plan(Bind(field.FieldType));
             int alignment = Math.Min(pack, part.Alignment);
             align = Math.Max(align, alignment);
             int offset = def.IsExplicitLayout ? field.Offset : Align(end, alignment);
-            if (offset < end || offset > 65535 - part.Size) throw Bad(type, "overlapping or oversized fields");
-            Fill(offset);
+            if (offset < 0 || offset > 65535 - part.Size) throw Bad(type, "invalid field extent");
+            bool numeric = field.FieldType.MetadataType is MetadataType.Byte or MetadataType.SByte or
+                MetadataType.Int16 or MetadataType.UInt16 or MetadataType.Int32 or MetadataType.UInt32 or
+                MetadataType.Int64 or MetadataType.UInt64 or MetadataType.Single or MetadataType.Double;
+            if (offset < end)
+            {
+                if (!numeric || offset < protectedEnd) throw Bad(type, "overlapping fields must be numeric primitives");
+                if (offset + part.Size <= end) continue;
+            }
+            else Fill(offset);
+            if (!numeric) protectedEnd = offset + part.Size;
             if (local && !generic) field.Offset = offset;
-            ordered.Add(field);
+            ordered.Add((field, Math.Max(0, end - offset)));
             end = offset + part.Size;
         }
         int size = def.ClassSize > 0 ? def.ClassSize : Math.Max(1, Align(end, align));
@@ -167,7 +179,7 @@ sealed class ScalarRecords(ModuleDefinition module, TypeDefinition contract)
                 throw Bad(type, "reserved writer");
             // CLR 2 can align a nested value differently on x86 and x64,
             // even with sequential layout. Pin the proven source offsets
-            // without any overlap. Generic types cannot use explicit layout.
+            // without adding aliases. Generic types cannot use explicit layout.
             if (!generic)
             {
                 def.IsExplicitLayout = true;
@@ -205,13 +217,13 @@ sealed class ScalarRecords(ModuleDefinition module, TypeDefinition contract)
                 var pad = new FieldDefinition(name, FieldAttributes.Private | FieldAttributes.NotSerialized, module.TypeSystem.Byte);
                 pad.Offset = end;
                 def.Fields.Add(pad);
-                ordered.Add(pad);
+                ordered.Add((pad, 0));
                 end++;
             }
         }
     }
 
-    void Emit(TypeDefinition def, List<FieldDefinition> fields)
+    void Emit(TypeDefinition def, List<(FieldDefinition Field, int Skip)> fields)
     {
         var ts = module.TypeSystem;
         TypeReference self = def;
@@ -242,13 +254,20 @@ sealed class ScalarRecords(ModuleDefinition module, TypeDefinition contract)
         il.Append(start);
         il.Emit(OpCodes.Stloc, offset);
         var store = module.ImportReference(library.Methods.Single(m => m.Name == "StoreScalar"));
-        foreach (var field in fields)
+        foreach (var (field, skip) in fields)
         {
             il.Emit(OpCodes.Ldarg_1);
             il.Emit(OpCodes.Ldloc, offset);
             il.Emit(OpCodes.Ldarg_0);
             il.Emit(OpCodes.Ldfld, self == def ? field : new FieldReference(field.Name, field.FieldType, self));
-            var call = new GenericInstanceMethod(store);
+            MethodReference helper = store;
+            if (skip > 0)
+            {
+                il.Emit(OpCodes.Ldc_I4, skip);
+                helper = module.ImportReference(library.Methods.SingleOrDefault(m => m.Name == "StoreScalarSuffix")
+                    ?? throw Bad(def, "partial overlaps require an updated Legacy runtime"));
+            }
+            var call = new GenericInstanceMethod(helper);
             call.GenericArguments.Add(field.FieldType);
             il.Emit(OpCodes.Call, call);
             il.Emit(OpCodes.Stloc, offset);

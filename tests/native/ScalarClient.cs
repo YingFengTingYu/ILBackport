@@ -15,6 +15,14 @@ struct Packet<T> where T : unmanaged
     public T Payload;
 }
 
+[StructLayout(LayoutKind.Explicit, Size = 4)]
+struct Alias
+{
+    [FieldOffset(0)] public ushort Low;
+    [FieldOffset(1)] public ushort High;
+    [FieldOffset(2)] public byte Tail;
+}
+
 public static class Client
 {
     public static int Main()
@@ -30,7 +38,10 @@ public static class Client
         if (!new Checker(new byte[] { 1,0,0,0,4,3,2,1 }).Forward(in packet)) return 4;
         var small = new Packet<byte> { Tag = 7, Payload = 8 };
         if (!new Checker(new byte[] { 7,8 }).Check(in small)) return 5;
-        Console.WriteLine("PASS independent record owner, forwarded generic call, dense and padded records");
+        var view = new Alias { Low = 0x1234, High = 0xABCD };
+        if (view.Low != 0xCD34 || view.Tail != 0xAB || !new Checker(new byte[] { 0x34,0xCD,0xAB,0 }).Check(in view))
+            return 6;
+        Console.WriteLine("PASS independent owner, forwarded call, dense, padded and overlapping records");
         return 0;
     }
 }

@@ -33,6 +33,15 @@ public static class ScalarCache
         [FieldOffset(0)] public int Head;
     }
 
+    [StructLayout(LayoutKind.Explicit, Size = 8)]
+    struct Word
+    {
+        [FieldOffset(0)] public float Value;
+        [FieldOffset(0)] public uint Bits;
+        [FieldOffset(1)] public byte Middle;
+        [FieldOffset(3)] public ushort Extra;
+    }
+
     struct Pair<T> where T : unmanaged
     {
         public T A;
@@ -129,5 +138,17 @@ public static class ScalarCache
         capture("envelope");
         Put(cache, new Pair<Packet<int>> { A = packets[0], B = packets[1] });
         capture("packet-pair");
+        var word = new Word { Bits = 0x7FC00017u };
+        word.Middle = 0x4A;
+        word.Extra = 0x557F;
+        if (!float.IsNaN(word.Value)) throw new Exception("overlap alias");
+        Put(cache, word);
+        capture("union-nan");
+        word.Extra = 0x667F;
+        if (!Forward(cache, in word) || Forward(cache, in word)) throw new Exception("partial overlap");
+        capture("union-suffix");
+        word.Value = 0.5f;
+        if (word.Bits != 0x3F000000 || !Forward(cache, in word)) throw new Exception("overlap write");
+        capture("union-write");
     }
 }
