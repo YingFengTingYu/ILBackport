@@ -11,11 +11,12 @@ using WindEngine.Graphics.Direct3D9;
 using WindEngine.Platforms.Windows.Legacy;
 using Flipside.Client;
 using Flipside.Game;
+using Flipside.Network;
 
 sealed class ClientWindow
 {
     readonly WindowsLegacyHost window = new("Flipside | Windows.Legacy", FlipsideApp.Width, FlipsideApp.Height);
-    [DllImport("user32.dll")]
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     static extern IntPtr SendMessage(IntPtr window, int message, IntPtr key, IntPtr flags);
 
     void Mouse(int message, int x, int y) =>
@@ -53,7 +54,19 @@ sealed class ClientWindow
         Console.WriteLine("D3D9 readback " + path);
     }
 
-    void RunClient(string root, string mode)
+    void TypeText(string value)
+    {
+        foreach (char c in value) SendMessage(window.WindowHandle, 0x102, (IntPtr)c, (IntPtr)1);
+    }
+
+    void Click(int frames, int at, int x, int y)
+    {
+        if (frames == at) Mouse(0x200, x, y);
+        if (frames == at + 3) Mouse(0x201, x, y);
+        if (frames == at + 7) Mouse(0x202, x, y);
+    }
+
+    void RunClient(string root, string mode, string endpoint)
     {
         var storage = GameStorage.InDirectory(root);
         FlipsideApp app = null;
@@ -65,7 +78,13 @@ sealed class ClientWindow
             return;
         }
         var timer = Stopwatch.StartNew();
-        bool raceTest = mode == "race";
+        bool online = mode == "host" || mode == "join";
+        bool raceTest = mode == "race" || online;
+        bool waiting = false, recorded = false;
+        int checkedFrame = -1;
+        var checkpoints = new System.Text.StringBuilder();
+        string shared = Path.GetDirectoryName(root);
+        var connection = typeof(FlipsideApp).GetField("connection", Instance);
         string previous = null;
         int frames = 0;
         var screen = typeof(FlipsideApp).GetField("screen", Instance);
@@ -96,6 +115,12 @@ sealed class ClientWindow
             if (timer.Elapsed.TotalSeconds > 210) throw new Exception("Window timed out");
             var driver = (D3D9GraphicsDriver)window.Context.GraphicsDriver;
             string name = (string)screen.GetValue(app);
+            if (online && recorded && File.Exists(Path.Combine(shared, "release")))
+            {
+                captured = true;
+                app.RequestExit();
+                return;
+            }
             if (previous != name)
             {
                 Console.WriteLine("Frame {0} screen {1}", window.PresentedFrames, name);
@@ -108,17 +133,55 @@ sealed class ClientWindow
                 int at = name == "title" ? 40 : 25;
                 int x = name == "title" ? 275 : name == "mode" ? 159 : 103;
                 int y = name == "title" ? 235 : name == "mode" ? 213 : 160;
+                if (online && name == "mode") { x = 275; y = 300; }
                 if (frames == at) ReadFrame(driver, Path.Combine(root, name + ".png"));
                 if (raceTest)
                 {
-                    if (frames == at) Mouse(0x200, x, y);
-                    if (frames == at + 3) Mouse(0x201, x, y);
-                    if (frames == at + 7) Mouse(0x202, x, y);
+                    Click(frames, at, x, y);
                     if (frames > 800) throw new Exception("Stalled on " + name);
                 }
                 else if (name == "title" && frames == at) captured = true;
             }
-            if (name == "race")
+            if (online && name == "online")
+            {
+                Click(frames, 24, 186, 152);
+                if (frames == 43) { Key(Keys.ControlKey, true); Key(Keys.A, true); }
+                if (frames == 48) { Key(Keys.A, false); Key(Keys.ControlKey, false); }
+                if (frames == 55) TypeText(endpoint);
+                Click(frames, 65, 110, 231);
+                if (frames == 85) TypeText("net35race");
+                if (frames == 96) ReadFrame(driver, Path.Combine(root, "lobby.png"));
+                Click(frames, 104, mode == "host" ? 124 : 280, 343);
+                var peer = (LockstepClient)connection.GetValue(app);
+                if (!waiting && peer != null && peer.State == LockstepState.WaitingForOpponent)
+                {
+                    waiting = true;
+                    File.WriteAllText(Path.Combine(root, "waiting"), "ready");
+                }
+                if (frames == 195) ReadFrame(driver, Path.Combine(root, "connection.png"));
+                if (frames > 2200 || frames > 240 && peer == null) throw new Exception("Could not connect through lobby");
+            }
+            if (online && name == "race")
+            {
+                var peer = (LockstepClient)connection.GetValue(app);
+                var current = (RaceSession)session.GetValue(app);
+                if (peer == null || peer.State != LockstepState.Racing) throw new Exception("Lost online race");
+                if (held == Keys.None && mode == "join") { held = Keys.Right; Key(held, true); }
+                if (current.Frame >= 145 && current.Frame != checkedFrame && !recorded)
+                {
+                    checkedFrame = current.Frame;
+                    checkpoints.AppendLine(checkedFrame + " " + current.Checksum().ToString("X8"));
+                }
+                if (current.Frame >= 175 && !recorded)
+                {
+                    recorded = true;
+                    string value = current.Frame + " " + current.Checksum().ToString("X8");
+                    Console.WriteLine("Online seat {0}, observed {1}", peer.LocalSeat, value);
+                    ReadFrame(driver, Path.Combine(root, "online-race.png"));
+                    File.WriteAllText(Path.Combine(root, "racing"), checkpoints.ToString());
+                }
+            }
+            else if (name == "race")
             {
                 int frame = ((RaceSession)session.GetValue(app)).Frame;
                 if (held == Keys.None) { held = Keys.Right; Key(held, true); }
@@ -174,7 +237,7 @@ sealed class ClientWindow
             using (test.window)
             {
                 string folder = args.Length > 0 ? args[0] : Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "local-test-data");
-                test.RunClient(folder, args.Length > 1 ? args[1] : "manual");
+                test.RunClient(folder, args.Length > 1 ? args[1] : "manual", args.Length > 2 ? args[2] : null);
             }
             return 0;
         }
