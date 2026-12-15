@@ -4,46 +4,26 @@ using System.Drawing.Imaging;
 using System.Reflection;
 using System.IO;
 using System.Runtime.InteropServices;
-using System.Threading;
+using System.Diagnostics;
 using System.Windows.Forms;
-using WindEngine.App;
 using WindEngine.App.Storage;
 using WindEngine.Graphics.Direct3D9;
-using WindEngine.Graphics.Rendering;
 using WindEngine.Platforms.Windows.Legacy;
 using Flipside.Client;
 using Flipside.Game;
 
-sealed class ClientWindow : Form, IGraphicsDriverHost
+sealed class ClientWindow
 {
-    readonly WindowInput input = new WindowInput();
-    public IntPtr WindowHandle => Handle;
-    public int BackBufferWidth => ClientSize.Width;
-    public int BackBufferHeight => ClientSize.Height;
-    public int DisplayWidth => Screen.FromControl(this).Bounds.Width;
-    public int DisplayHeight => Screen.FromControl(this).Bounds.Height;
-    public bool IsFullScreen => false;
-    public bool CanToggleFullScreen => false;
-    public bool VerticalSync => false;
-    public bool IsRenderThread => !InvokeRequired;
-    public void InvokeOnRenderThread(Action a) { if (InvokeRequired) Invoke(a); else a(); }
-    public T InvokeOnRenderThread<T>(Func<T> a) => InvokeRequired ? (T)Invoke(a) : a();
-    public void SetPreferredWindowSize(int w, int h) { ClientSize = new Size(w, h); }
-    public void ToggleFullScreen() => throw new NotSupportedException();
-    public void SetFullScreen(bool enabled) { if (enabled) throw new NotSupportedException(); }
+    readonly WindowsLegacyHost window = new("Flipside | Windows.Legacy", FlipsideApp.Width, FlipsideApp.Height);
+    [DllImport("user32.dll")]
+    static extern IntPtr SendMessage(IntPtr window, int message, IntPtr key, IntPtr flags);
 
-    ClientWindow()
-    {
-        Text = "Flipside | offline CLR 2 test";
-        FormBorderStyle = FormBorderStyle.FixedSingle;
-        MaximizeBox = false;
-        ClientSize = new Size(550, 400);
-        KeyDown += (_, e) => input.Key(e.KeyCode, true);
-        KeyUp += (_, e) => input.Key(e.KeyCode, false);
-        MouseMove += (_, e) => input.Pointer(e, MouseButtons);
-        MouseDown += (_, e) => input.Pointer(e, MouseButtons | e.Button);
-        MouseUp += (_, e) => input.Pointer(e, MouseButtons & ~e.Button);
-    }
+    void Mouse(int message, int x, int y) =>
+        SendMessage(window.WindowHandle, message, message == 0x201 ? (IntPtr)1 : IntPtr.Zero, (IntPtr)((y << 16) | x));
+
+    void Key(Keys code, bool down) =>
+        SendMessage(window.WindowHandle, down ? 0x100 : 0x101, (IntPtr)(int)code,
+            down ? (IntPtr)1 : (IntPtr)unchecked((int)0xc0000001));
 
     const BindingFlags Instance = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
     // Read the actual presentation chain before a DISCARD Present. Do not
@@ -59,7 +39,7 @@ sealed class ClientWindow : Form, IGraphicsDriverHost
         using var source = (IDisposable)chain.GetType().GetMethod("GetBackBuffer").Invoke(chain, new object[] { 0 });
         var create = source.GetType().GetMethod("CreateOffscreenPlain");
         var sig = create.GetParameters();
-        int w = BackBufferWidth, h = BackBufferHeight;
+        int w = window.BackBufferWidth, h = window.BackBufferHeight;
         using var target = (IDisposable)create.Invoke(null, new object[] { device, w, h,
             Enum.ToObject(sig[3].ParameterType, 22), Enum.ToObject(sig[4].ParameterType, 2) });
         device.GetType().GetMethod("GetRenderTargetData").Invoke(device, new object[] { source, target });
@@ -72,60 +52,53 @@ sealed class ClientWindow : Form, IGraphicsDriverHost
         bitmap.Save(path, ImageFormat.Png);
         Console.WriteLine("D3D9 readback " + path);
     }
-    void Key(Keys code, bool down)
-    {
-        if (down) OnKeyDown(new KeyEventArgs(code)); else OnKeyUp(new KeyEventArgs(code));
-    }
+
     void RunClient(string root, string mode)
     {
         var storage = GameStorage.InDirectory(root);
-        using var driver = new D3D9GraphicsDriver(this);
-        var services = new AppHostServices(driver, input, new UserDataRegistry(storage.UserData), request => { }) { Storage = storage };
-        using var app = AppHostServices.Create(host => new FlipsideApp(host), services);
-        Console.WriteLine("Initializing " + app.GetType().FullName);
-        app.Initialize();
+        FlipsideApp app = null;
+        object audio = null;
+        Console.WriteLine(typeof(WindowsLegacyHost).Assembly.Location);
         if (mode == "manual")
         {
-            var clock = System.Diagnostics.Stopwatch.StartNew();
-            TimeSpan last = TimeSpan.Zero;
-            while (!app.ExitRequested)
-            {
-                System.Windows.Forms.Application.DoEvents();
-                if (IsDisposed) break;
-                var now = clock.Elapsed;
-                if (app.Tick(now - last)) driver.Present();
-                last = now;
-                Thread.Sleep(1);
-            }
+            window.Run(services => new FlipsideApp(services), storage);
             return;
         }
-        if (mode == "reload")
-        {
-            var records = (int[])app.GetType().GetField("bestFrames", Instance).GetValue(app);
-            var save = storage.UserData.Read("flipside.bin");
-            if (records[0] <= 0 || records[0] != BitConverter.ToInt32(save, 3)) throw new Exception("Save reload");
-            Console.WriteLine("PASS fresh process loaded " + records[0]);
-            app.RequestExit();
-            return;
-        }
+        var timer = Stopwatch.StartNew();
         bool raceTest = mode == "race";
         string previous = null;
-        int frames = 0, presented = 0;
-        var screen = app.GetType().GetField("screen", Instance);
-        var session = app.GetType().GetField("race", Instance);
+        int frames = 0;
+        var screen = typeof(FlipsideApp).GetField("screen", Instance);
+        var session = typeof(FlipsideApp).GetField("race", Instance);
         int[] turns = {203,424,538,656,795,995,1111,1241,1403,1559,1561,1591,1704,1824,1965};
         int next = 0;
         Keys held = Keys.None;
         bool jumped = false, captured = false;
-        for (int i = 0; i < 4200 && !IsDisposed && !app.ExitRequested; i++)
+        window.Initialize += () =>
         {
-            System.Windows.Forms.Application.DoEvents();
-            if (IsDisposed) break;
-            if (!app.Tick(TimeSpan.FromMilliseconds(40))) continue;
+            if (mode == "reload")
+            {
+                var records = (int[])typeof(FlipsideApp).GetField("bestFrames", Instance).GetValue(app);
+                var save = storage.UserData.Read("flipside.bin");
+                if (records[0] <= 0 || records[0] != BitConverter.ToInt32(save, 3)) throw new Exception("Save reload");
+                Console.WriteLine("PASS fresh process loaded " + records[0]);
+                captured = true;
+                app.RequestExit();
+                return;
+            }
+            // Lower only the test application's mixer gain. Leave the system volume alone.
+            app.Audio.SoundVolume = 0.01;
+            app.Audio.MusicVolume = 0.01;
+        };
+        window.BeforePresent += () =>
+        {
+            if (captured) return;
+            if (timer.Elapsed.TotalSeconds > 210) throw new Exception("Window timed out");
+            var driver = (D3D9GraphicsDriver)window.Context.GraphicsDriver;
             string name = (string)screen.GetValue(app);
             if (previous != name)
             {
-                Console.WriteLine("Frame {0} screen {1}", presented, name);
+                Console.WriteLine("Frame {0} screen {1}", window.PresentedFrames, name);
                 previous = name;
                 frames = 0;
             }
@@ -138,9 +111,9 @@ sealed class ClientWindow : Form, IGraphicsDriverHost
                 if (frames == at) ReadFrame(driver, Path.Combine(root, name + ".png"));
                 if (raceTest)
                 {
-                    if (frames == at) OnMouseMove(new MouseEventArgs(MouseButtons.None, 0, x, y, 0));
-                    if (frames == at + 1) OnMouseDown(new MouseEventArgs(MouseButtons.Left, 1, x, y, 0));
-                    if (frames == at + 2) OnMouseUp(new MouseEventArgs(MouseButtons.Left, 1, x, y, 0));
+                    if (frames == at) Mouse(0x200, x, y);
+                    if (frames == at + 3) Mouse(0x201, x, y);
+                    if (frames == at + 7) Mouse(0x202, x, y);
                     if (frames > 800) throw new Exception("Stalled on " + name);
                 }
                 else if (name == "title" && frames == at) captured = true;
@@ -174,14 +147,20 @@ sealed class ClientWindow : Form, IGraphicsDriverHost
                 captured = true;
             }
             if (name == "failed") throw new Exception("Race lost");
-            driver.Present();
-            presented++;
-            if (captured) break;
-            Thread.Sleep(1);
-        }
-        if (!captured) throw new Exception("Window test did not finish");
-        Console.WriteLine("PASS D3D9 Present calls " + presented);
-        app.RequestExit();
+            if (captured) app.RequestExit();
+        };
+        window.Run(services =>
+        {
+            audio = services.Audio;
+            return app = new FlipsideApp(services);
+        }, storage);
+        if (!captured || !app.IsDisposed) throw new Exception("Window test did not finish");
+        if (mode == "reload") return;
+        long completed = (long)audio.GetType().GetProperty("CompletedFrames", Instance).GetValue(audio, null);
+        long nonSilent = (long)audio.GetType().GetProperty("NonSilentBlocks", Instance).GetValue(audio, null);
+        Console.WriteLine("waveOut completed frames {0}, non-silent blocks {1}", completed, nonSilent);
+        if (nonSilent < 3 || completed < 4096) throw new Exception("No game audio on device");
+        Console.WriteLine("PASS D3D9 Present calls {0}, elapsed {1}", window.PresentedFrames, timer.Elapsed);
     }
 
     [STAThread]
@@ -191,13 +170,14 @@ sealed class ClientWindow : Form, IGraphicsDriverHost
         {
             Console.WriteLine("CLR {0}, {1} bit", Environment.Version, IntPtr.Size * 8);
             if (Environment.Version.Major != 2) return 2;
-            using var window = new ClientWindow();
-            window.Show();
-            string folder = args.Length > 0 ? args[0] : Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "local-test-data");
-            window.RunClient(folder, args.Length > 1 ? args[1] : "manual");
+            var test = new ClientWindow();
+            using (test.window)
+            {
+                string folder = args.Length > 0 ? args[0] : Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "local-test-data");
+                test.RunClient(folder, args.Length > 1 ? args[1] : "manual");
+            }
             return 0;
         }
         catch (Exception error) { Console.Error.WriteLine(error); return 1; }
     }
 }
-

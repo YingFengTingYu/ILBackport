@@ -96,31 +96,7 @@ try {
         "Verified cache $($file.Name) $hash"
     }
     if ($Window -ne 'None') {
-        $hostSource = "$WindEngine/src/platforms/WindEngine.Platforms.Windows.Legacy"
-        $dx = 'WindEngine.Graphics.Direct3D9'
-        Invoke-ClientBuild ($build + @("$WindEngine/src/graphics/$dx",'-f','net10.0-windows','--artifacts-path',"$root/dx"))
-        $dxFile = (Get-ChildItem "$root/dx/bin/$dx" -Recurse -Filter "$dx.dll" | Select-Object -First 1).FullName
-        $desktop = $flags + @("/r:$fx/mscorlib.dll","/r:$fx/System.dll","/r:$fx/System.Drawing.dll",
-            "/r:$fx/System.Windows.Forms.dll","/r:$ref/System.Core.dll","/r:$dest/Legacy.dll")
-        Invoke-ClientBuild ($desktop + @('/target:library',"/out:$dest/ILBackport.Desktop.dll","$hostSource/Support/Interop.cs"))
-        $driver = Get-Content "$hostSource/Backport/D3D9.json" -Raw | ConvertFrom-Json -AsHashtable
-        $driver.Remove('RedirectCalls')
-        $driver.Remove('RejectBodies')
-        $driver | ConvertTo-Json -Depth 8 | Set-Content "$dest/dx.json"
-        Invoke-ClientBuild @($tool,$dxFile,$dest,$fx,$ref,"$dest/dx.json")
-        $desktop += @("/r:$dest/$dx.dll","/r:$dest/WindEngine.dll","/r:$dest/Flipside.Client.dll",
-            "/r:$dest/Flipside.Game.dll","/r:$dest/Flipside.Network.dll","/r:$dest/System.Text.Json.dll",
-            "$hostSource/WindowInput.cs",'tests/native/ClientWindow.cs')
-        foreach ($arch in 'x86','x64') {
-            $run = (New-Item -Type Directory "$root/play-$arch").FullName
-            Invoke-ClientBuild ($desktop + @("/platform:$arch","/out:$dest/play-$arch.exe"))
-            & "$dest/play-$arch.exe" $run $Window.ToLowerInvariant()
-            if ($LASTEXITCODE) { throw "Client window failed $arch" }
-            if ($Window -eq 'Race') {
-                & "$dest/play-$arch.exe" $run 'reload'
-                if ($LASTEXITCODE) { throw "Save reload failed $arch" }
-            }
-        }
+        & ./test-legacy-host.ps1 -WindEngine $WindEngine -GameArtifacts "$root/game" -Window $Window
     }
 } finally {
     if ($server) { $server.Dispose() }
