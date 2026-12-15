@@ -13,7 +13,7 @@ Run `dotnet new classlib -n Scores -f net10.0`. Add the following inside the `Pr
   <ILBackportTarget>net35</ILBackportTarget>
 </PropertyGroup>
 <ItemGroup>
-  <PackageReference Include="ILBackport.Build" Version="0.1.0-preview.20" PrivateAssets="all" />
+  <PackageReference Include="ILBackport.Build" Version="0.1.0-preview.21" PrivateAssets="all" />
 </ItemGroup>
 ```
 
@@ -77,6 +77,21 @@ Use `tools/profiles/json-net35` with the native-span desktop runtime and net462 
 For a trusted local binary relay, add `tools/net35/ILBackport.WebSockets.dll` to the native desktop project's `ILBackportSupport` items and list `ILBackport.WebSockets` under profile `References`. This optional client accepts plain `ws://` only. Messages are unencrypted. It supports one receive and one complete binary send at a time, up to 1 MiB per message. Cancellation closes the connection. Text, TLS, authentication, proxy settings, extensions and a general close API are unavailable. Use a separate modern transport for Internet services.
 
 ## Windows Phone 7.1 (experimental CLI)
+
+For packaged resources, have the host open a fresh seekable stream per request. The phone SDK does not provide a desktop application directory. If a library also contains a filesystem fallback, these optional profile entries let the same assembly run with either a stream provider or an explicitly mounted directory.
+
+```json
+{
+  "Target": "wp7",
+  "Types": { "Microsoft.Win32.SafeHandles.SafeFileHandle": "ILBackport.PositionedReader" },
+  "RedirectCalls": { "System.String System.AppContext::get_BaseDirectory()": "System.String ILBackport.PhonePaths::get_BaseDirectory()" },
+  "InternalsVisibleTo": ["Example.PhoneHost"]
+}
+```
+
+The handle mapping supports borrowing a readable, seekable FileStream for synchronous RandomAccess.Read. It locks the stream and restores its position. Keep the stream alive and synchronize other access on it. Other handle operations are unsupported. Use the directory redirect only when the input contains that call. Set `ILBackport.PhonePaths.BaseDirectory` before file-based access. An unset directory throws PlatformNotSupportedException if accessed. SDK filesystem permissions still apply.
+
+`InternalsVisibleTo` adds friend attributes only to strict unsigned net35 or WP7 output. Specify simple assembly names and only grant access to trusted hosts. Leave the option out if the host uses public APIs.
 
 Use `GeneratePathProperty="true"` on the private package reference and leave `ILBackportTarget` unset. The package exposes the CLI at `$(PkgILBackport_Build)/tools/net10.0/ILBackport.dll`. The automatic target remains specific to .NET Framework 3.5.
 

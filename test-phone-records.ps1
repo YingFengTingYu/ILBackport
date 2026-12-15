@@ -20,6 +20,8 @@ dotnet "$root/PhoneRecords.dll"
 if ($LASTEXITCODE) { throw "baseline $LASTEXITCODE" }
 $profile=@{
     Target='wp7'
+    Types=@{'Microsoft.Win32.SafeHandles.SafeFileHandle'='ILBackport.PositionedReader'}
+    InternalsVisibleTo=@('Reader.Host')
     LowerInlineIndexes=$true
     References=@('ILBackport.PhoneJson')
     CopyCasts=@('PhoneRecords::Bytes')

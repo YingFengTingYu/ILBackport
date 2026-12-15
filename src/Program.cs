@@ -310,6 +310,32 @@ try
 {
     defaults += DefaultInterfaces.LowerReferences(module, target, profile);
     CallRedirects.Apply(module, target, profile);
+    // Only the separate, unsigned output grants access to the named platform
+    // assemblies. Never infer friends from the dependency list.
+    if (profile.InternalsVisibleTo.Length != 0)
+    {
+        if (standard || module.Assembly.Name.HasPublicKey || profile.CompatibleOnly)
+            throw new InvalidDataException("InternalsVisibleTo requires strict unsigned net35/wp7 output.");
+        const string name = "System.Runtime.CompilerServices.InternalsVisibleToAttribute";
+        var type = target.Assemblies["mscorlib"].MainModule.GetType(name);
+        var ctor = type?.Methods.SingleOrDefault(m => m.IsConstructor && m.IsPublic && !m.IsStatic &&
+            m.Parameters.Count == 1 && m.Parameters[0].ParameterType.MetadataType == MetadataType.String)
+            ?? throw new InvalidDataException("Missing target " + name);
+        var existing = module.Assembly.CustomAttributes.Where(a => a.AttributeType.FullName == name)
+            .Select(a => ((string)a.ConstructorArguments[0].Value).Split(',')[0].Trim())
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        existing.Add(module.Assembly.Name.Name);
+        foreach (string friend in profile.InternalsVisibleTo)
+        {
+            if (string.IsNullOrEmpty(friend) || friend.Split('.').Any(s => s.Length == 0) ||
+                friend.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('.' or '_' or '-')) ||
+                !existing.Add(friend))
+                throw new InvalidDataException("Invalid or duplicate InternalsVisibleTo name: " + friend);
+            var attr = new CustomAttribute(module.ImportReference(ctor));
+            attr.ConstructorArguments.Add(new CustomAttributeArgument(module.TypeSystem.String, friend));
+            module.Assembly.CustomAttributes.Add(attr);
+        }
+    }
     if (!standard && !target.AllowUnsafe) scalarSpecializations = ScalarRecords.Lower(module, target, profile);
 }
 catch (InvalidDataException error)

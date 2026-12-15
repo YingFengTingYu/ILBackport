@@ -33,21 +33,19 @@ namespace System.Threading.Tasks
 #endif
 namespace ILBackport
 {
-#if !WP7
     // An opt-in read-only projection for an exclusively owned seekable file.
     // No OS handle escapes and the stream's sequential cursor is preserved.
     public sealed class PositionedReader
     {
-        internal readonly FileStream Source;
-        internal PositionedReader(FileStream source) { Source = source; }
+        internal readonly Stream Source;
+        internal PositionedReader(Stream source) { Source = source; }
     }
-#endif
     public static partial class Library
     {
 #if WP7
         public static FileNotFoundException MissingFile(string message, string name) =>
             new FileNotFoundException(message + " " + name);
-#else
+#endif
         public static PositionedReader BorrowReader(FileStream source)
         {
             if (source == null) throw new NullReferenceException();
@@ -66,7 +64,6 @@ namespace ILBackport
                 finally { file.Position = position; }
             }
         }
-#endif
 #if !WP7
         public static string BaseDirectory => AppDomain.CurrentDomain.BaseDirectory;
         public static string ProcessPath

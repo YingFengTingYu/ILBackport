@@ -1,8 +1,10 @@
 {
   "Target": "wp7",
+  "InternalsVisibleTo": ["WindEngine.Platforms.WP7"],
   "LowerInlineIndexes": true,
   "DropResources": false,
   "Types": {
+    "Microsoft.Win32.SafeHandles.SafeFileHandle": "ILBackport.PositionedReader",
     "ZstdSharp.Decompressor": "ILBackport.Compression.Decompressor",
     "System.Collections.Generic.IReadOnlyList`1": "System.Collections.Generic.IList`1",
     "System.Collections.Generic.IReadOnlyCollection`1": "System.Collections.Generic.ICollection`1",
@@ -40,6 +42,7 @@
     "System.Void StbTrueTypeSharp.StbTrueType::stbrp_pack_rects(StbTrueTypeSharp.StbTrueType/stbrp_context*,StbTrueTypeSharp.StbTrueType/stbrp_rect*,System.Int32)"
   ],
   "RedirectCalls": {
+    "System.String System.AppContext::get_BaseDirectory()": "System.String ILBackport.PhonePaths::get_BaseDirectory()",
     "StbImageSharp.ImageResult StbImageSharp.ImageResult::FromStream(System.IO.Stream,StbImageSharp.ColorComponents)": "StbImageSharp.ImageResult ILBackport.Images.Png::FromStream(System.IO.Stream,StbImageSharp.ColorComponents)",
     "StbImageSharp.ImageResult StbImageSharp.ImageResult::FromMemory(System.Byte[],StbImageSharp.ColorComponents)": "StbImageSharp.ImageResult ILBackport.Images.Png::FromMemory(System.Byte[],StbImageSharp.ColorComponents)",
     "System.Void System.Diagnostics.Trace::WriteLine(System.String)": "System.Void ILBackport.PhoneDiagnostics::WriteLine(System.String)",

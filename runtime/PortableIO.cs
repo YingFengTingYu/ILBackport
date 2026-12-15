@@ -6,6 +6,24 @@ using System.Threading;
 
 namespace ILBackport
 {
+#if WP7
+    // An XAP need not have a filesystem location. Hosts which actually
+    // mount a readable directory can supply it before loading the app.
+    public static class PhonePaths
+    {
+        static string root;
+        public static string BaseDirectory
+        {
+            get => root ?? throw new PlatformNotSupportedException(
+                "This phone host has no application directory. Supply a stream provider or configure PhonePaths.BaseDirectory.");
+            set
+            {
+                if (String.IsNullOrEmpty(value)) throw new ArgumentException("A directory is required.", "value");
+                root = value;
+            }
+        }
+    }
+#endif
     public static partial class Library
     {
         // Keep BaseStream identical to the caller's stream, including after Close.

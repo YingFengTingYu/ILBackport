@@ -5,9 +5,55 @@ using System.Reflection;
 using System.Numerics;
 using WindEngine.App.Storage;
 using WindEngine.Graphics.Rendering;
+using WindEngine.Assets.Storage;
+using WindEngine.Resources;
 
 static class PhoneCore
 {
+    static void Archive(string directory)
+    {
+        var data = new byte[513];
+        for (int i = 0; i < data.Length; ++i) data[i] = (byte)(i * 17 + 3);
+        // The packaged stream callback must work without a host directory.
+        using (var resources = new ResourceManager(path =>
+        {
+            if (path != "wind-assets/probe.bin") throw new Exception(path);
+            return new MemoryStream(data, false);
+        }))
+        using (var stream = resources.InstalledAssets.OpenRead("probe.bin"))
+            if (stream.ReadByte() != data[0]) throw new Exception("stream provider");
+        var path = Path.Combine(directory, "Game.content");
+#if PHONE
+        try { using (var missing = new ResourceManager()) { } throw new Exception("unexpected directory"); }
+        catch (PlatformNotSupportedException) { }
+        ILBackport.PhonePaths.BaseDirectory = directory;
+        var manager = new ResourceManager();
+        var archive = (ContentArchive)manager.InstalledAssets;
+#else
+        var hashes = new System.Collections.Generic.Dictionary<string, string>();
+        hashes.Add("probe.bin", Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(data)));
+        ContentArchive.Publish(path, hashes, new LooseAssetStorage(_ => new MemoryStream(data, false)));
+        var archive = new ContentArchive(path);
+#endif
+        using (var a = archive.OpenRead("probe.bin"))
+        using (var b = archive.OpenRead("probe.bin"))
+        {
+#if PHONE
+            manager.Dispose();
+#else
+            archive.Dispose();
+#endif
+            a.Seek(119, SeekOrigin.Begin);
+            b.Seek(-2, SeekOrigin.End);
+            if (a.ReadByte() != data[119] || b.ReadByte() != data[511] || a.ReadByte() != data[120] ||
+                b.ReadByte() != data[512] || b.ReadByte() != -1) throw new Exception("archive cursor");
+            a.Position = 0;
+            for (int i = 0; i < data.Length; ++i)
+                if (a.ReadByte() != data[i]) throw new Exception("archive byte " + i);
+        }
+        Console.WriteLine("PASS stream provider and shared Game.content, 513 bytes");
+    }
+
 #if PHONE
     struct Custom { public byte First; public int Last; }
     // A consumer compiled directly against the old DLLs can supply its own
@@ -177,6 +223,7 @@ static class PhoneCore
                 typeof(Markdig.Markdown).Assembly.GetTypes().Length);
 #endif
             Settings();
+            Archive(Path.GetDirectoryName(args[0]));
             Buffers();
             string result = CacheBytes() + Markdown() + "\nprimitive=" + PrimitiveViews.Run() + PhonePixels.Run();
             result += "\nrecords=" + ByteRecords.Run();

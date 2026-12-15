@@ -81,6 +81,7 @@ sealed record Profile
     public string[] EmptyArrayFields { get; init; } = [];
     public string[] Exclude { get; init; } = [];
     public string[] References { get; init; } = [];
+    public string[] InternalsVisibleTo { get; init; } = [];
     public string[] FrameworkReferences { get; init; } = [];
     // Desktop assemblies shipped with CLR 2 live beside mscorlib, not in v3.5.
     public string FrameworkDirectory(string name, string clr, string refs) =>

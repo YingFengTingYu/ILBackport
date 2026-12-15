@@ -211,7 +211,7 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
             // Only bind the exact read-only file operations opted into by the
             // profile. Other SafeFileHandle operations must fail resolution.
             string? fileAdapter = null;
-            if (profile.Target != "wp7" && profile.Types.GetValueOrDefault("Microsoft.Win32.SafeHandles.SafeFileHandle") == "ILBackport.PositionedReader")
+            if (profile.Types.GetValueOrDefault("Microsoft.Win32.SafeHandles.SafeFileHandle") == "ILBackport.PositionedReader")
                 fileAdapter = (ins.OpCode.Code, method.FullName) switch
                 {
                     (Code.Callvirt or Code.Call, "Microsoft.Win32.SafeHandles.SafeFileHandle System.IO.FileStream::get_SafeFileHandle()") => "BorrowReader",

@@ -183,7 +183,7 @@ sealed class Compatibility(ModuleDefinition module, Target target, HashSet<TypeR
         File.WriteAllText(report, JsonSerializer.Serialize(new { Total = edges.Count, Direct = direct,
             Transitive = reasons.Count - direct, Compatible = kept, Blocked = reasons, OmittedMembers = removed, profile.RedirectCalls, profile.RejectBodies, profile.PointerSubset, profile.FixedCalls, profile.AddressImports, profile.ReadOnlyBytePins,
             AllowUnsafe = target.AllowUnsafe, profile.DesktopInterop, profile.NativeImports, profile.CheckedObjectCasts, profile.RejectAsPlatformUnsupported,
-            profile.PrivateReadOnlyContracts, profile.NativeInlineBorrows, profile.ExportInlineArrays,
+            profile.PrivateReadOnlyContracts, profile.NativeInlineBorrows, profile.ExportInlineArrays, profile.InternalsVisibleTo,
             profile.SnapshotDictionaries, profile.RoundSingles, profile.NoOptimization, profile.MethodRoots,
             profile.PublicApiRoots, profile.CheckedGenericCasts, profile.ExternalTypes, profile.EmptyArrayFields, profile.StaticContainers,
             profile.LowerSpanReturns, profile.LowerInlineIndexes, SpanReturns = spanReturns,

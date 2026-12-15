@@ -86,6 +86,8 @@ try {
     Copy-Item "$dest/Legacy.dll" $bad
     Copy-Item "$dest/WindEngine.dll" $bad
     $cases=@(
+        @('InvalidFriend','public struct Sample {public int Value;}', '{"Target":"wp7","InternalsVisibleTo":["Bad, Version=1.0.0.0"]}', 'Invalid or duplicate InternalsVisibleTo'),
+        @('DuplicateFriend','public struct Sample {public int Value;}', '{"Target":"wp7","InternalsVisibleTo":["Host","host"]}', 'Invalid or duplicate InternalsVisibleTo'),
         @('OverlapView','using System.Runtime.InteropServices;[StructLayout(LayoutKind.Explicit)] public struct Sample {[FieldOffset(0)]public int X; [FieldOffset(3)]public short Y;}', '{"Target":"wp7","ManagedPackedRecords":["Sample"]}', 'overlapping'),
         @('BooleanView','public struct Sample {public bool A;}', '{"Target":"wp7","ManagedPackedRecords":["Sample"]}', 'writable fixed-width numeric'),
         @('MixedFieldLeak','using System;using System.Runtime.InteropServices;public struct Sample {public byte A;public int B;public static ref int Edit(Span<byte> v)=>ref MemoryMarshal.Cast<byte,Sample>(v)[0].B;}', '{"Target":"wp7","ManagedPrimitiveViews":["Sample::Edit"],"ManagedPackedRecords":["Sample"]}', 'escaping reference'),

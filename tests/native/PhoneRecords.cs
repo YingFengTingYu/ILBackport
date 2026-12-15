@@ -133,6 +133,16 @@ public static class PhoneRecords
             if (File.ReadAllBytes(path)[100] != 9) return 33;
             using var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, true);
             if (f.Length != bytes.Length) return 34;
+            f.Position = 7;
+            var handle = f.SafeFileHandle;
+            var slice = new byte[] { 3, 0, 0, 0, 4 };
+            if (RandomAccess.Read(handle, slice.AsSpan(1, 3), 99) != 3 ||
+                slice[0] != 3 || slice[2] != 9 || slice[4] != 4 || f.Position != 7) return 41;
+            if (RandomAccess.Read(handle, slice.AsSpan(), bytes.Length - 1) != 1 ||
+                RandomAccess.Read(handle, slice.AsSpan(), bytes.Length) != 0 || f.Position != 7) return 42;
+            try { RandomAccess.Read(handle, slice.AsSpan(), -1); return 43; }
+            catch (ArgumentOutOfRangeException) { }
+            if (f.Position != 7 || f.ReadByte() != 0) return 44;
         }
         finally { if (File.Exists(path)) File.Delete(path); }
         if (new[] { 1, 2, 3 }.DistinctBy(x => x % 2).Count() != 2) return 35;
