@@ -1,5 +1,37 @@
 # ILBackport 验收记录
 
+## 2026-12-15 System.Memory 的公开入口和 CLR 2 泛型引用
+
+本地构建使用 ILBackport `codex/intrinsic-lowering` 的 `ca19259`，另有独立包测试 `5e5ef0e`。WindEngine 在 `codex/ilbackport-simd` 工作树提交 `1a197311`，只调整 Windows.Legacy 的本地包版本和说明。Flipside 为 `13f9320`，现代游戏输入使用引擎 dev.90。包 `ILBackport.Build.0.1.0-preview.10.nupkg` 的 SHA256 为 `DDB163D86B049689BCCD0FF116DD8925633C2F17056B5E2E87E3D7439C494DF0`。宿主和该包的 net35/Legacy.dll 均为 `BD973162CE589B4DCCF90A46C03D521AA7D113CB2BC45D0E0FB0A6F2B3771B2C`。以下命令在 ILBackport 项目中执行，`$tree` 指向隔离的 WindEngine 工作树。
+
+~~~powershell
+pwsh ./test-native.ps1
+pwsh ./test-json.ps1
+pwsh ./test-package.ps1
+pwsh ./test-public-api.ps1
+pwsh ./test-addresses.ps1
+Copy-Item ./out/feed/ILBackport.Build.0.1.0-preview.10.nupkg "$tree/artifacts/packages/"
+pwsh ./test-client-assets.ps1 -WindEngine $tree
+pwsh ./test-legacy-host.ps1 -WindEngine $tree -Window Race
+pwsh ./test-legacy-host.ps1 -WindEngine $tree -Window Online -Relay
+pwsh ./test-native-game.ps1 -WindEngine $tree -LastTrack 1
+pwsh "$tree/tests/WindowsLegacySmoke/Test-Desktop.ps1"
+~~~
+
+### 类库与检查
+
+- System.Memory 4.6.3 net462 取消手列方法入口。配置显式指定 12 个由 Legacy 提供的顶层类型，包含 Span、Memory、MemoryManager 和 BinaryPrimitives。原库转换产物有 51 个类型、310 个方法。Cecil 对照公开和受保护的方法签名，含可见的嵌套类型。共 361 个，108 个落在转换产物，253 个落在共享运行库。此检查不保证泛型约束、布局、反射结果或所有方法的行为完全相同。System.Text.Json 和 System.IO.Pipelines 保留全部方法。
+- `out/json-test-ebdc80cf-ac9f-425c-94e0-e1f9868bc71d` 中 .NET 10 与 CLR 2.0.50727.9188 x86、x64 输出一致。覆盖字符串切片和原对象身份、GC 期间固定、数组和管理器偏移、多段序列、ref 枚举、反向重叠和错位拒绝、大小端、Base64、JSON DOM、序列化和管道。调用方已固定的数组在 Memory.Pin 时会另外申请独立句柄。
+- `test-public-api.ps1` 直接从本地包运行工具，验证受保护的嵌套成员、无方法的结构体和显式私有反射入口。新增受保护入口若依赖缺失，转换失败且无 DLL 输出。`test-native.ps1` 检查同名用户类、正负字节偏移、字段和数组别名经 GC 后的写回、对齐块操作、开放泛型转换默认拒绝和显式开启后的宽度及引用检查。WP7 仍拒绝 unsafe。MSBuild 原生、托管、再切回原生的缓存测试通过。
+- 另测 guards、backfills、protocol、inline、views、inline-atc、media、zstdsharp。原版 net9.0 ZstdSharp 与降级库双向互解，Markdown、MP3 和 Ogg 音频测试通过。netstandard2.0 和 netstandard2.1 在 .NET Core 3.1.27 承载的裁剪回放与 net35 双架构和 .NET 10 一致，摘要 `9D52670FE9230D65539E2599705D716908CF6889DCFB27DDB8A921FA55EBC8A2`。这组回放使用受限解码器。
+
+### 实际入口与边界
+
+- `out/client-assets-d65015e7-146c-4559-a9fa-80b9de8c7b4c` 中两份目录及三份 bundle 的缓存检查通过。20 个菜单、481 个精灵、9 个音效和 2 首音乐。两种位宽资源摘要 `20B1F8B5FBC7966FF8FEDA8455FD605303E16926FB04782B1F81DEC5E50EA311`。桌面引擎转换报告列出 29 个 AsReadOnlySpan 和 28 个 AsSpan 省略项，涉及内联数组视图。游戏窗口的 Client、Game 和 Network 三个转换报告均无省略或拒绝。兼容库和平台壳仍直接面向 CLR 2 编译。
+- 两次宿主测试用 `-GameArtifacts` 复用上述目录下的 game。单机实测先用 `-Window Build`，再分别启动 play-x86.exe 和 play-x64.exe，使用各自独立存档目录依次执行 race 和 reload。证据在 `out/host-183f915c-f9dc-4756-95a2-1aa7cd45a6b1`。菜单到首关结算均为第一名 1,354 分，解锁第二关。D3D9 分别呈现 3,328 和 4,880 次，回读的 complete.png 均为 `26CC2C0D4AF2682B90C244B683A1A150DA58D8C0381B19BC9ADAFAB15719B64A`，独立进程读回 1,819 帧。WindowsLegacySmoke 两种位宽均通过 UTF-16 输入、PNG、窗口缩放、音频、纹理混合、回读和退出检查。
+- `out/host-a8803b63-c5ae-4f72-b4cb-0c72b6532490` 使用回环地址上的现代服务端。x86 与现代端、现代端与 x64 两组均为 260 帧、11 个相同校验值。x64 与 x86 双端逻辑回放 2,660 帧，107 个校验值相同，最终为 `239D3D68`。另开两个 CLR 2 窗口通过大厅建房、加入和进入比赛，18 个共同采样点相同。没有验证公网服务或两窗口联机结算。
+- WP7Smoke 的项目默认引用仍为 preview.2。仅测试进程设置 `CustomAfterMicrosoftCommonTargets`，在 wp71 目标更新 ILBackport.Build 的版本为 [0.1.0-preview.10]。运行工作树的 `tests/WP7Smoke/Build-Xap.ps1 -PhoneRefs <ILBackport/out/sdk/refs>`，检查实际包目录和运行库哈希。XAP 的 SHA256 为 `E10B5F6A3705698CCBDEF1C657C348F89F083933139CF7C4907D1CC0E85EBA77`。9 个程序集通过 SDK 2.0.5.0 引用和安全检查。该示例使用 WP7 专用受限配置。未分别重测 Flipside 手机包、WPR、官方模拟器或真机。
+
 ## 2026-12-15 同一份 net9.0 ZstdSharp 的桌面转换
 
 实验分支为 ILBackport `codex/intrinsic-lowering` 的 `df8c03c` 和 WindEngine 工作树 `codex/ilbackport-simd` 的 `4da0a716`，游戏为未修改的 Flipside `13f9320`。本地 ILBackport.Build 0.1.0-preview.9 的 SHA256 为 `2C0FE4B2DFAAC029AA74C74C1B7453D23F4DCEE7C662540CFE44EE080D903724`。以下命令中的 `$tree` 指向包含 Windows.Legacy 的实验工作树。
