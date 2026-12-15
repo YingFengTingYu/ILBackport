@@ -112,6 +112,7 @@ namespace System.Diagnostics
     }
 }
 #endif
+#if !STANDARD_TIME
 namespace System
 {
     public abstract class TimeProvider
@@ -129,3 +130,4 @@ namespace System
             TimeSpan.FromTicks((long)((end - start) * ((double)TimeSpan.TicksPerSecond / TimestampFrequency)));
     }
 }
+#endif

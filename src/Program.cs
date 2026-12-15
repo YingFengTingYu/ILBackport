@@ -230,7 +230,7 @@ if (profile.FixedCalls.Length != 0)
 }
 int defaults = DefaultInterfaces.Lower(module);
 PrivateContracts.Lower(module, target, profile);
-if (!profile.Standard)
+if (target.Owners.ContainsKey("ILBackport.InvocationListEnumerator`1"))
 {
     foreach (var t in types.Where(t => t.FullName == "System.Delegate/InvocationListEnumerator`1"))
     {

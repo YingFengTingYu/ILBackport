@@ -188,7 +188,8 @@ static class ScopedStreams
     public static string[] Lower(ModuleDefinition module, Target target, ref Profile selection, Dictionary<string,string> spanReturns)
     {
         var profile = selection;
-        bool native = target.AllowUnsafe && profile.Target == "net35";
+        bool native = target.AllowUnsafe && (profile.Target == "net35" ||
+            profile.Target == "netstandard2.0" && profile.LowerSpanReturns);
         if (!native && !profile.InferManaged && profile.ManagedStreamWindows.Length == 0 && profile.ManagedScalarSnapshots.Length == 0 &&
             profile.RetireAddressHelpers.Length == 0) return [];
         const string marshal = "System.Runtime.InteropServices.MemoryMarshal";

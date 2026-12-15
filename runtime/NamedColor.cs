@@ -1,4 +1,4 @@
-#if WP7
+#if WP7 || NETSTANDARD2_0
 using System;
 using System.Collections.Generic;
 
@@ -7,7 +7,9 @@ namespace ILBackport
     // Opt-in replacement for the named-color subset of System.Drawing.Color.
     // The phone has no desktop system palette. Recognize those names but never
     // substitute sampled build-machine colors for their channel values.
+#if WP7
     [PhoneType("System.Drawing.Primitives", "System.Drawing.Color")]
+#endif
     public readonly struct NamedColor
     {
         readonly long argb;

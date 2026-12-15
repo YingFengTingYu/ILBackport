@@ -19,11 +19,11 @@ namespace ILBackport
 }
 #endif
 
-#if WP7
+#if WP7 || NETSTANDARD2_0 || NETSTANDARD2_1
 namespace System.Runtime.CompilerServices
 {
-    [AttributeUsage(AttributeTargets.Parameter)]
-    public sealed class CallerArgumentExpressionAttribute : Attribute
+    [System.AttributeUsage(System.AttributeTargets.Parameter)]
+    public sealed class CallerArgumentExpressionAttribute : System.Attribute
     {
         public CallerArgumentExpressionAttribute(string parameterName) { ParameterName = parameterName; }
         public string ParameterName { get; }

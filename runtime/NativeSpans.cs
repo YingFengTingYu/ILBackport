@@ -191,6 +191,8 @@ namespace System
     }
 }
 
+#endif
+#if NATIVE_SPANS || NETSTANDARD2_0 && NATIVE_ALLOC
 namespace System.Runtime.CompilerServices
 {
     // Also available to CLR 2 assemblies emitting ref readonly return metadata.
@@ -206,6 +208,7 @@ namespace ILBackport
         public SpanReturnAttribute(string original) { Original = original; }
     }
 
+#pragma warning disable CS8500
     public static unsafe class NativeBytes
     {
         // The returned managed interior reference is tracked by the JIT.
@@ -213,8 +216,13 @@ namespace ILBackport
         public static ref T ViewItem<T>(ref T first, int length, int index)
         {
             if ((uint)index >= (uint)length) throw new System.IndexOutOfRangeException();
+#if NETSTANDARD2_0
+            // System.Memory validates that T contains no managed references.
+            fixed (T* p = &first) return ref new System.Span<T>(p, length)[index];
+#else
             System.SpanElement<T>.Width();
             fixed (T* p = &first) return ref p[index];
+#endif
         }
         public static ref T ViewSlice<T>(ref T first, int length, int start, int count, out int size)
         {
@@ -237,6 +245,7 @@ namespace ILBackport
             fixed (T* p = &first) source.CopyTo(new System.Span<T>(p, length));
         }
 
+#if NATIVE_SPANS
         public static ref T AsRef<T>(void* pointer)
         {
             System.SpanElement<T>.Width();
@@ -279,6 +288,7 @@ namespace ILBackport
             if (bytes > capacity) throw new System.ArgumentOutOfRangeException(nameof(bytes));
             MemoryCopy(source, destination, checked((long)bytes), (long)bytes);
         }
+#endif
     }
 }
 #pragma warning restore CS8500

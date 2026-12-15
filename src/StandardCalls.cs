@@ -23,6 +23,17 @@ sealed partial class Rewriter
                 method.ReturnType.FullName == task + "`1<!0>") return Adapt("WaitValue", generic.GenericArguments[0]);
         }
         if (method.DeclaringType is not GenericInstanceType type || type.GenericArguments.Count != 2) return false;
+        if (profile.Target == "netstandard2.0" && method.HasThis && method.Parameters.Count == 2 &&
+            method.Parameters[0].ParameterType.FullName == "!0")
+        {
+            if (type.ElementType.FullName == "System.Collections.Generic.Dictionary`2" && method.Name == "Remove" &&
+                method.Parameters[1].ParameterType.FullName == "!1&" && method.ReturnType.MetadataType == MetadataType.Boolean)
+                return Adapt("Remove", type.GenericArguments.ToArray());
+            if (type.ElementType.FullName == "System.Runtime.CompilerServices.ConditionalWeakTable`2" &&
+                method.Name == "AddOrUpdate" && method.Parameters[1].ParameterType.FullName == "!1" &&
+                method.ReturnType.MetadataType == MetadataType.Void)
+                return Adapt("AddOrUpdate", type.GenericArguments.ToArray());
+        }
         if (type.ElementType.FullName == "System.Collections.ObjectModel.ReadOnlyDictionary`2" &&
             method.Name == "get_Empty" && !method.HasThis && !method.HasParameters)
             return Adapt("EmptyDictionary", type.GenericArguments.ToArray());

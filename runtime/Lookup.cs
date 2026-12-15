@@ -1,7 +1,7 @@
-#if !NETSTANDARD2_0 && !NETSTANDARD2_1
 using System;
 using System.Collections.Generic;
 
+#if !NETSTANDARD2_0 && !NETSTANDARD2_1
 namespace System
 {
     // Value-factory overload, with execution-and-publication and exception caching.
@@ -35,11 +35,14 @@ namespace System
     }
 }
 
+#endif
+#if !NETSTANDARD2_1
 namespace System.Buffers
 {
     public delegate void SpanAction<T, in TArg>(Span<T> span, TArg arg);
 }
 
+#endif
 namespace ILBackport
 {
     public struct StringLookup
@@ -52,6 +55,7 @@ namespace ILBackport
     public static partial class Library
     {
         public static StringLookup Lookup(HashSet<string> owner) => new StringLookup(owner);
+#if !NETSTANDARD2_1
         public static string Create<T>(int length, T state, System.Buffers.SpanAction<char,T> action)
         {
             if (length < 0) throw new ArgumentOutOfRangeException(nameof(length));
@@ -61,6 +65,6 @@ namespace ILBackport
             action(buffer, state);
             return new string(buffer);
         }
+#endif
     }
 }
-#endif

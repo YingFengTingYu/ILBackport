@@ -131,32 +131,6 @@ namespace ILBackport
         public static bool Remove<K,V>(Dictionary<K,V> source, K key, out V value) =>
             source.TryGetValue(key, out value) && source.Remove(key);
         public static IEnumerable<K> DictionaryKeys<K,V>(IDictionary<K,V> source) => source.Keys;
-        public static Dictionary<K,V> ToDictionary<K,V>(IEnumerable<KeyValuePair<K,V>> source)
-        {
-            var result = new Dictionary<K,V>();
-            foreach (var pair in source) result.Add(pair.Key, pair.Value);
-            return result;
-        }
-        public static T[] GetSubArray<T>(T[] array, Range range)
-        {
-            if (array == null) throw new ArgumentNullException(nameof(array));
-            int start = range.Start.GetOffset(array.Length), end = range.End.GetOffset(array.Length);
-            if (start < 0 || end < start || end > array.Length) throw new ArgumentOutOfRangeException(nameof(range));
-            var items = new T[end - start];
-            Array.Copy(array, start, items, 0, items.Length);
-            return items;
-        }
-        public static string Format(string format, ReadOnlySpan<object> args) => string.Format(format, args.ToArray());
-        public static double Hypot(double x, double y)
-        {
-            x = Math.Abs(x); y = Math.Abs(y);
-            if (double.IsInfinity(x) || double.IsInfinity(y)) return double.PositiveInfinity;
-            double m = Math.Max(x, y);
-            if (m == 0) return 0;
-            double r = Math.Min(x, y) / m;
-            return m * Math.Sqrt(1 + r * r);
-        }
-        public static float Hypot(float x, float y) => (float)Hypot((double)x, y);
         public static void Clear(Array items) => Array.Clear(items, 0, items.Length);
 #if WP7
         public static int FindIndex<T>(T[] items, Predicate<T> match)

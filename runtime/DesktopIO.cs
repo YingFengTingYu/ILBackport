@@ -29,19 +29,6 @@ namespace ILBackport
         public void Dispose() => timer.Dispose();
     }
 
-    public struct InvocationListEnumerator<T> where T : Delegate
-    {
-        readonly Delegate[] list;
-        int index;
-        internal InvocationListEnumerator(T callback)
-        {
-            list = callback?.GetInvocationList();
-            index = -1;
-        }
-        public InvocationListEnumerator<T> GetEnumerator() => this;
-        public bool MoveNext() => list != null && ++index < list.Length;
-        public T Current => (T)list[index];
-    }
 
     public sealed class BinaryStreamWriter : BinaryWriter
     {
@@ -62,8 +49,6 @@ namespace ILBackport
     public static partial class Library
     {
         public static readonly TimeSpan InfiniteTimeSpan = TimeSpan.FromMilliseconds(-1);
-        public static InvocationListEnumerator<T> EnumerateInvocationList<T>(T callback) where T : Delegate =>
-            new InvocationListEnumerator<T>(callback);
 #if !WP7
         // Exception.HResult has a protected getter on CLR 2.
         public static int ExceptionCode(Exception error)

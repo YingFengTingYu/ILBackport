@@ -11,7 +11,6 @@ namespace ILBackport
 {
     public static partial class Library
     {
-        public static bool IsDefined<T>(T value) where T : struct => Enum.IsDefined(typeof(T), value);
 
         public static bool HasFlag(Enum value, Enum flag)
         {
@@ -28,15 +27,6 @@ namespace ILBackport
         }
         public static string Join(string separator, IEnumerable<string> values) =>
             string.Join(separator, new List<string>(values ?? throw new ArgumentNullException(nameof(values))).ToArray());
-        public static string Join(char separator, ReadOnlySpan<string> values) => string.Join(separator.ToString(), values.ToArray());
-        public static bool TryParse(ReadOnlySpan<char> text, NumberStyles style, IFormatProvider provider, out ushort result) =>
-            ushort.TryParse(text.ToString(), style, provider, out result);
-        public static int HashChars(ReadOnlySpan<char> text) => text.ToString().GetHashCode();
-        public static TimeSpan GetElapsedTime(long start, long end) =>
-            TimeSpan.FromTicks((long)((end - start) * ((double)TimeSpan.TicksPerSecond / Stopwatch.Frequency)));
-        public static ValueTuple<double, double> SinCos(double angle) =>
-            new ValueTuple<double, double>(Math.Sin(angle), Math.Cos(angle));
-        public static Half UInt16BitsToHalf(ushort value) => new Half(value);
         public static string Join<T>(char separator, IEnumerable<T> values)
         {
             if (values == null) throw new ArgumentNullException(nameof(values));
@@ -154,17 +144,6 @@ namespace ILBackport
 #endif
             }
         }
-        public static IEnumerable<T> DistinctBy<T,K>(IEnumerable<T> values, Func<T,K> key)
-        {
-            if (values == null) throw new ArgumentNullException(nameof(values));
-            if (key == null) throw new ArgumentNullException(nameof(key));
-            return Distinct();
-            IEnumerable<T> Distinct()
-            {
-                var used = new HashSet<K>();
-                foreach (var item in values) if (used.Add(key(item))) yield return item;
-            }
-        }
 #if !WP7
         public static string ToBase64String(ReadOnlySpan<byte> value, Base64FormattingOptions options) =>
             Convert.ToBase64String(value.ToArray(), options);
@@ -192,39 +171,11 @@ namespace ILBackport
                 foreach (var file in Directory.GetFiles(path, pattern)) yield return file;
             }
         }
-        public static string TrimEndingDirectorySeparator(string path)
-        {
-            if (string.IsNullOrEmpty(path)) return path;
-            char last = path[path.Length - 1];
-            if (last != Path.DirectorySeparatorChar && last != Path.AltDirectorySeparatorChar) return path;
-            return Path.GetPathRoot(path).Length == path.Length ? path : path.Substring(0, path.Length - 1);
-        }
     }
 }
 
-namespace System.Collections.Generic
-{
-    public sealed class ReferenceEqualityComparer : IEqualityComparer<object>
-    {
-        private ReferenceEqualityComparer() { }
-        public static ReferenceEqualityComparer Instance { get; } = new ReferenceEqualityComparer();
-        public new bool Equals(object a, object b) => ReferenceEquals(a, b);
-        public int GetHashCode(object value) => RuntimeHelpers.GetHashCode(value);
-    }
-}
 namespace System.Security.Cryptography
 {
-    public static class CryptographicOperations
-    {
-        [MethodImpl(MethodImplOptions.NoInlining | MethodImplOptions.NoOptimization)]
-        public static bool FixedTimeEquals(ReadOnlySpan<byte> left, ReadOnlySpan<byte> right)
-        {
-            if (left.Length != right.Length) return false;
-            int difference = 0;
-            for (int i = 0; i < left.Length; i++) difference |= left[i] ^ right[i];
-            return difference == 0;
-        }
-    }
     public struct HashAlgorithmName
     {
         public string Name { get; }

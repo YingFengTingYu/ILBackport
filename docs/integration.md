@@ -8,7 +8,9 @@
 
 CLR 2 回放和 `test-media.ps1` 均用 `build-engine-desktop.ps1` 转换整个 Core，保留 AppLoop 和应用生命周期，使用实际的 ZstdSharp、System.Text.Json、Markdig、NLayer 和 stb 库。传入自己的 `-Core` 路径时，先用 `-p:CopyLocalLockFileAssemblies=true` 构建同目录的依赖。回放还会检查 Core 报告中没有被阻断的类型、移除的成员或替换成异常的方法。
 
-`profiles/resources.netstandard2.1.json` 仍只选择资源管理、二进制加载器和常驻缓冲区的依赖闭包。2.0 用同一份 Standard 配置加上 System.Buffers 4.6.1 和 System.Threading.Tasks.Extensions 4.6.3 引用。`test-d3d9.ps1` 是独立的固定版本图形回归。
+Standard 2.0 和 2.1 也从同一个 net10.0 输入转换整个 Core 和游戏逻辑。`tests/native/StandardReplay.csproj` 还原相应的 NuGet 依赖，生成供 .NET Core 3.1 加载的依赖清单。直接把较新版 Unsafe.dll 放在程序旁边会导致旧版框架程序集抢先绑定。回放会对照宿主实际使用的三个转换产物的哈希。传给 `build-standard.ps1` 的 `-TestPlatform` 另测结构体复制、跨 GC 的切片别名、流读取、散列、数值、字典和并行回调。Standard 2.0 会改变符合条件的视图返回签名。2.1 保留原生 Span。实际执行环境是 .NET Core 3.1，未覆盖所有 Standard 实现。
+
+兼容层有明确的边界。Standard 2.0 的命名颜色实现只提供已知名称和通道查询，弱表更新的锁仅协调使用同一适配器的写入者。散列缓冲区检查支持常见固定长度算法。旧版 HTTP 内容的取消只能中止等待，底层读取可能继续。并行循环在出错后请求取消并传播首个异常。压缩、音频和字体的第三方依赖按照各自目标选择已有的 NuGet 资产。`test-d3d9.ps1` 是独立的固定版本图形回归。
 
 ## MSBuild 与 Direct3D 9
 

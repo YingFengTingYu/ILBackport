@@ -1,4 +1,3 @@
-#if !NETSTANDARD2_0 && !NETSTANDARD2_1
 namespace System
 {
     public struct Half
@@ -41,6 +40,7 @@ namespace System
         }
     }
 }
+#if !NETSTANDARD2_0 && !NETSTANDARD2_1
 namespace System.Buffers.Binary
 {
     public static class BinaryPrimitives

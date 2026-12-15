@@ -406,7 +406,7 @@ static partial class InlineArrays
         var helpers = details?.Methods.Where(m => m.Name.StartsWith("InlineArray", StringComparison.Ordinal)).ToArray() ?? [];
         if (profile.NativeInlineBorrows.Length != 0 || profile.InferNativeInlineBorrows)
             LowerNativeBorrows(module, profile, helpers, buffers, privateForwarders, borrows);
-        if (target.AllowUnsafe && profile.Target == "net35")
+        if (target.AllowUnsafe && profile.Target is "net35" or "netstandard2.0")
             LowerSpanViews(module, target, profile, helpers, buffers, spanReturns);
         if (!target.AllowUnsafe && !profile.Standard && profile.LowerInlineIndexes)
         {
@@ -417,7 +417,7 @@ static partial class InlineArrays
         if (!target.AllowUnsafe && !profile.Standard)
             LowerIndexedViews(module, target, profile, helpers, buffers, spanReturns, blocked);
         if (details == null) return blocked;
-        if (!profile.Standard && helpers.Length != 0)
+        if ((!profile.Standard || profile.Target == "netstandard2.0" && profile.InferNativeInlineBorrows) && helpers.Length != 0)
         {
             InlinePrivateWriters(module, profile, helpers, buffers, privateForwarders);
             LowerLocalViews(module, target, helpers, buffers);
@@ -493,6 +493,33 @@ static partial class InlineArrays
                 }
             }
             var t = actual.GetElementType() as TypeDefinition ?? module.GetType(actual.GetElementType().FullName);
+            if (profile.Target == "netstandard2.1" && t is { IsSequentialLayout: true } &&
+                buffers.TryGetValue(t, out var standard) && actual.GetElementType().Scope == module &&
+                spec.Name is "InlineArrayAsSpan" or "InlineArrayAsReadOnlySpan" && CompilerView(spec) &&
+                i.Previous is { } size && Rewriter.Constant(size) is int length &&
+                (uint)length <= standard.Length && !HasOtherEntry(method.Body, i))
+            {
+                var element = standard[0].FieldType;
+                if (element is GenericParameter parameter && actual is GenericInstanceType instance)
+                    element = instance.GenericArguments[parameter.Position];
+                if (element.FullName != spec.GenericArguments[1].FullName ||
+                    element.GetElementType().Scope != spec.GenericArguments[1].GetElementType().Scope)
+                    throw new InvalidDataException("Inconsistent inline element in " + method.FullName);
+                // Standard 2.1 owns a managed-byref span. Retain the alias to
+                // the expanded fields, including across a moving GC.
+                var marshal = target.Assemblies["netstandard"].MainModule.GetType("System.Runtime.InteropServices.MemoryMarshal");
+                var name = spec.Name == "InlineArrayAsSpan" ? "CreateSpan" : "CreateReadOnlySpan";
+                var create = marshal.Methods.Single(m => m.Name == name && m.IsStatic &&
+                    m.GenericParameters.Count == 1 && m.Parameters.Count == 2 && m.Parameters[0].ParameterType.IsByReference);
+                var span = new GenericInstanceMethod(module.ImportReference(create));
+                span.GenericArguments.Add(element);
+                size.OpCode = OpCodes.Ldflda;
+                size.Operand = actual is GenericInstanceType
+                    ? new FieldReference(standard[0].Name, standard[0].FieldType, actual) : standard[0];
+                method.Body.GetILProcessor().InsertBefore(i, Instruction.Create(OpCodes.Ldc_I4, length));
+                i.Operand = span;
+                continue;
+            }
             if (t != null && buffers.TryGetValue(t, out var layout) && spec.Name.Contains("Span") && FoldCopy(method, i, spec, layout)) continue;
             if (t != null && spec.Name == "InlineArrayAsSpan" && buffers.TryGetValue(t, out var fill) && FoldFill(method, i, actual, fill)) continue;
             if (t == null || !buffers.TryGetValue(t, out var buffer) ||

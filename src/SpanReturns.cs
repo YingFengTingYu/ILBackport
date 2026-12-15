@@ -265,7 +265,9 @@ static partial class InlineArrays
     // Follow an item address until the final read or write. Do not let a
     // stack-backed element escape through a ref return, pointer, or callee.
     static bool ConsumesItem(MethodBody body, Instruction item, bool readOnly)
-        => ItemUse(body, item, readOnly) != null;
+        // Discarding a byref still performs the indexer's bounds check.
+        => item.Next?.OpCode == OpCodes.Pop && !HasOtherEntry(body, item.Next) ||
+           ItemUse(body, item, readOnly) != null;
 
     static Instruction? ItemUse(MethodBody body, Instruction item, bool readOnly)
     {

@@ -73,10 +73,10 @@ try {
         & "$dir/Replay-$arch.exe" @options > "$dir/$arch.txt"
         Compare-Output "net35 $arch" "$dir/$arch.txt"
     }
-    # Both Standard targets load the same catalog using converted Core and Zstd.
+    # Both Standard targets use full converted Core and the corresponding NuGet runtime assets.
     foreach ($target in 'netstandard2.0','netstandard2.1') {
         & ./build-standard.ps1 -Target $target -SkipInput -Output "$root/$target" -Flipside $Flipside `
-            -GameDll "$game/Flipside.Game.dll" -WindDll $core
+            -GameDll "$game/Flipside.Game.dll" -WindDll $core -WindEngine $WindEngine -TestPlatform
         Assert-GameInput "$root/$target"
         dotnet "$root/$target/Replay.dll" @options > "$root/$target.txt"
         Compare-Output $target "$root/$target.txt"

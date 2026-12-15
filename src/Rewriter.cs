@@ -20,7 +20,7 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
         if (!target.AllowUnsafe && !profile.Standard && TryEncodingForwarder(owner)) { Changes++; return; }
         if (target.AllowUnsafe) Changes += LowerInterop(owner);
         else Changes += BytePointers.Lower(module, target, owner);
-        if (!profile.Standard) LowerStringLookup(owner);
+        if (target.Owners.ContainsKey("ILBackport.StringLookup")) LowerStringLookup(owner);
         foreach (var ins in body.Instructions.ToArray())
         {
             if (!profile.Standard && ins.OpCode == OpCodes.Newobj) AdaptComparer(owner, ins);
@@ -388,12 +388,10 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
                 ("System.Runtime.CompilerServices.RuntimeHelpers", "AllocateTypeAssociatedMemory") when profile.Target == "net35" && target.AllowUnsafe => name,
                 ("System.String", "op_Implicit") when !profile.Standard => "StringView",
                 ("System.Random", "get_Shared") when !profile.Standard => "SharedRandom",
-                ("System.Text.Encoding", "GetBytes") or ("System.OperatingSystem", "IsIOS" or "IsBrowser") or
-                ("System.Random", "NextInt64") or
-                ("System.Delegate", "EnumerateInvocationList") when !profile.Standard => name,
-                ("System.OperatingSystem", "IsWindows") or ("System.IO.File", "Move") when !profile.Standard => name,
-                ("System.IO.File", "WriteAllBytesAsync") or ("System.Linq.Enumerable", "DistinctBy")
-                    when !profile.Standard => name,
+                ("System.Text.Encoding", "GetBytes") or ("System.Random", "NextInt64") when !profile.Standard => name,
+                ("System.OperatingSystem", "IsIOS" or "IsBrowser") or ("System.Delegate", "EnumerateInvocationList") => name,
+                ("System.OperatingSystem", "IsWindows") or ("System.IO.File", "Move") => name,
+                ("System.IO.File", "WriteAllBytesAsync") or ("System.Linq.Enumerable", "DistinctBy") => name,
                 ("System.IO.File", "ReadAllBytes") or ("System.Environment", "get_ProcessPath") when profile.Target == "wp7" => name,
                 // Only support callers that already implement a platform fallback.
                 ("System.Threading.Thread", "set_Priority") when profile.Target == "wp7" &&
@@ -401,7 +399,7 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
                         h.CatchType?.FullName == "System.PlatformNotSupportedException" &&
                         body.Instructions.IndexOf(h.TryStart) <= body.Instructions.IndexOf(ins) &&
                         (h.TryEnd == null || body.Instructions.IndexOf(ins) < body.Instructions.IndexOf(h.TryEnd))) => "SetThreadPriority",
-                ("System.Array", "get_MaxLength") when !profile.Standard => "get_MaxArrayLength",
+                ("System.Array", "get_MaxLength") => "get_MaxArrayLength",
                 ("System.Enum" or "System.Version", "TryParse") when profile.Target == "net35" => name,
                 ("System.Reflection.ParameterInfo", "get_HasDefaultValue" or "GetCustomAttributesData") or
                 ("System.Reflection.MemberInfo" or "System.Reflection.Module", "GetCustomAttributesData") or
@@ -414,22 +412,36 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
                 ("System.Reflection.Assembly" or "System.Reflection.ConstructorInfo" or "System.Reflection.MemberInfo" or
                     "System.Reflection.MethodInfo", "op_Equality" or "op_Inequality") when profile.Target == "net35" =>
                         name == "op_Equality" ? "ReflectionEquals" : "ReflectionNotEquals",
-                ("System.Enum", "HasFlag" or "IsDefined") when !profile.Standard => name,
-                ("System.Convert", "ToBase64String") when !profile.Standard => name,
-                ("System.String", "Join") when !profile.Standard => name,
-                ("System.String", "GetHashCode") when !profile.Standard && !def.HasThis => "HashChars",
-                ("System.UInt16", "TryParse") when !profile.Standard => name,
-                ("System.Math", "SinCos") when !profile.Standard => name,
-                ("System.BitConverter", "UInt16BitsToHalf") when !profile.Standard => name,
+                ("System.Enum", "HasFlag" or "IsDefined") => name,
+                ("System.Convert", "ToBase64String") => name,
+                ("System.String", "Join") => name,
+                ("System.String", "GetHashCode") when !def.HasThis => "HashChars",
+                ("System.UInt16", "TryParse") => name,
+                ("System.Math", "SinCos") => name,
+                ("System.MathF", "SinCos" or "Log2" or "BitDecrement" or "CopySign") when profile.Target == "netstandard2.1" => name,
+                ("System.BitConverter", "UInt16BitsToHalf") => name,
+                ("System.Buffers.Binary.BinaryPrimitives", "ReadSingleLittleEndian" or "ReadDoubleLittleEndian" or
+                    "ReadHalfLittleEndian" or "ReadUInt128LittleEndian" or "WriteSingleLittleEndian" or
+                    "WriteDoubleLittleEndian" or "ReverseEndianness") when profile.Standard => name,
+                ("System.MemoryExtensions", "Contains" or "ContainsAnyInRange" or "IndexOfAnyInRange" or "Sort")
+                    when profile.Standard => name,
+                ("System.Threading.Tasks.Parallel", "ForEachAsync") when profile.Standard => name,
+                ("System.Net.Http.HttpContent", "ReadAsStreamAsync") or ("System.Net.Http.HttpClient", "GetByteArrayAsync")
+                    when profile.Standard => name,
                 ("System.DateTimeOffset", "ToUnixTimeMilliseconds") when !profile.Standard => name,
                 ("System.Math", "DivRem") when profile.Target == "wp7" => name,
                 ("System.IO.Path", "Combine") or ("System.IO.DirectoryInfo", "EnumerateFiles") when !profile.Standard => name,
                 ("System.IO.FileSystemInfo", "get_LastWriteTimeUtc") when profile.Target == "wp7" => "LastWriteTimeUtc",
-                ("System.IO.Path", "TrimEndingDirectorySeparator") or ("System.IO.Directory", "EnumerateFiles") when !profile.Standard => name,
+                ("System.IO.Path", "TrimEndingDirectorySeparator") or ("System.IO.Directory", "EnumerateFiles") => name,
                 ("System.Threading.Tasks.ValueTask", "FromCanceled") when profile.Standard => name,
                 ("System.Threading.Tasks.ValueTask", "get_CompletedTask") when profile.Standard => "get_CompletedValueTask",
                 ("System.Threading.Tasks.Task", "get_IsCompletedSuccessfully") when profile.Target == "netstandard2.0" => "CompletedSuccessfully",
                 ("System.IO.Stream", "WriteAsync") when profile.Target == "netstandard2.0" => "WriteBufferAsync",
+                ("System.IO.Stream", "ReadAsync") when profile.Target == "netstandard2.0" => "ReadBufferAsync",
+                ("System.IO.Stream", "CopyToAsync") or
+                ("System.Security.Cryptography.IncrementalHash", "TryGetHashAndReset" or "AppendData") or
+                ("System.Collections.Generic.CollectionExtensions", "GetValueOrDefault")
+                    when profile.Target == "netstandard2.0" => name,
                 ("System.IO.Stream", "WriteAsync" or "ReadAsync" or "CopyToAsync" or "FlushAsync") when !profile.Standard =>
                     ins.OpCode == OpCodes.Call ? "Base" + name : name,
                 ("System.MemoryExtensions", "SequenceEqual") when profile.Standard && def.Parameters.Count == 3 => "EqualWithComparer",

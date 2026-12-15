@@ -71,7 +71,7 @@ namespace System.Numerics
         }
     }
 
-#if !NETSTANDARD2_1
+#if !NETSTANDARD2_1 && !STANDARD_VECTORS
     public struct Matrix3x2
     {
         public float M11, M12, M21, M22, M31, M32;

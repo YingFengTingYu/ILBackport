@@ -69,7 +69,11 @@ namespace System
         public override string ToString() => "(" + Item1 + ", " + Item2 + ", " + Item3 + ", " + Item4 + ", " + Item5 + ", " + Item6 + ")";
     }
 #endif
+#if NETSTANDARD2_1
+    internal static class SingleMath
+#else
     public static class MathF
+#endif
     {
         public static float Abs(float x) => Math.Abs(x);
         public static float Round(float x) => (float)Math.Round(x);

@@ -34,12 +34,13 @@ sealed record Profile
             throw new InvalidDataException("DesktopInterop requires unsafe net35.");
         if (CheckedGenericCasts && (Target != "net35" || !result.UnsafeEnabled))
             throw new InvalidDataException("CheckedGenericCasts requires unsafe net35.");
-        if ((InferNativeInlineBorrows || NativeInlineBorrows.Length != 0) && (Target != "net35" || !result.UnsafeEnabled))
-            throw new InvalidDataException("NativeInlineBorrows and InferNativeInlineBorrows require unsafe net35.");
+        if ((InferNativeInlineBorrows || NativeInlineBorrows.Length != 0) &&
+            (Target is not ("net35" or "netstandard2.0") || !result.UnsafeEnabled))
+            throw new InvalidDataException("NativeInlineBorrows and InferNativeInlineBorrows require unsafe net35 or netstandard2.0.");
         if (InferNativeInlineBorrows && NativeInlineBorrows.Length != 0)
             throw new InvalidDataException("Choose inferred or explicit native inline borrows.");
-        if (LowerSpanReturns && (Target != "net35" || !result.UnsafeEnabled || CompatibleOnly))
-            throw new InvalidDataException("LowerSpanReturns requires strict unsafe net35.");
+        if (LowerSpanReturns && (Target is not ("net35" or "netstandard2.0") || !result.UnsafeEnabled || CompatibleOnly))
+            throw new InvalidDataException("LowerSpanReturns requires strict unsafe net35 or netstandard2.0.");
         if ((ManagedPrimitiveViews.Length != 0 || ManagedPackedRecords.Length != 0) &&
             (result.UnsafeEnabled || Standard || CompatibleOnly))
             throw new InvalidDataException("ManagedPrimitiveViews requires strict managed net35/wp7.");
