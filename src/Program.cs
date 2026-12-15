@@ -128,9 +128,15 @@ var slice = new MethodSlice(module, target);
 try
 {
     guards.Apply(module, profile);
+    foreach (string key in profile.OpaqueTypeKeys)
+        if (profile.Target != "wp7" || !module.GetTypes().SelectMany(t => t.Methods)
+            .Any(m => m.FullName == key && m.HasBody && m.Body.Instructions.Any(i =>
+                i.Operand is MethodReference { FullName: "System.IntPtr System.RuntimeTypeHandle::get_Value()" })))
+            throw new InvalidDataException("Expected a WP7 opaque type key producer: " + key);
     // Apply explicit rejections before walking the selected API closure.
     if (profile.SelectMethods) MemberSelection.RejectBodies(module, target, profile);
     unselected = slice.Apply(profile);
+    if (profile.LowerFixedByteBuffers) FixedByteBuffers.Lower(module, target);
 }
 catch (InvalidDataException error) { Console.Error.WriteLine(error.Message); return 1; }
 if (profile.DropResources) module.Resources.Clear();
@@ -143,11 +149,12 @@ void Filter(ICustomAttributeProvider provider)
             or "NullableContextAttribute" or "TupleElementNamesAttribute" or "TargetFrameworkAttribute"
             or "AssemblyMetadataAttribute" or "SkipLocalsInitAttribute" or "DebuggableAttribute" or "CompilationRelaxationsAttribute" or "RuntimeCompatibilityAttribute"
             or "IteratorStateMachineAttribute" or "CompilerFeatureRequiredAttribute" or "RequiredMemberAttribute"
-            or "SetsRequiredMembersAttribute" or "IsUnmanagedAttribute" or "NativeIntegerAttribute"
+            or "SetsRequiredMembersAttribute" or "NativeIntegerAttribute"
             or "ScopedRefAttribute" or "InterpolatedStringHandlerArgumentAttribute" or "RequiresLocationAttribute"
             or "MemberNotNullWhenAttribute" or "NotNullWhenAttribute" or "NotNullAttribute" or "MaybeNullWhenAttribute"
             or "MaybeNullAttribute" or "DoesNotReturnAttribute" or "UnscopedRefAttribute" or "ParamCollectionAttribute"
             or "AsyncStateMachineAttribute" or "NullablePublicOnlyAttribute" ||
+            a.AttributeType.Name == "IsUnmanagedAttribute" && profile.Target != "wp7" ||
             !standard && a.AttributeType.Name == "IsByRefLikeAttribute")
             provider.CustomAttributes.Remove(a);
 }

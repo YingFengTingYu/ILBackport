@@ -1,0 +1,23 @@
+{
+  "Target": "wp7",
+  "LowerFixedByteBuffers": true,
+  "CompatibleOnly": false,
+  "DropResources": false,
+  "Types": {
+    "System.Collections.Generic.IReadOnlyList`1": "System.Collections.Generic.IList`1",
+    "System.Collections.Generic.IReadOnlyCollection`1": "System.Collections.Generic.ICollection`1",
+    "System.Collections.Generic.IReadOnlyDictionary`2": "System.Collections.Generic.IDictionary`2",
+    "System.Globalization.IdnMapping": "ILBackport.LinkHostFormatter"
+  },
+  "UnsignedCopy": true,
+  "CheckedObjectCasts": true,
+  "DropAttributes": [
+    "System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverageAttribute"
+  ],
+  "PrivateReadOnlyContracts": [
+    "Markdig.Helpers.CompactPrefixTree`1"
+  ],
+  "OpaqueTypeKeys": [
+    "System.IntPtr Markdig.Renderers.RendererBase::GetKeyForType(Markdig.Syntax.MarkdownObject)"
+  ]
+}

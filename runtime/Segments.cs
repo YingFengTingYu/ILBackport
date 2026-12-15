@@ -38,6 +38,9 @@ namespace System
             else Data = new ArraySegment<T>(a, start, length);
         }
         public static Span<T> Empty => default;
+        public override string ToString() => typeof(T) != typeof(char) ?
+            "System.Span<" + typeof(T).Name + ">[" + Length + "]" :
+            Length == 0 ? string.Empty : new string((char[])(object)Data.Array, Data.Offset, Length);
         public bool IsEmpty => Length == 0;
         public int Length => Data.Count;
         public void Clear() { if (Length != 0) Array.Clear(Data.Array, Data.Offset, Length); }
@@ -274,7 +277,6 @@ namespace System
         }
         public static Text.SpanRuneEnumerator EnumerateRunes(ReadOnlySpan<char> text) => new Text.SpanRuneEnumerator(text);
         public static ReadOnlySpan<char> Trim(ReadOnlySpan<char> text) => TrimStart(TrimEnd(text));
-#if !WP7
         public static ReadOnlySpan<char> Trim(ReadOnlySpan<char> text, char trim)
         {
             int start = 0;
@@ -305,7 +307,6 @@ namespace System
             for (int i = 0; i < upper.Length; i++) result[i] = upper[i];
             return upper.Length;
         }
-#endif
         public static ReadOnlySpan<char> TrimStart(ReadOnlySpan<char> text)
         {
             int i = 0;

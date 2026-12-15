@@ -90,7 +90,7 @@ namespace System.Threading
 #if WP7
 namespace System.Collections.Generic
 {
-    public sealed class HashSet<T> : ICollection<T>
+    public class HashSet<T> : ICollection<T>
     {
         readonly Dictionary<T, byte> items;
         bool hasNull;

@@ -6,7 +6,7 @@ using System.Collections.Generic;
 namespace ILBackport
 {
     // The phone sandbox does not permit access to List<T>._items.
-    public sealed class Sequence<T> : IList<T>
+    public class Sequence<T> : IList<T>
     {
         T[] items;
         int version;

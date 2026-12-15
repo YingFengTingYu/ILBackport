@@ -110,6 +110,10 @@ public static class PhoneRecords
     }
     static int CheckFiles()
     {
+        string decomposed = "é한a\u0301\u0327\u0345\U0001F3C1".Normalize(NormalizationForm.FormD);
+        if (decomposed != "e\u0301\u1112\u1161\u11aba\u0327\u0301\u0345\U0001F3C1") return 37;
+        char[] chars = { 'a', 'b', 'c' };
+        if (chars.AsSpan(1, 1).ToString() != "b") return 38;
         bool unavailable = false;
         try { new Thread(() => { }).Priority = ThreadPriority.Normal; }
         catch (PlatformNotSupportedException) { unavailable = true; }

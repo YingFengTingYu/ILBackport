@@ -58,6 +58,8 @@ sealed class Target(Profile? profile = null) : IAssemblyResolver
         }
         foreach (var type in module.GetTypes())
         {
+            if (type.BaseType?.Resolve() is { IsSealed: true } parent)
+                yield return $"Sealed base {parent.FullName} on {type.FullName}";
             foreach (var f in type.Fields)
                 if (!AllowUnsafe && HasPointer(f.FieldType)) yield return "Pointer field: " + f.FullName;
             foreach (var m in type.Methods)

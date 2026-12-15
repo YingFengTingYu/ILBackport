@@ -17,6 +17,7 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
     public void Rewrite(MethodDefinition owner)
     {
         var body = owner.Body;
+        if (!target.AllowUnsafe && !profile.Standard && TryEncodingForwarder(owner)) { Changes++; return; }
         if (target.AllowUnsafe) Changes += LowerInterop(owner);
         else Changes += BytePointers.Lower(module, target, owner);
         if (!profile.Standard) LowerStringLookup(owner);
@@ -120,7 +121,7 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
                 cast.ReturnType is GenericParameter { Position: 0, Type: GenericParameterType.Method } &&
                 requested is TypeDefinition { IsValueType: false } or GenericParameter { HasReferenceTypeConstraint: true })
             {
-                ins.OpCode = OpCodes.Castclass;
+                ins.OpCode = requested is GenericParameter ? OpCodes.Unbox_Any : OpCodes.Castclass;
                 ins.Operand = requested;
                 Changes++;
                 continue;
@@ -132,6 +133,19 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
                 var factory = method.DeclaringType.Name == "StreamReader" ? "OpenStreamReader" : "OpenFileStream";
                 ins.OpCode = OpCodes.Call;
                 ins.Operand = module.ImportReference(library.Methods.Single(m => m.Name == factory));
+                Changes++;
+                continue;
+            }
+            if (profile.Target == "wp7" && ins.OpCode.Code is Code.Call or Code.Callvirt && method.HasThis &&
+                method.FullName == "System.String System.String::Normalize(System.Text.NormalizationForm)" &&
+                ins.Previous is { OpCode.Code: Code.Ldc_I4_2 } form &&
+                !body.Instructions.Any(i => i.Operand == ins || i.Operand is Instruction[] labels && labels.Contains(ins)) &&
+                !body.ExceptionHandlers.Any(h => h.TryStart == ins || h.HandlerStart == ins || h.FilterStart == ins))
+            {
+                form.OpCode = OpCodes.Ldstr;
+                form.Operand = CanonicalDecomposition.Data;
+                ins.OpCode = OpCodes.Call;
+                ins.Operand = module.ImportReference(library.Methods.Single(m => m.Name == "NormalizeD"));
                 Changes++;
                 continue;
             }
@@ -178,7 +192,7 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
                 single.ElementType.FullName == "System.ReadOnlySpan`1" && method.Parameters.Count == 1 &&
                 method.Parameters[0].ParameterType.IsByReference &&
                 ins.Previous.OpCode.Code is Code.Ldloca or Code.Ldloca_S &&
-                ins.Next.OpCode.Code is Code.Call or Code.Callvirt &&
+                ins.Next?.OpCode.Code is Code.Call or Code.Callvirt &&
                 ins.Next.Operand is MethodReference { ReturnType.MetadataType: MetadataType.Void } targetCall &&
                 targetCall.Parameters.Count > 0 && targetCall.Parameters[^1].ParameterType.FullName == single.FullName)
             {
@@ -367,6 +381,9 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
             if (!profile.Standard && LowerCollectionCall(ins, method)) { Changes++; continue; }
             string? helper = (type, name) switch
             {
+                ("System.RuntimeTypeHandle", "get_Value") when profile.Target == "wp7" &&
+                    profile.OpaqueTypeKeys.Contains(owner.FullName) && owner.ReturnType.MetadataType == MetadataType.IntPtr &&
+                    ins.Next?.OpCode == OpCodes.Ret => "OpaqueTypeKey",
                 ("System.Runtime.CompilerServices.RuntimeHelpers", "AllocateTypeAssociatedMemory") when profile.Target == "net35" && target.AllowUnsafe => name,
                 ("System.String", "op_Implicit") when !profile.Standard => "StringView",
                 ("System.Random", "get_Shared") when !profile.Standard => "SharedRandom",

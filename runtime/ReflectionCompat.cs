@@ -1,7 +1,9 @@
-#if !NETSTANDARD2_0 && !NETSTANDARD2_1 && !WP7
+#if !NETSTANDARD2_0 && !NETSTANDARD2_1
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+#endif
+#if !NETSTANDARD2_0 && !NETSTANDARD2_1 && !WP7
 
 namespace System.Reflection
 {
@@ -143,6 +145,11 @@ namespace System.Collections.Concurrent
         }
         System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
     }
+}
+#endif
+#if !NETSTANDARD2_0 && !NETSTANDARD2_1
+namespace System.Collections.Concurrent
+{
     public class ConcurrentQueue<T> : IEnumerable<T>
     {
         readonly Queue<T> values = new Queue<T>();
@@ -159,6 +166,11 @@ namespace System.Collections.Concurrent
         public IEnumerator<T> GetEnumerator() { lock (values) return new List<T>(values).GetEnumerator(); }
         System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
     }
+}
+#endif
+#if !NETSTANDARD2_0 && !NETSTANDARD2_1 && !WP7
+namespace System.Collections.Concurrent
+{
     public class ConcurrentStack<T> : IEnumerable<T>
     {
         readonly Stack<T> values = new Stack<T>();

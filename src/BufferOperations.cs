@@ -79,15 +79,28 @@ sealed partial class Rewriter
                 else return false;
             }
             var value = cursor;
-            if (cursor.OpCode.Code is not (Code.Ldarg or Code.Ldarg_S or >= Code.Ldarg_0 and <= Code.Ldarg_3 or
-                Code.Ldloc or Code.Ldloc_S or >= Code.Ldloc_0 and <= Code.Ldloc_3 or >= Code.Ldc_I4_M1 and <= Code.Ldc_R8 or
-                Code.Ldsfld)) return false;
-            cursor = cursor.Next;
-            while (cursor?.OpCode.Code is Code.Ldfld or Code.Ldflda or Code.Nop) cursor = cursor.Next;
-            if (cursor?.OpCode == OpCodes.Ldind_U1) cursor = cursor.Next;
-            if (cursor?.OpCode == OpCodes.Conv_R4) cursor = cursor.Next;
-            if (cursor != null && (Constant(cursor) != null || cursor.OpCode == OpCodes.Ldc_R4) &&
-                cursor.Next.OpCode.Code is Code.Mul or Code.Div) cursor = cursor.Next.Next;
+            // stackalloc char[] { c, span[index + 1] }. Retain the original
+            // checked indexer and its evaluation order before the array store.
+            if (cursor.OpCode.Code is Code.Ldarga or Code.Ldarga_S &&
+                cursor.Operand is ParameterDefinition { ParameterType.FullName: "System.ReadOnlySpan`1<System.Char>" } &&
+                cursor.Next.OpCode.Code is Code.Ldarg or Code.Ldarg_S or >= Code.Ldarg_0 and <= Code.Ldarg_3 &&
+                Constant(cursor.Next.Next) == 1 && cursor.Next.Next.Next.OpCode == OpCodes.Add &&
+                cursor.Next.Next.Next.Next is { OpCode.Code: Code.Call, Operand: MethodReference { Name: "get_Item",
+                    DeclaringType.FullName: "System.ReadOnlySpan`1<System.Char>", HasThis: true, Parameters.Count: 1 } } item &&
+                item.Next.OpCode.Code == Code.Ldind_U2 && item.Next.Next.OpCode.Code == Code.Stind_I2)
+                cursor = item.Next.Next;
+            else
+            {
+                if (cursor.OpCode.Code is not (Code.Ldarg or Code.Ldarg_S or >= Code.Ldarg_0 and <= Code.Ldarg_3 or
+                    Code.Ldloc or Code.Ldloc_S or >= Code.Ldloc_0 and <= Code.Ldloc_3 or >= Code.Ldc_I4_M1 and <= Code.Ldc_R8 or
+                    Code.Ldsfld)) return false;
+                cursor = cursor.Next;
+                while (cursor?.OpCode.Code is Code.Ldfld or Code.Ldflda or Code.Nop) cursor = cursor.Next;
+                if (cursor?.OpCode == OpCodes.Ldind_U1) cursor = cursor.Next;
+                if (cursor?.OpCode == OpCodes.Conv_R4) cursor = cursor.Next;
+                if (cursor != null && (Constant(cursor) != null || cursor.OpCode == OpCodes.Ldc_R4) &&
+                    cursor.Next.OpCode.Code is Code.Mul or Code.Div) cursor = cursor.Next.Next;
+            }
             if (cursor == null || writes.Count != 0 && cursor.OpCode != writes[0].Store.OpCode) return false;
             stride = cursor.OpCode.Code switch
             {
