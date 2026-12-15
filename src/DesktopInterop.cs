@@ -41,7 +41,7 @@ sealed partial class Rewriter
 
     // Preserve a branch to the call by replacing the instruction in place.
     // Only accept exact generic shapes. Other intrinsics must resolve normally.
-    static bool LowerUnsafeIntrinsic(ILProcessor il, Instruction i, GenericInstanceMethod call)
+    bool LowerUnsafeIntrinsic(ILProcessor il, Instruction i, GenericInstanceMethod call)
     {
         var def = call.ElementMethod;
         string result = def.ReturnType.FullName;
@@ -49,6 +49,25 @@ sealed partial class Rewriter
         var value = call.GenericArguments[0];
         switch (call.Name)
         {
+            case "AreSame" when args is ["!!0&", "!!0&"] && result == "System.Boolean":
+                i.OpCode = OpCodes.Ceq;
+                i.Operand = null;
+                return true;
+            case "ByteOffset" when args is ["!!0&", "!!0&"] && result == "System.IntPtr":
+                // Both inputs are managed references up to the subtraction.
+                // Stack order is origin, target. Return target minus origin.
+                i.OpCode = OpCodes.Sub;
+                i.Operand = null;
+                il.InsertAfter(i, Instruction.Create(OpCodes.Neg));
+                return true;
+            case "AsRef" when args is ["System.Void*"] && result == "!!0&":
+            case "Read" when args is ["System.Void*"] && result == "!!0":
+            case "Write" when args is ["System.Void*", "!!0"] && result == "System.Void":
+                if (library.Module.GetType("ILBackport.NativeBytes") is not { } native) return false;
+                var helper = new GenericInstanceMethod(module.ImportReference(native.Methods.Single(m => m.Name == call.Name)));
+                helper.GenericArguments.Add(value);
+                i.Operand = helper;
+                return true;
             case "SkipInit" when args is ["!!0&"] && result == "System.Void":
                 // The out address is evaluated but the original bits must survive.
                 i.OpCode = OpCodes.Pop;
@@ -60,6 +79,7 @@ sealed partial class Rewriter
                 i.OpCode = OpCodes.Add;
                 i.Operand = null;
                 return true;
+            case "Add" when args is ["System.Void*", "System.Int32"] && result == "System.Void*":
             case "Add" when args is ["!!0&", "System.Int32" or "System.IntPtr" or "System.UIntPtr"] && result == "!!0&":
                 i.OpCode = OpCodes.Conv_I;
                 i.Operand = null;
@@ -121,6 +141,23 @@ sealed partial class Rewriter
                 continue;
             }
             if (i.OpCode.Code is not (Code.Call or Code.Newobj) || i.Operand is not MethodReference call) continue;
+            // A user-defined type with the same full name is ordinary code.
+            if (call.DeclaringType.FullName == "System.Runtime.CompilerServices.Unsafe" &&
+                (call.DeclaringType.Scope is not AssemblyNameReference
+                    { Name: "System.Runtime" or "System.Runtime.CompilerServices.Unsafe" } scope ||
+                 Convert.ToHexString(scope.PublicKeyToken) != "B03F5F7F11D50A3A")) continue;
+            if (i.OpCode == OpCodes.Call && !call.HasThis && !call.HasGenericParameters &&
+                i.Previous?.OpCode.OpCodeType != OpCodeType.Prefix &&
+                call.FullName is "System.Void System.Runtime.CompilerServices.Unsafe::CopyBlock(System.Void*,System.Void*,System.UInt32)"
+                              or "System.Void System.Runtime.CompilerServices.Unsafe::CopyBlock(System.Byte&,System.Byte&,System.UInt32)"
+                              or "System.Void System.Runtime.CompilerServices.Unsafe::InitBlock(System.Void*,System.Byte,System.UInt32)"
+                              or "System.Void System.Runtime.CompilerServices.Unsafe::InitBlock(System.Byte&,System.Byte,System.UInt32)")
+            {
+                i.OpCode = call.Name == "CopyBlock" ? OpCodes.Cpblk : OpCodes.Initblk;
+                i.Operand = null;
+                changed++;
+                continue;
+            }
             if (i.OpCode == OpCodes.Call && !call.HasThis && !call.HasGenericParameters &&
                 i.Previous?.OpCode.OpCodeType != OpCodeType.Prefix &&
                 call.FullName is "System.Void System.Runtime.CompilerServices.Unsafe::CopyBlockUnaligned(System.Void*,System.Void*,System.UInt32)"
@@ -137,17 +174,27 @@ sealed partial class Rewriter
             if (i.OpCode == OpCodes.Call && call is GenericInstanceMethod { Name: "As", HasThis: false } cast &&
                 cast.DeclaringType.FullName == "System.Runtime.CompilerServices.Unsafe" &&
                 cast.GenericArguments.Count == 2 && cast.Parameters is [{ ParameterType.FullName: "!!0&" }] &&
-                cast.ReturnType.FullName == "!!1&" && i.Previous?.OpCode.OpCodeType != OpCodeType.Prefix &&
-                SameRefLayout(cast.GenericArguments[0], cast.GenericArguments[1]))
+                cast.ReturnType.FullName == "!!1&" && i.Previous?.OpCode.OpCodeType != OpCodeType.Prefix)
             {
-                i.OpCode = OpCodes.Nop;
-                i.Operand = null;
+                if (SameRefLayout(cast.GenericArguments[0], cast.GenericArguments[1]))
+                {
+                    i.OpCode = OpCodes.Nop;
+                    i.Operand = null;
+                }
+                else if (profile.CheckedGenericCasts && cast.GenericArguments.Any(t => t.ContainsGenericParameter) &&
+                    library.Module.GetType("ILBackport.NativeBytes") is { } bytes)
+                {
+                    var helper = new GenericInstanceMethod(module.ImportReference(bytes.Methods.Single(m => m.Name == "Reinterpret")));
+                    foreach (var arg in cast.GenericArguments) helper.GenericArguments.Add(arg);
+                    i.Operand = helper;
+                }
+                else continue;
                 changed++;
                 continue;
             }
             if (i.OpCode == OpCodes.Call && call is GenericInstanceMethod intrinsic &&
                 intrinsic.DeclaringType.FullName == "System.Runtime.CompilerServices.Unsafe" &&
-                intrinsic.GenericArguments.Count == 1 && !intrinsic.HasThis &&
+                intrinsic.GenericArguments.Count == 1 && intrinsic.ElementMethod.GenericParameters.Count == 1 && !intrinsic.HasThis &&
                 i.Previous?.OpCode.OpCodeType != OpCodeType.Prefix &&
                 LowerUnsafeIntrinsic(il, i, intrinsic))
             {

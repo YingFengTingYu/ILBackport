@@ -24,6 +24,8 @@ sealed record Profile
             throw new InvalidDataException("WP7 and managed-address profiles require AllowUnsafe=false.");
         if (DesktopInterop && (Target != "net35" || !result.UnsafeEnabled))
             throw new InvalidDataException("DesktopInterop requires unsafe net35.");
+        if (CheckedGenericCasts && (Target != "net35" || !result.UnsafeEnabled))
+            throw new InvalidDataException("CheckedGenericCasts requires unsafe net35.");
         if (NativeInlineBorrows.Length != 0 && (Target != "net35" || !result.UnsafeEnabled))
             throw new InvalidDataException("NativeInlineBorrows requires unsafe net35.");
         if (NoOptimization.Length != 0 && Target != "net35")
@@ -33,6 +35,7 @@ sealed record Profile
     public bool DesktopInterop { get; init; }
     public bool PruneIntrinsicHelpers { get; init; }
     public bool CheckedObjectCasts { get; init; }
+    public bool CheckedGenericCasts { get; init; }
     public string[] PrivateReadOnlyContracts { get; init; } = [];
     public string[] NativeInlineBorrows { get; init; } = [];
     public string[] ExportInlineArrays { get; init; } = [];

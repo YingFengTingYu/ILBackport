@@ -17,6 +17,23 @@ try {
 
     & ./convert.ps1 "$source/Probe.dll" "$dir/net35" net35
     $tool='src/bin/Release/net10.0/ILBackport.dll'
+    dotnet $csc /nologo /noconfig /nostdlib /unsafe+ /optimize+ "/r:$modern/System.Runtime.dll" "/r:$modern/System.Console.dll" "/out:$source/GenericRefs.exe" tests/native/GenericRefs.cs
+    if ($LASTEXITCODE) { throw 'generic fixture' }
+    '{"runtimeOptions":{"tfm":"net10.0","framework":{"name":"Microsoft.NETCore.App","version":"10.0.0"}}}' | Set-Content "$source/GenericRefs.runtimeconfig.json"
+    dotnet "$source/GenericRefs.exe"
+    if ($LASTEXITCODE) { throw 'modern generic fixture' }
+    '{"Target":"net35","CheckedGenericCasts":true}' | Set-Content "$dir/checked.json"
+    dotnet $tool "$source/GenericRefs.exe" "$dir/net35" $fx $ref net35 2> "$dir/strict.log"
+    if (!$LASTEXITCODE -or !(Select-String -Path "$dir/net35/GenericRefs.exe.report.json" -SimpleMatch 'Unsafe::As')) {
+        throw 'An open generic cast was accepted without checks'
+    }
+    dotnet $tool "$source/GenericRefs.exe" "$dir/net35" $fx $ref "$dir/checked.json" --allow-unsafe=false 2> "$dir/checked-safe.log"
+    if (!$LASTEXITCODE -or !(Select-String -Path "$dir/checked-safe.log" -SimpleMatch 'CheckedGenericCasts requires unsafe net35')) {
+        throw 'Managed mode accepted generic reinterpretation'
+    }
+    dotnet $tool "$source/GenericRefs.exe" "$dir/net35" $fx $ref "$dir/checked.json"
+    if ($LASTEXITCODE) { throw 'generic lowering' }
+    'class RunRefs { static int Main() { return System.Environment.Version.Major == 2 ? GenericRefs.Main() : 1; } }' | Set-Content "$dir/RunRefs.cs"
     foreach ($mode in 'PROHIBIT','IGNORE') {
         $xml = "Xml-$mode.exe"
         dotnet $csc /nologo /noconfig /nostdlib /optimize+ "/define:$mode" "/out:$source/$xml" `
@@ -48,6 +65,10 @@ try {
         if($LASTEXITCODE){throw 'host'}
         & "$work/Host-$arch.exe"
         if($LASTEXITCODE){throw "Failed $arch"}
+        dotnet @classic /unsafe- "/platform:$arch" "/out:$work/Refs-$arch.exe" "/r:$work/GenericRefs.exe" "$dir/RunRefs.cs"
+        if ($LASTEXITCODE) { throw 'generic host' }
+        & "$work/Refs-$arch.exe"
+        if ($LASTEXITCODE) { throw "Failed generic aliases $arch" }
     }
     # The probe must not pass via an implicit switch back to managed arrays.
     $report=Get-Content "$work/Probe.dll.report.json" -Raw|ConvertFrom-Json

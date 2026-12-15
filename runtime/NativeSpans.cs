@@ -184,6 +184,20 @@ namespace ILBackport
 {
     public static unsafe class NativeBytes
     {
+        public static ref T AsRef<T>(void* pointer)
+        {
+            System.SpanElement<T>.Width();
+            return ref *(T*)pointer;
+        }
+        public static T Read<T>(void* pointer) => AsRef<T>(pointer);
+        public static void Write<T>(void* pointer, T value) => AsRef<T>(pointer) = value;
+        public static ref U Reinterpret<T,U>(ref T source)
+        {
+            if (System.SpanElement<T>.Width() != System.SpanElement<U>.Width())
+                throw new System.ArgumentException("Reinterpretation requires equal storage widths.");
+            fixed (T* p = &source) return ref *(U*)p;
+        }
+
         // Roslyn uses OffsetToStringData against CLR 2 references. Return an
         // interior byref so the caller's pinned local establishes the lifetime.
         public static ref readonly char StringReference(string text)

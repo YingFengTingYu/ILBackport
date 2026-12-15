@@ -79,7 +79,9 @@ net35 和 wp7 会保留结构体的值复制语义。一般的内联数组展开
 
 `./test-backfills.ps1` 从同一份源码构建现代基线与两种 net35 输入，检查 SHA-256 分段追加和复位、内存切片相等性、排序、数值和枚举、路径、目录枚举、原子读写及任务状态。兼容库按签名提供子集，`IncrementalHash` 仅支持 SHA-256。目录枚举在开始遍历时用旧版 `GetFiles` 读取整个结果集。
 
-桌面 unsafe 模式保留 `Unsafe.AsRef<T>(in T)` 的同类型托管引用。`Unsafe.Add` 和 `AddByteOffset` 的受支持重载在托管引用上做偏移计算。`Unsafe.As<TFrom,TTo>(ref value)` 只接受通过布局检查的同宽整数或顺序布局的整数字段组合。对 `Unsafe.As<T>(object)` 显式启用 `CheckedObjectCasts` 才会对特定类和带引用类型约束的泛型参数生成 `castclass`。不兼容的对象会抛出异常。数组重解释和任意泛型指针转换仍受限。
+桌面 unsafe 模式保留 `Unsafe.AsRef<T>(in T)` 的同类型托管引用。`Unsafe.Add` 和 `AddByteOffset` 的受支持重载在托管引用上做偏移计算。`AreSame` 和 `ByteOffset` 直接比较、相减两个地址。传入原生指针时，`AsRef<T>`、`Read<T>` 和 `Write<T>` 先检查 T 不含托管引用。调用方仍须保证原生缓冲区的长度、对齐和生命周期。
+
+`Unsafe.As<TFrom,TTo>(ref value)` 默认要求静态布局检查通过。对含开放泛型参数的调用，可以在 net35 原生模式显式启用 `CheckedGenericCasts`。运行时按实际类型检查两边都不含托管引用且等宽，否则抛出 `ArgumentException`。返回值为可随 GC 移动的内部引用。此选项不允许把数组对象改成不同的运行时类型。对 `Unsafe.As<T>(object)` 显式启用 `CheckedObjectCasts` 才会对特定类和带引用类型约束的泛型参数生成 `castclass`。不兼容的对象会抛出异常。
 
 异步方法继续使用编译器生成的状态机。兼容库用任务实现部分 `ValueTask` 构建器和等待器，用线程池执行缺少异步重载的同步流操作。取消可阻止尚未开始的工作，已经在进行的同步系统调用可能要等到它返回。并行遍历接受并发上限和取消令牌。数值向量的兼容实现使用标量运算。
 
