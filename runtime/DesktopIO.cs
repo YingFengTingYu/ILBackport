@@ -60,6 +60,12 @@ namespace ILBackport
     public static partial class Library
     {
         public static readonly TimeSpan InfiniteTimeSpan = TimeSpan.FromMilliseconds(-1);
+        // Exception.HResult has a protected getter on CLR 2.
+        public static int ExceptionCode(Exception error)
+        {
+            if (error == null) throw new NullReferenceException();
+            return Marshal.GetHRForException(error);
+        }
         public static InvocationListEnumerator<T> EnumerateInvocationList<T>(T callback) where T : Delegate =>
             new InvocationListEnumerator<T>(callback);
         public static Task WriteAllBytesAsync(string path, byte[] data, CancellationToken token)

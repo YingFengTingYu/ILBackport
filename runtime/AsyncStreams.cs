@@ -29,7 +29,7 @@ namespace ILBackport
 #endif
         // CLR 2 streams have no TAP virtual slots. Preserve converted overrides
         // and run synchronous fallbacks on the pool, never on the UI thread.
-        static Task<T> QueueIO<T>(CancellationToken token, Func<T> work)
+        internal static Task<T> QueueIO<T>(CancellationToken token, Func<T> work)
         {
             if (token.IsCancellationRequested) return Task.FromCanceled<T>(token);
             var completion = new TaskCompletionSource<T>();

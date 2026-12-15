@@ -14,6 +14,9 @@ using WindEngine.Resources.Loaders;
 using WindEngine.App.Storage;
 using WindEngine.Assets.Storage;
 using System.Threading;
+using System.Threading.Tasks;
+using System.Net.Http;
+using WindEngine.Assets.Delivery;
 
 public class JsonTitle
 {
@@ -162,6 +165,25 @@ public class JsonTitle
         timer.SetVibration(2, TimeSpan.FromMilliseconds(20));
         if (!stopped.WaitOne(5000)) throw new Exception("timer");
     }
+    static async Task<AssetDelivery> Fetch(string cache, Uri remote)
+    {
+        using var client = new HttpClient();
+        try { await client.GetByteArrayAsync(new Uri(remote, "missing"), default); throw new Exception("404 accepted"); }
+        catch (HttpRequestException) { }
+        try { await client.GetByteArrayAsync(remote, new CancellationToken(true)); throw new Exception("cancel ignored"); }
+        catch (OperationCanceledException) { }
+        foreach (string package in new[] { "engine", "flipside" })
+        {
+            using var online = await AssetDelivery.OpenAsync(package, package == "engine" ? "engine.catalog" : "Flipside.catalog",
+                null, cache, AssetNetworkPolicy.CheckForUpdates, client, remote);
+            var bundles = new List<string>();
+            foreach (var bundle in online.Catalog.Bundles) bundles.Add(bundle.Name);
+            await online.PrepareAsync(bundles);
+            Console.WriteLine("PASS {0} bundle count {1}", package, bundles.Count);
+        }
+        return await AssetDelivery.OpenAsync("flipside", "Flipside.catalog", null, cache, AssetNetworkPolicy.Offline);
+    }
+
     public static int Main(string[] args)
     {
         try
@@ -174,26 +196,33 @@ public class JsonTitle
             var contextType = client.GetType("Flipside.Client.TitleFrameJson", true);
             var context = contextType.GetProperty("Default").GetValue(null, null);
             var info = (JsonTypeInfo<TitleRaceFrame>)contextType.GetProperty("TitleRaceFrame").GetValue(context, null);
-            using var resources = new ResourceManager();
-            resources.Register(new BinaryResourceLoader());
-            resources.MountAssetCatalog("flipside", "Flipside.catalog");
-            using var opening = resources.Get<BinaryResource>(new ResourceId("flipside", "TitleOpening")).Load();
-            var frame = JsonSerializer.Deserialize(opening.Value.Bytes.Span, info);
-            if (frame.LevelWidth != 1920 || frame.Original.Length == 0 || frame.World.Length == 0) return 2;
-            using (var output = new BinaryWriter(File.Create(args[0]), Encoding.UTF8))
-            {
-                ParseAssets(resources, client, output);
-                output.Write(frame.LevelWidth); output.Write(frame.TargetX); output.Write(frame.SkylineY);
-                output.Write(frame.OriginalX); output.Write(frame.ForegroundStart); output.Write(frame.TrailsStart);
-                output.Write(frame.TrailsCount); output.Write(frame.LevelHeight); output.Write(frame.TargetY);
-                output.Write(frame.OriginalY);
-                WriteDraws(output, frame.Original);
-                WriteDraws(output, frame.World);
-            }
-            Console.WriteLine("CLR {0}, {1} bit, TitleRaceFrame {2} original + {3} world",
-                new object[] { Environment.Version, IntPtr.Size * 8, frame.Original.Length, frame.World.Length });
+            WriteSnapshot(args[0], client, info, null);
+            using var delivery = Fetch(args[0] + ".cache", new Uri(args[2])).Result;
+            WriteSnapshot(args[0] + ".cached", client, info, delivery);
             return 0;
         }
         catch (Exception e) { Console.WriteLine(e); return 1; }
+    }
+
+    static void WriteSnapshot(string path, Assembly client, JsonTypeInfo<TitleRaceFrame> info, AssetDelivery delivery)
+    {
+        using var resources = new ResourceManager();
+        resources.Register(new BinaryResourceLoader());
+        resources.MountAssetCatalog("flipside", "Flipside.catalog", delivery);
+        using var opening = resources.Get<BinaryResource>(new ResourceId("flipside", "TitleOpening")).Load();
+        var frame = JsonSerializer.Deserialize(opening.Value.Bytes.Span, info);
+        if (frame.LevelWidth != 1920 || frame.Original.Length == 0 || frame.World.Length == 0) throw new Exception("title");
+        using (var output = new BinaryWriter(File.Create(path), Encoding.UTF8))
+        {
+            ParseAssets(resources, client, output);
+            output.Write(frame.LevelWidth); output.Write(frame.TargetX); output.Write(frame.SkylineY);
+            output.Write(frame.OriginalX); output.Write(frame.ForegroundStart); output.Write(frame.TrailsStart);
+            output.Write(frame.TrailsCount); output.Write(frame.LevelHeight); output.Write(frame.TargetY);
+            output.Write(frame.OriginalY);
+            WriteDraws(output, frame.Original);
+            WriteDraws(output, frame.World);
+        }
+        Console.WriteLine("CLR {0}, {1} bit, TitleRaceFrame {2} original + {3} world",
+            new object[] { Environment.Version, IntPtr.Size * 8, frame.Original.Length, frame.World.Length });
     }
 }

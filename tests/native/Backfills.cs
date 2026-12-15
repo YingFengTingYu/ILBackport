@@ -64,6 +64,7 @@ public static class Backfills
         listeners += x => calls *= x;
         foreach (var listener in Delegate.EnumerateInvocationList(listeners)) listener(3);
         Check(calls == 9, "invocation order");
+        Check(new IOException("short read", 0x1234).HResult == 0x1234, "HRESULT");
         Check(BitOperations.TrailingZeroCount(0u) == 32 && BitOperations.TrailingZeroCount(8u) == 3 &&
               BitOperations.RoundUpToPowerOf2(0x80000001u) == 0 && BitOperations.RoundUpToPowerOf2(5u) == 8, "bits");
         var bytes = new byte[16];

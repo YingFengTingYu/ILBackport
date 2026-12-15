@@ -314,6 +314,7 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
                 ("System.MemoryExtensions", "SequenceEqual") when profile.Standard && def.Parameters.Count == 3 => "EqualWithComparer",
                 ("System.Collections.Generic.CollectionExtensions", "AddRange") when profile.Target == "netstandard2.1" => name,
                 ("System.OperationCanceledException", "get_CancellationToken") when !profile.Standard => "GetCancellationToken",
+                ("System.Exception", "get_HResult") when profile.Target == "net35" => "ExceptionCode",
                 ("System.AppContext", "get_BaseDirectory") when profile.Target == "net35" => name,
                 ("System.Environment", "get_ProcessPath") when profile.Target != "wp7" => name,
                 ("System.Text.StringBuilder", "Clear") => name,
