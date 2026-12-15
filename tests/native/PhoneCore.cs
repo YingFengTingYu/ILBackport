@@ -180,6 +180,7 @@ static class PhoneCore
             Buffers();
             string result = CacheBytes() + Markdown() + "\nprimitive=" + PrimitiveViews.Run() + PhonePixels.Run();
             result += "\nrecords=" + ByteRecords.Run();
+            result += "\nmixed=" + MixedRecords.Run() + "\nvertices=" + VertexViews.Run();
             File.WriteAllBytes(args[0] + ".rgba", PhoneTextures.Run());
             File.WriteAllBytes(args[0], System.Text.Encoding.UTF8.GetBytes(result));
             Console.WriteLine(result);

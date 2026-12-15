@@ -59,6 +59,7 @@
     "System.Net"
   ],
   "ManagedPackedRecords": [
+    "WindEngine.Graphics.Geometry.TriVertex",
     "WindEngine.Textures.Pixels.Rgba8"
   ],
   "ManagedPrimitiveViews": [
