@@ -30,6 +30,8 @@ try {
     if ($LASTEXITCODE) { throw 'Could not build the managed CLR 2 runtime' }
     dotnet @desktop /unsafe+ /define:NATIVE_SPANS "/out:$support/Legacy.dll" (Get-ChildItem runtime/*.cs).FullName
     if ($LASTEXITCODE) { throw 'Could not build the native-span CLR 2 runtime' }
+    dotnet @desktop /unsafe- "/r:$support/Legacy.dll" "/out:$support/ILBackport.WebSockets.dll" ports/WebSockets/ClientWebSocket.cs
+    if ($LASTEXITCODE) { throw 'Could not build the optional binary WebSocket transport' }
     dotnet build ports/Zstd -c Release --artifacts-path "$support/artifacts" -o "$support/zstd"
     if ($LASTEXITCODE) { throw 'Could not build the Zstandard decoder' }
     dotnet "$support/tool/ILBackport.dll" "$support/zstd/ILBackport.Zstd.dll" $support $fx $ref net35

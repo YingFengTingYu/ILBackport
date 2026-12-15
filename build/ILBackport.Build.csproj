@@ -2,7 +2,7 @@
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <PackageId>ILBackport.Build</PackageId>
-    <Version>0.1.0-preview.4</Version>
+    <Version>0.1.0-preview.5</Version>
     <Authors>YingFengTingYu</Authors>
     <Copyright>Copyright (c) 2026 YingFengTingYu</Copyright>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
@@ -11,7 +11,7 @@
     <RepositoryType>git</RepositoryType>
     <PackageTags>msbuild;il;cil;backport;net35;wp7;dotnet-framework;clr2</PackageTags>
     <Description>Opt-in MSBuild task for rewriting supported .NET 10 libraries to run on .NET Framework 3.5 (CLR 2). Includes command-line support for Windows Phone 7.1 with SDK reference checks.</Description>
-    <PackageReleaseNotes>Adds opt-in conversion profiles for selected JSON and Markdown APIs, scoped inline-array borrows and additional CLR 2 runtime support. WP7 continues to require safe IL.</PackageReleaseNotes>
+    <PackageReleaseNotes>Adds optional net35 binary WebSocket support for plain ws:// connections, bounded reader waits and timed cancellation. WP7 continues to require safe IL.</PackageReleaseNotes>
     <IncludeBuildOutput>false</IncludeBuildOutput>
     <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
     <NuGetAudit>false</NuGetAudit>
@@ -24,7 +24,7 @@
     <None Include="$(SupportDir)/tool/ILBackport.dll;$(SupportDir)/tool/Mono.Cecil.dll;$(SupportDir)/tool/ILBackport.deps.json;$(SupportDir)/tool/ILBackport.runtimeconfig.json"
           Pack="true" PackagePath="tools/net10.0/" />
     <None Include="$(SupportDir)/safe/Legacy.dll" Pack="true" PackagePath="tools/net35-safe/" />
-    <None Include="$(SupportDir)/Legacy.dll;$(SupportDir)/ILBackport.Zstd.dll" Pack="true" PackagePath="tools/net35/" />
+    <None Include="$(SupportDir)/Legacy.dll;$(SupportDir)/ILBackport.Zstd.dll;$(SupportDir)/ILBackport.WebSockets.dll" Pack="true" PackagePath="tools/net35/" />
     <None Include="$(SupportDir)/phone/*.dll;$(SupportDir)/phone/LICENSE.SharpZipLib.txt;THIRD-PARTY.wp7.txt" Pack="true" PackagePath="tools/wp7/" />
     <None Include="default.json" Pack="true" PackagePath="tools/profiles/" />
     <None Include="../profiles/json-net35/*.json" Pack="true" PackagePath="tools/profiles/json-net35/" />
@@ -33,5 +33,6 @@
   <Target Name="ValidateSupport" BeforeTargets="GenerateNuspec">
     <Error Condition="'$(SupportDir)' == '' or !Exists('$(SupportDir)/safe/Legacy.dll') or !Exists('$(SupportDir)/Legacy.dll') or !Exists('$(SupportDir)/ILBackport.Zstd.dll') or !Exists('$(SupportDir)/tool/ILBackport.dll') or !Exists('$(SupportDir)/phone/Legacy.dll')"
            Text="Use pack-build.ps1 to prepare the matching CLR 2 support assembly." />
+    <Error Condition="!Exists('$(SupportDir)/ILBackport.WebSockets.dll')" Text="Missing optional desktop transport. Run pack-build.ps1." />
   </Target>
 </Project>

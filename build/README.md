@@ -13,7 +13,7 @@ Run `dotnet new classlib -n Scores -f net10.0`. Add the following inside the `Pr
   <ILBackportTarget>net35</ILBackportTarget>
 </PropertyGroup>
 <ItemGroup>
-  <PackageReference Include="ILBackport.Build" Version="0.1.0-preview.4" PrivateAssets="all" />
+  <PackageReference Include="ILBackport.Build" Version="0.1.0-preview.5" PrivateAssets="all" />
 </ItemGroup>
 ```
 
@@ -57,6 +57,8 @@ This preview supports a subset of modern .NET. Reflection, native layouts and as
 The files in `tools/profiles/json-net35` select a subset of the net462 assemblies for the native-span desktop runtime. Convert System.Text.Encodings.Web and Microsoft.Bcl.AsyncInterfaces with `enc.json`, System.Memory 4.6.3 with `memory.json`, System.IO.Pipelines with `pipe.json`, then System.Text.Json with `serializer.json`. Use version 10.0.16 except for System.Memory. Supply the converted dependencies listed in each profile. The JSON profile covers DOM access and selected source-generated metadata paths. Test each application and its converters on CLR 2.
 
 `tools/profiles/markdig.net35.json` targets Markdig 1.6.0 for net462. These profiles opt into unsigned copies. Obtain the original libraries separately and preserve their license notices.
+
+For a trusted local binary relay, add `tools/net35/ILBackport.WebSockets.dll` to the native desktop project's `ILBackportSupport` items and list `ILBackport.WebSockets` under profile `References`. This optional client accepts plain `ws://` only. Messages are unencrypted. It supports one receive and one complete binary send at a time, up to 1 MiB per message. Cancellation closes the connection. Text, TLS, authentication, proxy settings, extensions and a general close API are unavailable. Use a separate modern transport for Internet services.
 
 ## Windows Phone 7.1 (experimental CLI)
 
