@@ -125,6 +125,16 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
                 Changes++;
                 continue;
             }
+            if (!profile.Standard && ins.OpCode == OpCodes.Newobj &&
+                (method.FullName == "System.Void System.IO.StreamReader::.ctor(System.IO.Stream,System.Text.Encoding,System.Boolean,System.Int32,System.Boolean)" ||
+                 profile.Target == "wp7" && method.FullName == "System.Void System.IO.FileStream::.ctor(System.String,System.IO.FileMode,System.IO.FileAccess,System.IO.FileShare,System.Int32,System.Boolean)"))
+            {
+                var factory = method.DeclaringType.Name == "StreamReader" ? "OpenStreamReader" : "OpenFileStream";
+                ins.OpCode = OpCodes.Call;
+                ins.Operand = module.ImportReference(library.Methods.Single(m => m.Name == factory));
+                Changes++;
+                continue;
+            }
             if (method.FullName == "System.Void System.IO.FileStream::Flush(System.Boolean)" && LowerFlush(body, ins))
             {
                 Changes++;
@@ -365,7 +375,14 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
                 ("System.Delegate", "EnumerateInvocationList") when !profile.Standard => name,
                 ("System.OperatingSystem", "IsWindows") or ("System.IO.File", "Move") when !profile.Standard => name,
                 ("System.IO.File", "WriteAllBytesAsync") or ("System.Linq.Enumerable", "DistinctBy")
-                    when profile.Target == "net35" => name,
+                    when !profile.Standard => name,
+                ("System.IO.File", "ReadAllBytes") or ("System.Environment", "get_ProcessPath") when profile.Target == "wp7" => name,
+                // Only support callers that already implement a platform fallback.
+                ("System.Threading.Thread", "set_Priority") when profile.Target == "wp7" &&
+                    body.ExceptionHandlers.Any(h => h.HandlerType == ExceptionHandlerType.Catch &&
+                        h.CatchType?.FullName == "System.PlatformNotSupportedException" &&
+                        body.Instructions.IndexOf(h.TryStart) <= body.Instructions.IndexOf(ins) &&
+                        (h.TryEnd == null || body.Instructions.IndexOf(ins) < body.Instructions.IndexOf(h.TryEnd))) => "SetThreadPriority",
                 ("System.Array", "get_MaxLength") when !profile.Standard => "get_MaxArrayLength",
                 ("System.Enum" or "System.Version", "TryParse") when profile.Target == "net35" => name,
                 ("System.Reflection.ParameterInfo", "get_HasDefaultValue" or "GetCustomAttributesData") or
@@ -390,7 +407,7 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
                 ("System.Math", "DivRem") when profile.Target == "wp7" => name,
                 ("System.IO.Path", "Combine") or ("System.IO.DirectoryInfo", "EnumerateFiles") when !profile.Standard => name,
                 ("System.IO.FileSystemInfo", "get_LastWriteTimeUtc") when profile.Target == "wp7" => "LastWriteTimeUtc",
-                ("System.IO.Path", "TrimEndingDirectorySeparator") or ("System.IO.Directory", "EnumerateFiles") when profile.Target == "net35" => name,
+                ("System.IO.Path", "TrimEndingDirectorySeparator") or ("System.IO.Directory", "EnumerateFiles") when !profile.Standard => name,
                 ("System.Threading.Tasks.ValueTask", "FromCanceled") when profile.Standard => name,
                 ("System.Threading.Tasks.ValueTask", "get_CompletedTask") when profile.Standard => "get_CompletedValueTask",
                 ("System.Threading.Tasks.Task", "get_IsCompletedSuccessfully") when profile.Target == "netstandard2.0" => "CompletedSuccessfully",

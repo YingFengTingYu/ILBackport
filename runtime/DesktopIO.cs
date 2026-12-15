@@ -71,6 +71,7 @@ namespace ILBackport
             if (error == null) throw new NullReferenceException();
             return Marshal.GetHRForException(error);
         }
+#endif
         public static Task WriteAllBytesAsync(string path, byte[] data, CancellationToken token)
         {
             if (string.IsNullOrEmpty(path)) throw new ArgumentException(nameof(path));
@@ -91,6 +92,7 @@ namespace ILBackport
             });
         }
 
+#if !WP7
         // The native import lives in the caller, subject to its normal
         // DesktopInterop allowlist. Keep the handle alive across the call.
         public static void FlushFile(FileStream stream, bool toDisk, FlushHandle flush)

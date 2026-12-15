@@ -39,5 +39,5 @@ foreach ($arch in 'x86','x64') {
     if ($LASTEXITCODE) { throw "runner $arch" }
     & "$copy/run-$arch.exe"
     if ($LASTEXITCODE) { throw "rebound $arch result $LASTEXITCODE" }
-    "PASS WP7 shared and paired arrays, packed views, stack buffers and generated JSON rebound on CLR 2 $arch"
+    "PASS WP7 shared and paired arrays, packed views, stack buffers, file I/O, priority fallback, JSON metadata and nodes on CLR 2 $arch"
 }

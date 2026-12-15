@@ -24,6 +24,7 @@ namespace System.Text.Json
             internal List<Node> Children;
         }
         Node root;
+        internal Node RootNode { get { Check(); return root; } }
         internal void Check()
         {
             if (root == null) throw new ObjectDisposedException(nameof(JsonDocument));

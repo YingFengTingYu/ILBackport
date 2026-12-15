@@ -23,8 +23,33 @@ namespace System.Text.Json
         }
     }
 
-    public sealed class Utf8JsonWriter
+    public struct JsonWriterOptions { public bool Indented { get; set; } }
+
+    public sealed class Utf8JsonWriter : IDisposable
     {
+        readonly IO.Stream stream;
+        bool disposed;
+        public Utf8JsonWriter(IO.Stream utf8Json, JsonWriterOptions options = default) : this(options.Indented)
+        {
+            if (utf8Json == null) throw new ArgumentNullException(nameof(utf8Json));
+            if (!utf8Json.CanWrite) throw new ArgumentException("Stream is not writable.");
+            stream = utf8Json;
+        }
+        public void Flush()
+        {
+            if (disposed) throw new ObjectDisposedException(nameof(Utf8JsonWriter));
+            if (stream == null) return;
+            byte[] bytes = Encoding.UTF8.GetBytes(output.ToString());
+            stream.Write(bytes, 0, bytes.Length);
+            output.Length = 0;
+            stream.Flush();
+        }
+        public void Dispose()
+        {
+            if (disposed) return;
+            Flush();
+            disposed = true;
+        }
         readonly StringBuilder output = new StringBuilder();
         readonly char[] containers = new char[64];
         readonly bool indent;
@@ -42,6 +67,7 @@ namespace System.Text.Json
         }
         void Next(bool property = false)
         {
+            if (disposed) throw new ObjectDisposedException(nameof(Utf8JsonWriter));
             if (needsValue)
             {
                 if (property) throw new JsonException("Missing property value");
@@ -69,6 +95,7 @@ namespace System.Text.Json
         }
         void End(char start, char end)
         {
+            if (disposed) throw new ObjectDisposedException(nameof(Utf8JsonWriter));
             if (needsValue || depth == 0 || containers[depth - 1] != start) throw new JsonException("Invalid nesting");
             depth--;
             if (populated) NewLine();
@@ -115,6 +142,13 @@ namespace System.Text.Json
         }
         public void WritePropertyName(JsonEncodedText name) => WritePropertyName(name.Text);
         public void WriteNullValue() { Next(); output.Append("null"); }
+        internal void ParsedNumber(string text) { Next(); output.Append(text); }
+        public void WriteNumberValue(long value) => ParsedNumber(value.ToString(CultureInfo.InvariantCulture));
+        public void WriteNumberValue(double value)
+        {
+            if (double.IsNaN(value) || double.IsInfinity(value)) throw new ArgumentException("Non-finite JSON number");
+            ParsedNumber(value.ToString("R", CultureInfo.InvariantCulture));
+        }
         public void WriteBooleanValue(bool value) { Next(); output.Append(value ? "true" : "false"); }
         public void WriteNumberValue(int value) { Next(); output.Append(value.ToString(CultureInfo.InvariantCulture)); }
         public void WriteNumberValue(uint value) { Next(); output.Append(value.ToString(CultureInfo.InvariantCulture)); }

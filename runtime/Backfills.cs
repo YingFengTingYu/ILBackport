@@ -154,7 +154,6 @@ namespace ILBackport
 #endif
             }
         }
-#if !WP7
         public static IEnumerable<T> DistinctBy<T,K>(IEnumerable<T> values, Func<T,K> key)
         {
             if (values == null) throw new ArgumentNullException(nameof(values));
@@ -166,6 +165,7 @@ namespace ILBackport
                 foreach (var item in values) if (used.Add(key(item))) yield return item;
             }
         }
+#if !WP7
         public static string ToBase64String(ReadOnlySpan<byte> value, Base64FormattingOptions options) =>
             Convert.ToBase64String(value.ToArray(), options);
 #endif
@@ -182,7 +182,6 @@ namespace ILBackport
                 foreach (var file in root.GetFiles(pattern)) yield return file;
             }
         }
-#if !WP7
         public static IEnumerable<string> EnumerateFiles(string path, string pattern)
         {
             if (path == null) throw new ArgumentNullException(nameof(path));
@@ -200,7 +199,6 @@ namespace ILBackport
             if (last != Path.DirectorySeparatorChar && last != Path.AltDirectorySeparatorChar) return path;
             return Path.GetPathRoot(path).Length == path.Length ? path : path.Substring(0, path.Length - 1);
         }
-#endif
     }
 }
 
