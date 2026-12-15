@@ -136,7 +136,11 @@ namespace System
 #if NATIVE_SPANS
             if (Text != null || other.Text != null) return ReferenceEquals(Text, other.Text) && Start == other.Start;
 #endif
-            return ReferenceEquals(data.Data.Array, other.data.Data.Array) && data.Data.Offset == other.data.Data.Offset;
+            // Avoid ldflda on a readonly field, which CLR 2's verifier rejects.
+            static ArraySegment<T> Segment(Span<T> value) => value.Data;
+            var left = Segment(data);
+            var right = Segment(other.data);
+            return ReferenceEquals(left.Array, right.Array) && left.Offset == right.Offset;
         }
         internal Memory(Buffers.MemoryManager<T> manager, int start, int count)
         {

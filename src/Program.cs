@@ -12,7 +12,7 @@ if (args is ["verify", var directory, var framework, .. var assemblies] && assem
     foreach (var fileName in Directory.EnumerateFiles(framework, "*.dll"))
     {
         var name = Path.GetFileNameWithoutExtension(fileName);
-        if (name is "mscorlib" or "System" or "System.Core" or "System.Xml" or "System.Xml.Linq" or "System.Windows"
+        if (name is "mscorlib" or "System" or "System.Core" or "System.Xml" or "System.Xml.Linq" or "System.Windows" or "System.Net"
             || name.StartsWith("Microsoft.Xna.Framework", StringComparison.Ordinal))
             verifier.Load(framework, name);
     }

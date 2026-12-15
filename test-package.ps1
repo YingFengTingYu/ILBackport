@@ -17,7 +17,7 @@ try {
             'build/ILBackport.Build.targets', 'tools/profiles/default.json', 'tools/net35/Legacy.dll', 'tools/net35/ILBackport.Zstd.dll', 'tools/net35-safe/Legacy.dll',
             'tools/profiles/markdig.net35.json','tools/profiles/json-net35/enc.json','tools/profiles/json-net35/memory.json',
             'tools/profiles/zstdsharp.net35.json',
-            'tools/net35/ILBackport.WebSockets.dll',
+            'tools/net35/ILBackport.WebSockets.dll','tools/wp7/ILBackport.WebSockets.dll',
             'tools/profiles/json-net35/pipe.json','tools/profiles/json-net35/serializer.json',
             'tools/net10.0/ILBackport.dll', 'tools/net10.0/ILBackport.runtimeconfig.json',
             'tools/net10.0/ILBackport.deps.json', 'tools/net10.0/Mono.Cecil.dll'

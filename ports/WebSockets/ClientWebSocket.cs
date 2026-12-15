@@ -6,6 +6,9 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+#if WP7
+using TcpClient = System.Net.WebSockets.PhoneConnection;
+#endif
 
 namespace System.Net.WebSockets
 {
@@ -35,7 +38,7 @@ namespace System.Net.WebSockets
         public abstract void Dispose();
     }
 
-    // Opt-in net35 adapter for bounded binary messages. No proxy, extensions,
+    // Opt-in adapter for bounded binary messages. No proxy, extensions,
     // compression, cookies, redirects or implicit fallback from wss to ws.
     public sealed class ClientWebSocket : WebSocket
     {
@@ -43,7 +46,7 @@ namespace System.Net.WebSockets
         static readonly RandomNumberGenerator rng = new RNGCryptoServiceProvider();
         readonly object gate = new object(), output = new object();
         TcpClient tcp;
-        NetworkStream stream;
+        Stream stream;
         int connecting, sending, receiving;
         bool disposed, continuation, final;
         int remaining, messageSize;
@@ -89,12 +92,16 @@ namespace System.Net.WebSockets
             if (uri == null) throw new ArgumentNullException("uri");
             if (!uri.IsAbsoluteUri || uri.UserInfo.Length != 0 || uri.Fragment.Length != 0 ||
                 uri.Host.Length == 0 || uri.Scheme != "ws")
-                throw new WebSocketException("This desktop transport accepts plain ws:// endpoints only.");
+                throw new WebSocketException("This transport accepts plain ws:// endpoints only.");
             if (Interlocked.Exchange(ref connecting, 1) != 0) throw new InvalidOperationException("Already started");
             return Run(() =>
             {
+#if WP7
+                var client = new PhoneConnection();
+#else
                 var client = new TcpClient(uri.HostNameType == UriHostNameType.IPv6
                     ? AddressFamily.InterNetworkV6 : AddressFamily.InterNetwork);
+#endif
                 lock (gate)
                 {
                     if (disposed) { client.Close(); throw new ObjectDisposedException("ClientWebSocket"); }
@@ -102,8 +109,12 @@ namespace System.Net.WebSockets
                 }
                 int port = uri.Port < 0 ? 80 : uri.Port;
                 client.Connect(uri.DnsSafeHost, port);
+#if WP7
+                Stream socket = client;
+#else
                 client.NoDelay = true;
                 var socket = client.GetStream();
+#endif
                 Handshake(uri, socket);
                 lock (gate)
                 {
@@ -117,13 +128,13 @@ namespace System.Net.WebSockets
         static void Handshake(Uri uri, Stream socket)
         {
             string key = Convert.ToBase64String(RandomBytes(16));
-            string path = uri.PathAndQuery;
-            string host = uri.Authority;
+            string path = uri.AbsolutePath + uri.Query;
+            string host = uri.Host + (uri.Port > 0 && uri.Port != 80 ? ":" + uri.Port.ToString(System.Globalization.CultureInfo.InvariantCulture) : "");
             foreach (char c in host + path)
                 if (c <= ' ' || c > 126) throw new WebSocketException("Expected an escaped ASCII URI.");
             string request = "GET " + (path.Length == 0 ? "/" : path) + " HTTP/1.1\r\nHost: " + host +
                 "\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: " + key + "\r\n\r\n";
-            byte[] bytes = Encoding.ASCII.GetBytes(request);
+            byte[] bytes = Encoding.UTF8.GetBytes(request);
             socket.Write(bytes, 0, bytes.Length);
             var headers = new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
             int budget = 16384;
@@ -139,14 +150,25 @@ namespace System.Net.WebSockets
                 headers[name] = headers.TryGetValue(name, out string old) ? old + "," + value : value;
             }
             string accept;
+#if WP7
+            using (SHA1 hash = new SHA1Managed())
+#else
             using (SHA1 hash = SHA1.Create())
-                accept = Convert.ToBase64String(hash.ComputeHash(Encoding.ASCII.GetBytes(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")));
+#endif
+                accept = Convert.ToBase64String(hash.ComputeHash(Encoding.UTF8.GetBytes(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")));
             if (!headers.TryGetValue("Sec-WebSocket-Accept", out string actual) || actual != accept ||
                 !headers.TryGetValue("Upgrade", out string upgrade) || !upgrade.Equals("websocket", StringComparison.OrdinalIgnoreCase) ||
                 !headers.TryGetValue("Connection", out string conn) ||
-                !Array.Exists(conn.Split(','), s => s.Trim().Equals("Upgrade", StringComparison.OrdinalIgnoreCase)) ||
+                !HasUpgrade(conn) ||
                 headers.ContainsKey("Sec-WebSocket-Protocol") || headers.ContainsKey("Sec-WebSocket-Extensions"))
                 throw new WebSocketException("Invalid WebSocket handshake");
+        }
+
+        static bool HasUpgrade(string value)
+        {
+            foreach (var part in value.Split(','))
+                if (part.Trim().Equals("Upgrade", StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
         }
 
         static string Line(Stream socket, ref int budget)
@@ -168,7 +190,7 @@ namespace System.Net.WebSockets
             return b < 0 ? throw new EndOfStreamException() : b;
         }
 
-        NetworkStream Connected()
+        Stream Connected()
         {
             lock (gate)
             {

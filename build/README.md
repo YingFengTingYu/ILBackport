@@ -92,6 +92,8 @@ For WP7 and managed net35, `"LowerInlineIndexes": true` in a strict producer pro
 
 WP7 has no desktop Trace listeners. To send single-string messages to the debugger, explicitly map `System.Void System.Diagnostics.Trace::TraceError(System.String)` to `System.Void ILBackport.PhoneDiagnostics::TraceError(System.String)` in `RedirectCalls`. The same mapping is available for `TraceWarning`.
 
+WP7 applications can opt into the bounded binary WebSocket transport by adding `ILBackport.WebSockets` to `References` and `System.Net` to `FrameworkReferences`. Compile against the phone SDK, include the transport DLL and declare the phone networking capability in your app. The adapter accepts plain `ws://` only. It rejects TLS endpoints without downgrading the connection. Network access is subject to phone and server policies.
+
 ## License
 
 MIT. The package includes `LICENSE` for ILBackport and `LICENSE.Mono.Cecil.txt` for the bundled build-time copy of Mono.Cecil 0.11.6.

@@ -23,6 +23,7 @@ foreach ($name in $Assemblies) {
         foreach ($t in $m.GetTypes()) { foreach ($method in $t.Methods) { $null = $method.Body } }
         $refs = @{}
         foreach ($id in @($m.AssemblyReferences)) {
+            if ($id.Name -eq 'Legacy') { $refs.Legacy = $id }
             if ($names.ContainsKey($id.Name)) {
                 $id.Version = $names[$id.Name].Version
                 $id.PublicKeyToken = $names[$id.Name].PublicKeyToken
@@ -31,11 +32,18 @@ foreach ($name in $Assemblies) {
                 $null = $m.AssemblyReferences.Remove($id)
             }
         }
-        # WP7 has the enumeration form of the DTD setting. CLR 2 only has the boolean form.
-        if ($name -eq 'Legacy') {
-            # The phone C# compiler uses the two-argument lock overload,
-            # including in Legacy itself. Desktop CLR 2 lacks it.
-            $enter = $m.GetType('ILBackport.Library').Methods | Where-Object Name -eq Enter
+        # The phone C# compiler also emits this lock overload in libraries
+        # compiled directly for the SDK. CLR 2 has only Enter(object).
+        if ($name -eq 'Legacy' -or $refs.ContainsKey('Legacy')) {
+            $enter = if ($name -eq 'Legacy') {
+                $m.GetType('ILBackport.Library').Methods | Where-Object Name -eq Enter
+            } else {
+                $library = [Mono.Cecil.TypeReference]::new('ILBackport','Library',$m,$refs.Legacy)
+                $methodRef = [Mono.Cecil.MethodReference]::new('Enter',$m.TypeSystem.Void,$library)
+                $methodRef.Parameters.Add([Mono.Cecil.ParameterDefinition]::new($m.TypeSystem.Object))
+                $methodRef.Parameters.Add([Mono.Cecil.ParameterDefinition]::new([Mono.Cecil.ByReferenceType]::new($m.TypeSystem.Boolean)))
+                $methodRef
+            }
             foreach ($type in $m.GetTypes()) {
                 foreach ($method in $type.Methods) {
                     if (!$method.HasBody) { continue }
@@ -47,6 +55,9 @@ foreach ($name in $Assemblies) {
                     }
                 }
             }
+        }
+        # WP7 has the enumeration form of the DTD setting. CLR 2 only has the boolean form.
+        if ($name -eq 'Legacy') {
             foreach ($method in $m.GetType('ILBackport.Library').Methods) {
                 if ($method.Name -ne 'Load') { continue }
                 foreach ($instruction in $method.Body.Instructions) {

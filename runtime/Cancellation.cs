@@ -108,7 +108,6 @@ namespace System.Threading
         readonly List<Subscription> callbacks = new List<Subscription>();
         bool closed;
         volatile bool canceled;
-#if !WP7
         Timer timer;
         object deadline;
         CancellationTokenRegistration first, second;
@@ -159,7 +158,6 @@ namespace System.Threading
             timer?.Dispose();
             timer = null;
         }
-#endif
         public CancellationToken Token
         {
             get
@@ -205,11 +203,9 @@ namespace System.Threading
             lock (gate)
             {
                 if (linked && closed) return;
-#if !WP7
                 // Dispose does not retract callbacks already queued to the thread pool.
                 if (expected != null && expected != deadline) return;
                 ClearDeadline();
-#endif
                 if (closed) throw new ObjectDisposedException("CancellationTokenSource");
                 if (canceled) return;
                 canceled = true;
@@ -245,21 +241,17 @@ namespace System.Threading
             lock (gate)
             {
                 closed = true;
-#if !WP7
                 ClearDeadline();
-#endif
                 if (!canceled)
                 {
                     foreach (var entry in callbacks) entry.Callback = null;
                     callbacks.Clear();
                 }
             }
-#if !WP7
             // Unregister outside gate. A parent callback may already be
             // waiting for this lock, and registration disposal waits for it.
             first.Dispose();
             second.Dispose();
-#endif
         }
     }
 }

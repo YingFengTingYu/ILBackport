@@ -1,10 +1,13 @@
-#if !NETSTANDARD2_0 && !NETSTANDARD2_1 && !WP7
+#if !NETSTANDARD2_0 && !NETSTANDARD2_1
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 
 namespace System.Threading
 {
+#if WP7
+    public class SemaphoreFullException : SystemException { }
+#endif
     public sealed class SemaphoreSlim : IDisposable
     {
         readonly LinkedList<TaskCompletionSource<bool>> queue = new LinkedList<TaskCompletionSource<bool>>();

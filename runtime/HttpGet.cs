@@ -1,11 +1,11 @@
-#if !NETSTANDARD2_0 && !NETSTANDARD2_1 && !WP7
+#if !NETSTANDARD2_0 && !NETSTANDARD2_1
 using System;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using ILBackport;
 
-// GET-only desktop adapter. Use the framework web stack for request framing,
+// GET-only adapter. Use the framework web stack for request framing,
 // redirects, proxies and certificate validation. Do not override TLS policy.
 namespace System.Net.Http
 {
@@ -46,7 +46,17 @@ namespace System.Net.Http
                     HttpWebResponse response = null;
                     try
                     {
-                        try { response = (HttpWebResponse)request.GetResponse(); }
+                        try
+                        {
+#if WP7
+                            // The phone has only the asynchronous request API.
+                            // QueueIO runs here on a worker, outside the UI loop.
+                            var pending = request.BeginGetResponse(null, null);
+                            response = (HttpWebResponse)request.EndGetResponse(pending);
+#else
+                            response = (HttpWebResponse)request.GetResponse();
+#endif
+                        }
                         catch (WebException e) when (e.Response is HttpWebResponse) { response = (HttpWebResponse)e.Response; }
                         var result = new HttpResponseMessage(response, mode == HttpCompletionOption.ResponseContentRead);
                         token.ThrowIfCancellationRequested();

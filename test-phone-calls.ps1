@@ -8,6 +8,7 @@ $root=(New-Item -Type Directory "$PSScriptRoot/out/phone-calls-$([guid]::NewGuid
 $tool="$root/package/tools/net10.0/ILBackport.dll"
 $dest=(New-Item -Type Directory "$root/wp7").FullName
 Copy-Item "$root/package/tools/wp7/Legacy.dll" $dest
+Copy-Item "$root/package/tools/wp7/ILBackport.WebSockets.dll" $dest
 $csc="$env:ProgramFiles/dotnet/sdk/$(dotnet --version)/Roslyn/bincore/csc.dll"
 $modern=(Get-ChildItem "$env:ProgramFiles/dotnet/packs/Microsoft.NETCore.App.Ref/10.*/ref/net10.0" -Directory | Select-Object -Last 1).FullName
 $refs=Get-ChildItem "$modern/*.dll"|ForEach-Object {"/r:$($_.FullName)"}
@@ -24,11 +25,11 @@ foreach ($level in 'Warning','Error') {
 $profile|ConvertTo-Json|Set-Content "$root/profile.json"
 dotnet $tool "$root/PhoneCalls.dll" $dest $PhoneRefs $PhoneRefs "$root/profile.json"
 if ($LASTEXITCODE) { throw 'phone conversion' }
-dotnet $tool verify $dest $PhoneRefs Legacy PhoneCalls
+dotnet $tool verify $dest $PhoneRefs Legacy PhoneCalls ILBackport.WebSockets
 if ($LASTEXITCODE) { throw 'phone verification' }
 $copy=(New-Item -Type Directory "$root/rebound").FullName
 Copy-Item "$dest/*.dll" $copy
-& "$PSScriptRoot/rebind-phone.ps1" -Out $copy -Assemblies @('Legacy','PhoneCalls') -Cecil "$root/package/tools/net10.0/Mono.Cecil.dll"
+& "$PSScriptRoot/rebind-phone.ps1" -Out $copy -Assemblies @('Legacy','PhoneCalls','ILBackport.WebSockets') -Cecil "$root/package/tools/net10.0/Mono.Cecil.dll"
 $runtime=[Mono.Cecil.ModuleDefinition]::ReadModule("$copy/Legacy.dll")
 try {
     foreach ($name in 'TraceError','TraceWarning') {
@@ -43,4 +44,11 @@ foreach ($arch in 'x86','x64') {
     & "$copy/run-$arch.exe"
     if ($LASTEXITCODE) { throw "rebound $arch result $LASTEXITCODE" }
     "PASS WP7 phone calls rebound on CLR 2 $arch"
+    $fx="$env:WINDIR/Microsoft.NET/Framework/v2.0.50727"
+    $ref="${env:ProgramFiles(x86)}/Reference Assemblies/Microsoft/Framework/v3.5"
+    dotnet @flags "/platform:$arch" "/r:$fx/mscorlib.dll" "/r:$fx/System.dll" "/r:$ref/System.Core.dll" `
+        "/r:$copy/Legacy.dll" "/r:$copy/ILBackport.WebSockets.dll" "/out:$copy/socket-$arch.exe" "$PSScriptRoot/tests/native/SocketChecks.cs"
+    if ($LASTEXITCODE) { throw "socket build $arch" }
+    & "$copy/socket-$arch.exe"
+    if ($LASTEXITCODE) { throw "rebound socket $arch result $LASTEXITCODE" }
 }

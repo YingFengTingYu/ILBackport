@@ -15,8 +15,8 @@ static class SocketChecks
 
     static void Finish(Task task)
     {
-        var clock = System.Diagnostics.Stopwatch.StartNew();
-        while (!task.IsCompleted && clock.ElapsedMilliseconds < 4000) Thread.Sleep(1);
+        int start = Environment.TickCount;
+        while (!task.IsCompleted && unchecked((uint)(Environment.TickCount - start)) < 4000) Thread.Sleep(1);
         Check(task.IsCompleted);
     }
 

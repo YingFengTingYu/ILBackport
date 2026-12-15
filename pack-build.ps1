@@ -41,10 +41,13 @@ try {
         throw 'Windows Phone 7.1 SDK references are required to build the package.'
     }
     $phone = (New-Item -Type Directory "$support/phone").FullName
-    $refs = 'mscorlib','System','System.Core','System.Xml','System.Xml.Linq' | ForEach-Object { "/r:$sdk/$_.dll" }
+    $refs = 'mscorlib','System','System.Core','System.Net','System.Xml','System.Xml.Linq' | ForEach-Object { "/r:$sdk/$_.dll" }
     dotnet $csc /nologo /noconfig /nostdlib /optimize+ /langversion:12 /target:library /unsafe- /define:WP7 `
         @refs "/out:$phone/Legacy.dll" (Get-ChildItem runtime/*.cs).FullName
     if ($LASTEXITCODE) { throw 'Could not build the WP7 runtime' }
+    dotnet $csc /nologo /noconfig /nostdlib /optimize+ /langversion:12 /target:library /unsafe- /define:WP7 `
+        @refs "/r:$phone/Legacy.dll" "/out:$phone/ILBackport.WebSockets.dll" (Get-ChildItem ports/WebSockets/*.cs).FullName
+    if ($LASTEXITCODE) { throw 'Could not build the WP7 socket transport' }
     & ./build-dependencies.ps1 -Target wp7 -PhoneRefs $sdk -Output $phone -SkipAudio -SkipOutlineAdapter -PackageRuntime -Converter "$support/tool/ILBackport.dll"
     dotnet "$support/tool/ILBackport.dll" verify $phone $sdk (Get-ChildItem "$phone/*.dll").BaseName
     if ($LASTEXITCODE) { throw 'WP7 runtime verification failed' }

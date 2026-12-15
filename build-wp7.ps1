@@ -17,7 +17,7 @@ try {
     $null = New-Item -ItemType Directory -Force $out
     $csc = "$env:ProgramFiles\dotnet\sdk\$(dotnet --version)\Roslyn\bincore\csc.dll"
     $base = @($csc,'/nologo','/noconfig','/nostdlib','/unsafe-','/langversion:12','/optimize+','/define:WP7','/target:library')
-    foreach ($name in 'mscorlib','System','System.Core','System.Xml','System.Xml.Linq') { $base += "/r:$wp\$name.dll" }
+    foreach ($name in 'mscorlib','System','System.Core','System.Net','System.Xml','System.Xml.Linq') { $base += "/r:$wp\$name.dll" }
     $game = "$Flipside\src\Flipside.Game"
     if (!$SkipInput) {
         Invoke-Checked @('build',"$game\Flipside.Game.csproj",'-c','Release','-p:NuGetAudit=false')

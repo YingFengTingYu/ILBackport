@@ -45,7 +45,7 @@ if ($Target -eq 'netstandard2.0') {
 } else {
     if ($Target -eq 'wp7') {
         $core = $refs = (Resolve-Path $PhoneRefs).Path
-        $flags += '/define:WP7'
+        $flags += @('/define:WP7',"/r:$core\System.Net.dll")
     } else {
         if ($AllowUnsafe) { $flags += @('/unsafe+', '/define:NATIVE_SPANS') }
         $core = "$env:WINDIR\Microsoft.NET\Framework\v2.0.50727"

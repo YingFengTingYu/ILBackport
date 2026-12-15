@@ -84,7 +84,7 @@ try {
         foreach ($notice in $notices) { Copy-Item "$from\$notice" $folder -Force }
         # Build a plain runtime. No embedded data, no standalone text redirects.
         $runtime = $common + @('/target:library',"/out:$folder\Legacy.dll","/r:$core\mscorlib.dll","/r:$core\System.dll","/r:$refs\System.Core.dll","/r:$core\System.Xml.dll","/r:$refs\System.Xml.Linq.dll")
-        if ($isPhone) { $runtime += '/define:WP7' }
+        if ($isPhone) { $runtime += @('/define:WP7',"/r:$core\System.Net.dll") }
         Invoke-Checked ($runtime + (Get-ChildItem runtime\*.cs).FullName)
         Invoke-Checked @($tool,"$current\WindEngine.dll",$folder,$core,$refs,"profiles/wind.$target.json")
         $profile = Get-Content "profiles/$target.json" -Raw | ConvertFrom-Json -AsHashtable
