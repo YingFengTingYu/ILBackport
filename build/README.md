@@ -13,7 +13,7 @@ Run `dotnet new classlib -n Scores -f net10.0`. Add the following inside the `Pr
   <ILBackportTarget>net35</ILBackportTarget>
 </PropertyGroup>
 <ItemGroup>
-  <PackageReference Include="ILBackport.Build" Version="0.1.0-preview.10" PrivateAssets="all" />
+  <PackageReference Include="ILBackport.Build" Version="0.1.0-preview.11" PrivateAssets="all" />
 </ItemGroup>
 ```
 
@@ -43,6 +43,10 @@ This preview preserves supported pointer and stack allocation instructions by de
 The native runtime represents external storage with a pointer and an element count. Array slices keep their managed owner and offset. Existing `fixed` blocks pin the array when needed. The caller must keep native allocations alive. A raw pointer obtained from a managed reference without a pin remains unsafe. Static managed function pointers with supported scalar or pointer signatures are allowed on unsafe net35. Native imports and unmanaged stdcall still require a separate desktop interop profile. Windows Phone and explicit managed address conversions always require safe mode.
 
 ## Dependencies and diagnostics
+
+For strict unsafe net35 ports, `"LowerSpanReturns": true` changes the binary interface of supported inline array methods. For example, `Span<int> Edit()` becomes `ref int Edit(out int viewLength)`. A read-only view returns `ref readonly int`. Convert the producer first. List it in the consumer's `References` and supply its converted DLL. Enable the option in each library that forwards a returned view. See `SpanReturns` in the report for changed signatures.
+
+The converter accepts checked indexing, lengths, empty checks, simple slices and selected direct returns from stable storage. The CLR tracks the interior reference if the containing object moves. The option excludes arbitrary span parameters, unknown callees and views escaping a local stack frame. A directly compiled desktop consumer must use the new signature and respect the returned length.
 
 Use `"PublicApiRoots": true` for strict library conversion when you want to select public and protected APIs and their dependencies. Add private reflection entry points to `MethodRoots`. Types in `ExternalTypes` need a matching implementation in the supplied runtime. Check the report for omitted members.
 
