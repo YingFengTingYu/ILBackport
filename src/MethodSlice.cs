@@ -23,6 +23,8 @@ sealed class MethodSlice(ModuleDefinition module, Target target)
         var type = reference as TypeDefinition ?? reference.Resolve() ??
             throw new InvalidDataException("Unresolved local type " + reference);
         if (external.ContainsKey(type) || !types.Add(type)) return;
+        if (type.IsNested && external.ContainsKey(type.DeclaringType))
+            throw new InvalidDataException("Nested type needs an explicit external mapping: " + type.FullName);
         Type(type.DeclaringType);
         Type(type.BaseType);
         Attr(type);
@@ -147,10 +149,10 @@ sealed class MethodSlice(ModuleDefinition module, Target target)
                 throw new InvalidDataException("No matching external type " + name);
             external.Add(from, to);
         }
-        if (profile.MethodRoots.Length == 0)
+        if (!profile.SelectMethods)
         {
             if (profile.EmptyArrayFields.Length + profile.StaticContainers.Length > 0)
-                throw new InvalidDataException("Additional method selection options require explicit MethodRoots.");
+                throw new InvalidDataException("Additional method selection options require MethodRoots or PublicApiRoots.");
             // Internal compiler markers participate in modreq identity across
             // assemblies even when no member selection is requested.
             if (external.Count > 0)
@@ -169,7 +171,9 @@ sealed class MethodSlice(ModuleDefinition module, Target target)
         }
         if (module.EntryPoint != null || profile.CompatibleOnly || profile.Include.Length != 0 ||
             profile.Exclude.Length != 0 || profile.OmitMembers.Count != 0 || profile.PointerSubset != null)
-            throw new InvalidDataException("MethodRoots requires a strict library conversion without other selections.");
+            throw new InvalidDataException("Method selection requires a strict library conversion without other selections.");
+        if (profile.PublicApiRoots && profile.StaticContainers.Length != 0)
+            throw new InvalidDataException("PublicApiRoots cannot discard instance APIs with StaticContainers.");
         var all = module.GetTypes().ToArray();
         foreach (var name in profile.StaticContainers)
         {
@@ -209,6 +213,20 @@ sealed class MethodSlice(ModuleDefinition module, Target target)
         Type(module.GetType("<Module>"));
         Attr(module);
         Attr(module.Assembly);
+        if (profile.PublicApiRoots)
+        {
+            // Include even enums and field-only structs. External ABI owners
+            // provide their own nested types, never export local copies.
+            bool Visible(TypeDefinition type) => !external.ContainsKey(type) &&
+                (type.IsPublic || (type.IsNestedPublic || type.IsNestedFamily || type.IsNestedFamilyOrAssembly)
+                    && Visible(type.DeclaringType));
+            foreach (var type in all.Where(Visible))
+            {
+                Type(type);
+                foreach (var m in type.Methods)
+                    if (m.IsPublic || m.IsFamily || m.IsFamilyOrAssembly) Keep(m);
+            }
+        }
         foreach (var root in profile.MethodRoots)
         {
             var matches = all.SelectMany(t => t.Methods).Where(m => m.FullName == root ||
@@ -253,7 +271,8 @@ sealed class MethodSlice(ModuleDefinition module, Target target)
                     t.Events.Remove(e);
             foreach (var m in t.Methods.Where(m => !methods.Contains(m)).ToArray()) t.Methods.Remove(m);
         }
-        Console.WriteLine($"Selected {methods.Count} methods in {types.Count} types for {profile.MethodRoots.Length} roots.");
+        Console.WriteLine($"Selected {methods.Count} methods in {types.Count} types for {profile.MethodRoots.Length} explicit roots" +
+            (profile.PublicApiRoots ? " and the public API." : "."));
         return removed.ToArray();
     }
 }

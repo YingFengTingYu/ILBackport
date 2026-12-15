@@ -112,6 +112,7 @@ public class JsonDom
         try
         {
             if (Environment.Version.Major != int.Parse(args[1])) return 3;
+            MemoryApi.Run();
             Console.WriteLine(JavaScriptEncoder.Default.Encode("a中文<>&+😀"));
             Console.WriteLine(UrlEncoder.Default.Encode("hello #+你好!"));
             Run(args[0], "menu");

@@ -175,7 +175,7 @@ sealed class Compatibility(ModuleDefinition module, Target target, HashSet<TypeR
             AllowUnsafe = target.AllowUnsafe, profile.DesktopInterop, profile.NativeImports, profile.CheckedObjectCasts, profile.RejectAsPlatformUnsupported,
             profile.PrivateReadOnlyContracts, profile.NativeInlineBorrows, profile.ExportInlineArrays,
             profile.SnapshotDictionaries, profile.RoundSingles, profile.NoOptimization, profile.MethodRoots,
-            profile.ExternalTypes, profile.EmptyArrayFields, profile.StaticContainers,
+            profile.PublicApiRoots, profile.ExternalTypes, profile.EmptyArrayFields, profile.StaticContainers,
             profile.PruneIntrinsicHelpers, HardwareGuards = guards,
             Dependencies = edges.ToDictionary(e => e.Key, e => e.Value.Where(v => v != e.Key).Order().ToArray()) }, new JsonSerializerOptions { WriteIndented = true }));
         if (reasons.Count == 0) return true;

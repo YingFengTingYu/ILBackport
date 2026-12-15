@@ -9,15 +9,47 @@ try {
     & ./build-json.ps1 -Output $dest
     foreach ($name in 'System.Text.Json','System.IO.Pipelines') {
         $report = Get-Content "$dest/$name.dll.report.json" -Raw | ConvertFrom-Json -AsHashtable
-        if ($report.Blocked.Count -or $report.OmittedMembers.Count -or $report.MethodRoots.Count) {
+        if ($report.Blocked.Count -or $report.OmittedMembers.Count -or $report.MethodRoots.Count -or $report.PublicApiRoots) {
             throw "Expected an unsliced $name"
         }
     }
+    $report = Get-Content "$dest/System.Memory.dll.report.json" -Raw | ConvertFrom-Json -AsHashtable
+    if (!$report.PublicApiRoots -or $report.Blocked.Count -or $report.MethodRoots.Count -or $report.RejectBodies.Count) {
+        throw 'Expected the public API of System.Memory outside shared runtime types'
+    }
+    Add-Type -Path ./src/bin/Release/net10.0/Mono.Cecil.dll
+    $cache = if ($env:NUGET_PACKAGES) { $env:NUGET_PACKAGES } else { "$env:USERPROFILE/.nuget/packages" }
+    $original = [Mono.Cecil.ModuleDefinition]::ReadModule("$cache/system.memory/4.6.3/lib/net462/System.Memory.dll")
+    $port = [Mono.Cecil.ModuleDefinition]::ReadModule("$dest/System.Memory.dll")
+    function Test-ExportedType($t) {
+        if ($t.IsPublic) { return $true }
+        if (!$t.IsNestedPublic -and !$t.IsNestedFamily -and !$t.IsNestedFamilyOrAssembly) { return $false }
+        return Test-ExportedType $t.DeclaringType
+    }
+    try {
+        $count = 0
+        foreach ($t in $original.GetTypes()) {
+            if (!(Test-ExportedType $t)) { continue }
+            $outType = $port.GetType($t.FullName)
+            if ($t.FullName.Split('/')[0] -in $report.ExternalTypes) {
+                if ($outType) { throw "Duplicate memory type $t" }
+                continue
+            }
+            if (!$outType) { throw "Lost public type $t" }
+            $members = @($outType.Methods | Where-Object { $_.IsPublic -or $_.IsFamily -or $_.IsFamilyOrAssembly } | ForEach-Object FullName)
+            foreach ($method in $t.Methods) {
+                if (!$method.IsPublic -and !$method.IsFamily -and !$method.IsFamilyOrAssembly) { continue }
+                if ($method.FullName -cnotin $members) { throw "Lost public method $method" }
+                $count++
+            }
+        }
+        "PASS System.Memory public and protected signatures $count"
+    } finally { $original.Dispose(); $port.Dispose() }
     $modern = (Get-ChildItem "$env:ProgramFiles/dotnet/packs/Microsoft.NETCore.App.Ref/10.*/ref/net10.0" -Directory | Select-Object -Last 1).FullName
     $csc = "$env:ProgramFiles/dotnet/sdk/$(dotnet --version)/Roslyn/bincore/csc.dll"
     $flags = @($csc,'/nologo','/nostdlib','/noconfig','/optimize+','/unsafe-')
     $refs = @(Get-ChildItem "$modern/*.dll" | ForEach-Object { "/r:$($_.FullName)" })
-    dotnet @flags @refs "/out:$root/JsonDom.exe" tests/native/JsonDom.cs
+    dotnet @flags @refs /unsafe+ "/out:$root/JsonDom.exe" tests/native/JsonDom.cs tests/native/MemoryApi.cs
     if ($LASTEXITCODE) { throw 'compile' }
     '{"runtimeOptions":{"tfm":"net10.0","framework":{"name":"Microsoft.NETCore.App","version":"10.0.0"}}}' | Set-Content "$root/JsonDom.runtimeconfig.json"
     dotnet "$root/JsonDom.exe" $Assets 10 > "$root/reference.txt"

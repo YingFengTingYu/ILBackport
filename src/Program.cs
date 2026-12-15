@@ -127,8 +127,8 @@ var guards = new HardwareGuards();
 try
 {
     guards.Apply(module, profile);
-    // The dependency closure starts at the explicitly selected bodies.
-    if (profile.MethodRoots.Length > 0) MemberSelection.RejectBodies(module, target, profile);
+    // Apply explicit rejections before walking the selected API closure.
+    if (profile.SelectMethods) MemberSelection.RejectBodies(module, target, profile);
     unselected = new MethodSlice(module, target).Apply(profile);
 }
 catch (InvalidDataException error) { Console.Error.WriteLine(error.Message); return 1; }
@@ -148,7 +148,7 @@ void Filter(ICustomAttributeProvider provider)
             !standard && a.AttributeType.Name == "IsByRefLikeAttribute")
             provider.CustomAttributes.Remove(a);
 }
-if (profile.MethodRoots.Length == 0) MemberSelection.RejectBodies(module, target, profile);
+if (!profile.SelectMethods) MemberSelection.RejectBodies(module, target, profile);
 var privateForwarders = new List<string>();
 Dictionary<TypeDefinition, string> unsupported;
 try

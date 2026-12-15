@@ -41,7 +41,7 @@ namespace System
     }
     internal sealed class StringStorage : ISpanStorage
     {
-        readonly string text;
+        internal readonly string text;
         internal StringStorage(string text) { this.text = text; }
         public unsafe ref U At<U>(int offset)
         {
@@ -56,6 +56,7 @@ namespace System
         readonly int start;
         readonly T* pointer;
         public int Length { get; }
+        internal string Text => (owner as StringStorage)?.text;
         internal bool IsArray => owner is T[] || (owner == null && pointer == null && Length == 0);
         internal ArraySegment<T> Data => owner is T[] a ? new ArraySegment<T>(a, start, Length) :
             IsArray ? default : throw new InvalidOperationException("An array-backed span is required.");
@@ -183,6 +184,13 @@ namespace ILBackport
 {
     public static unsafe class NativeBytes
     {
+        // Roslyn uses OffsetToStringData against CLR 2 references. Return an
+        // interior byref so the caller's pinned local establishes the lifetime.
+        public static ref readonly char StringReference(string text)
+        {
+            if (text == null) throw new System.NullReferenceException();
+            fixed (char* p = text) return ref *p;
+        }
         internal static void Move(void* source, void* destination, long bytes)
         {
             var s = (byte*)source;

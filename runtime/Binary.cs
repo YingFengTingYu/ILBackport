@@ -138,12 +138,115 @@ namespace System.Buffers.Binary
         }
         public static UInt64 ReadUInt64LittleEndian(ReadOnlySpan<byte> bytes) => (UInt64)Read(bytes, 8, false);
         public static void WriteUInt64LittleEndian(Span<byte> bytes, UInt64 value) => Write(bytes, (ulong)value, 8, false);
-        public static bool TryWriteUInt64LittleEndian(Span<byte> bytes, UInt64 value)
+        public static byte ReverseEndianness(byte value) => value;
+        public static sbyte ReverseEndianness(sbyte value) => value;
+        static bool TryWrite(Span<byte> bytes, ulong value, int width, bool big)
         {
-            if (bytes.Length < 8) return false;
-            WriteUInt64LittleEndian(bytes, value);
+            if (bytes.Length < width) return false;
+            Write(bytes, value, width, big);
             return true;
         }
+        static bool TryRead(ReadOnlySpan<byte> bytes, int width, bool big, out ulong value)
+        {
+            value = bytes.Length < width ? 0 : Read(bytes, width, big);
+            return bytes.Length >= width;
+        }
+        public static bool TryReadInt16BigEndian(ReadOnlySpan<byte> bytes, out Int16 value)
+        {
+            bool ok = TryRead(bytes, 2, true, out ulong bits);
+            value = unchecked((Int16)bits);
+            return ok;
+        }
+        public static bool TryWriteInt16BigEndian(Span<byte> bytes, Int16 value) =>
+            TryWrite(bytes, unchecked((ulong)value), 2, true);
+        public static bool TryReadInt16LittleEndian(ReadOnlySpan<byte> bytes, out Int16 value)
+        {
+            bool ok = TryRead(bytes, 2, false, out ulong bits);
+            value = unchecked((Int16)bits);
+            return ok;
+        }
+        public static bool TryWriteInt16LittleEndian(Span<byte> bytes, Int16 value) =>
+            TryWrite(bytes, unchecked((ulong)value), 2, false);
+        public static bool TryReadUInt16BigEndian(ReadOnlySpan<byte> bytes, out UInt16 value)
+        {
+            bool ok = TryRead(bytes, 2, true, out ulong bits);
+            value = unchecked((UInt16)bits);
+            return ok;
+        }
+        public static bool TryWriteUInt16BigEndian(Span<byte> bytes, UInt16 value) =>
+            TryWrite(bytes, unchecked((ulong)value), 2, true);
+        public static bool TryReadUInt16LittleEndian(ReadOnlySpan<byte> bytes, out UInt16 value)
+        {
+            bool ok = TryRead(bytes, 2, false, out ulong bits);
+            value = unchecked((UInt16)bits);
+            return ok;
+        }
+        public static bool TryWriteUInt16LittleEndian(Span<byte> bytes, UInt16 value) =>
+            TryWrite(bytes, unchecked((ulong)value), 2, false);
+        public static bool TryReadInt32BigEndian(ReadOnlySpan<byte> bytes, out Int32 value)
+        {
+            bool ok = TryRead(bytes, 4, true, out ulong bits);
+            value = unchecked((Int32)bits);
+            return ok;
+        }
+        public static bool TryWriteInt32BigEndian(Span<byte> bytes, Int32 value) =>
+            TryWrite(bytes, unchecked((ulong)value), 4, true);
+        public static bool TryReadInt32LittleEndian(ReadOnlySpan<byte> bytes, out Int32 value)
+        {
+            bool ok = TryRead(bytes, 4, false, out ulong bits);
+            value = unchecked((Int32)bits);
+            return ok;
+        }
+        public static bool TryWriteInt32LittleEndian(Span<byte> bytes, Int32 value) =>
+            TryWrite(bytes, unchecked((ulong)value), 4, false);
+        public static bool TryReadUInt32BigEndian(ReadOnlySpan<byte> bytes, out UInt32 value)
+        {
+            bool ok = TryRead(bytes, 4, true, out ulong bits);
+            value = unchecked((UInt32)bits);
+            return ok;
+        }
+        public static bool TryWriteUInt32BigEndian(Span<byte> bytes, UInt32 value) =>
+            TryWrite(bytes, unchecked((ulong)value), 4, true);
+        public static bool TryReadUInt32LittleEndian(ReadOnlySpan<byte> bytes, out UInt32 value)
+        {
+            bool ok = TryRead(bytes, 4, false, out ulong bits);
+            value = unchecked((UInt32)bits);
+            return ok;
+        }
+        public static bool TryWriteUInt32LittleEndian(Span<byte> bytes, UInt32 value) =>
+            TryWrite(bytes, unchecked((ulong)value), 4, false);
+        public static bool TryReadInt64BigEndian(ReadOnlySpan<byte> bytes, out Int64 value)
+        {
+            bool ok = TryRead(bytes, 8, true, out ulong bits);
+            value = unchecked((Int64)bits);
+            return ok;
+        }
+        public static bool TryWriteInt64BigEndian(Span<byte> bytes, Int64 value) =>
+            TryWrite(bytes, unchecked((ulong)value), 8, true);
+        public static bool TryReadInt64LittleEndian(ReadOnlySpan<byte> bytes, out Int64 value)
+        {
+            bool ok = TryRead(bytes, 8, false, out ulong bits);
+            value = unchecked((Int64)bits);
+            return ok;
+        }
+        public static bool TryWriteInt64LittleEndian(Span<byte> bytes, Int64 value) =>
+            TryWrite(bytes, unchecked((ulong)value), 8, false);
+        public static bool TryReadUInt64BigEndian(ReadOnlySpan<byte> bytes, out UInt64 value)
+        {
+            bool ok = TryRead(bytes, 8, true, out ulong bits);
+            value = unchecked((UInt64)bits);
+            return ok;
+        }
+        public static bool TryWriteUInt64BigEndian(Span<byte> bytes, UInt64 value) =>
+            TryWrite(bytes, unchecked((ulong)value), 8, true);
+        public static bool TryReadUInt64LittleEndian(ReadOnlySpan<byte> bytes, out UInt64 value)
+        {
+            bool ok = TryRead(bytes, 8, false, out ulong bits);
+            value = unchecked((UInt64)bits);
+            return ok;
+        }
+        public static bool TryWriteUInt64LittleEndian(Span<byte> bytes, UInt64 value) =>
+            TryWrite(bytes, unchecked((ulong)value), 8, false);
         public static UInt64 ReadUInt64BigEndian(ReadOnlySpan<byte> bytes) => (UInt64)Read(bytes, 8, true);
         public static void WriteUInt64BigEndian(Span<byte> bytes, UInt64 value) => Write(bytes, (ulong)value, 8, true);
 #if NATIVE_SPANS

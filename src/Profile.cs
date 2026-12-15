@@ -49,6 +49,8 @@ sealed record Profile
     public string Target { get; init; } = "net35";
     public string[] Include { get; init; } = [];
     public string[] MethodRoots { get; init; } = [];
+    public bool PublicApiRoots { get; init; }
+    [JsonIgnore] public bool SelectMethods => PublicApiRoots || MethodRoots.Length != 0;
     public string[] StaticContainers { get; init; } = [];
     public string[] ExternalTypes { get; init; } = [];
     public string[] EmptyArrayFields { get; init; } = [];

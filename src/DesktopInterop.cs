@@ -109,6 +109,17 @@ sealed partial class Rewriter
         bool commit = false;
         foreach (var i in owner.Body.Instructions.ToArray())
         {
+            if (i.OpCode.Code is Code.Call or Code.Callvirt &&
+                i.Operand is MethodReference { HasThis: true, HasGenericParameters: false,
+                    FullName: "System.Char& modreq(System.Runtime.InteropServices.InAttribute) System.String::GetPinnableReference()" } &&
+                i.Previous?.OpCode.OpCodeType != OpCodeType.Prefix &&
+                library.Module.GetType("ILBackport.NativeBytes") is { } native)
+            {
+                i.OpCode = OpCodes.Call;
+                i.Operand = module.ImportReference(native.Methods.Single(m => m.Name == "StringReference"));
+                changed++;
+                continue;
+            }
             if (i.OpCode.Code is not (Code.Call or Code.Newobj) || i.Operand is not MethodReference call) continue;
             if (i.OpCode == OpCodes.Call && !call.HasThis && !call.HasGenericParameters &&
                 i.Previous?.OpCode.OpCodeType != OpCodeType.Prefix &&

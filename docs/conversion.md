@@ -115,11 +115,12 @@ pwsh ./build-json.ps1 -Output ./out/json-example
 
 输出包含 `Legacy.dll`、`System.Memory`、`System.Text.Encodings.Web`、`Microsoft.Bcl.AsyncInterfaces`、`System.IO.Pipelines` 和 `System.Text.Json`。把它们放在同一目录，在调用方的 `References` 中列出依赖的程序集名。选择同一个 net35 unsafe 配置构建调用方。普通构建包不自动附带这组实验性端口。
 
-[serializer.json](../profiles/json-net35/serializer.json) 和 [pipe.json](../profiles/json-net35/pipe.json) 保留对应 net462 程序集的所有方法。跨库 init 属性统一引用运行库的 `IsExternalInit`。System.Memory 仍通过 `MethodRoots` 选取方法。整数文本匹配只接受已验证的固定模式、选项和超时形状。测试覆盖 DOM、源生成元数据、普通对象与列表、异步流和管道往返。其他反射类型、自定义转换器、任意正则表达式和完整管道行为仍需单独验证。
+[serializer.json](../profiles/json-net35/serializer.json) 和 [pipe.json](../profiles/json-net35/pipe.json) 保留对应 net462 程序集的所有方法。跨库 init 属性统一引用运行库的 `IsExternalInit`。[memory.json](../profiles/json-net35/memory.json) 为共享类型指定 `Legacy.dll` 中唯一的实现，其余类型从公开和受保护的 API 自动追踪依赖。字符串切片在桌面原生模式保留字符串对象、起点和长度。测试覆盖字符串固定、跨段序列、DOM、源生成元数据、普通对象与列表、异步流和管道往返。整数文本匹配只接受已验证的固定模式、选项和超时形状。其他反射类型、自定义转换器、任意正则表达式和完整管道行为仍需单独验证。
 
 | 配置项 | 作用和使用条件 |
 | --- | --- |
 | `MethodRoots` | 为严格转换的库列出方法完整签名，或用 `类型::方法名` 选取全部公开重载。静态追踪调用、字段类型、初始化器、虚方法和接口槽。反射访问和源生成入口需显式列出。 |
+| `PublicApiRoots` | 为严格转换的库保留所有对外可见的类型和公开或受保护的方法，含嵌套类型和无方法的结构体。跳过显式外部类型及其嵌套类型。可用 `MethodRoots` 增补反射入口。与 `StaticContainers` 互斥。 |
 | `StaticContainers` | 仅为选定的密封类保留静态存储和方法。遇到需要其实例的调用就报错。 |
 | `ExternalTypes` | 将库内指定类型改绑到目标中的同名定义。需检查布局及两边的调用约定。 |
 | `EmptyArrayFields` | 把只由类型初始化器建立的特定泛型空数组缓存改写为共享空数组。转换器检查写入次数和读取形状。 |

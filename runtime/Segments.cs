@@ -119,11 +119,14 @@ namespace System
         public bool IsEmpty => Length == 0;
         public Memory(T[] a) : this(new Span<T>(a)) { }
         public Memory(T[] a, int start, int count) : this(new Span<T>(a, start, count)) { }
-        Memory(Span<T> view) { data = view; Length = view.Length; }
+        Memory(Span<T> view, int start = 0) { data = view; Length = view.Length; Start = start; }
         internal bool SameStorage(Memory<T> other)
         {
             if (Length != other.Length || !ReferenceEquals(Manager, other.Manager)) return false;
             if (Manager != null) return Start == other.Start;
+#if NATIVE_SPANS
+            if (Text != null || other.Text != null) return ReferenceEquals(Text, other.Text) && Start == other.Start;
+#endif
             return ReferenceEquals(data.Data.Array, other.data.Data.Array) && data.Data.Offset == other.data.Data.Offset;
         }
         internal Memory(Buffers.MemoryManager<T> manager, int start, int count)
@@ -133,13 +136,26 @@ namespace System
             Length = count;
         }
 #if NATIVE_SPANS
+        // Preserve the original string and character index for sequence positions
+        // and pinning. Span storage offsets are in bytes for a string view.
+        internal string Text => data.Text;
+        internal Memory(string text, int start, int count)
+        {
+            if (typeof(T) != typeof(char)) throw new ArgumentException();
+            int size = text == null ? 0 : text.Length;
+            if ((uint)start > (uint)size || (uint)count > (uint)(size - start)) throw new ArgumentOutOfRangeException();
+            data = text == null ? default : new Span<T>(new StringStorage(text), checked(start * sizeof(char)), count);
+            Start = start;
+            Length = count;
+        }
         public unsafe Buffers.MemoryHandle Pin()
         {
             if (Manager != null) return Manager.Pin(Start);
-            var segment = data.Data;
-            if (segment.Array == null) return default;
-            var offset = checked(segment.Offset * SpanElement<T>.Width());
-            var handle = Runtime.InteropServices.GCHandle.Alloc(segment.Array, Runtime.InteropServices.GCHandleType.Pinned);
+            var text = Text;
+            object owner = text != null ? (object)text : data.Data.Array;
+            if (owner == null) return default;
+            var offset = checked((text != null ? Start : data.Data.Offset) * SpanElement<T>.Width());
+            var handle = Runtime.InteropServices.GCHandle.Alloc(owner, Runtime.InteropServices.GCHandleType.Pinned);
             try { return new Buffers.MemoryHandle((byte*)handle.AddrOfPinnedObject() + offset, handle); }
             catch { handle.Free(); throw; }
         }
@@ -152,7 +168,8 @@ namespace System
         public Memory<T> Slice(int start, int count)
         {
             if ((uint)start > (uint)Length || (uint)count > (uint)(Length - start)) throw new ArgumentOutOfRangeException();
-            return Manager == null ? new Memory<T>(data.Slice(start, count)) : new Memory<T>(Manager, Start + start, count);
+            if (Manager != null) return new Memory<T>(Manager, Start + start, count);
+            return new Memory<T>(data.Slice(start, count), Start + start);
         }
         public static implicit operator Memory<T>(T[] a) => new Memory<T>(a);
         public static implicit operator ReadOnlyMemory<T>(Memory<T> m) => new ReadOnlyMemory<T>(m);

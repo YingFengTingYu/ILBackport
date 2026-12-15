@@ -49,9 +49,14 @@ namespace System
         }
         public static Span<T> AsSpan<T>(ArraySegment<T> a) => new Span<T>(a.Array, a.Offset, a.Count);
         public static Memory<T> AsMemory<T>(ArraySegment<T> a) => new Memory<T>(a.Array, a.Offset, a.Count);
-        public static ReadOnlyMemory<char> AsMemory(string text) => new ReadOnlyMemory<char>(text?.ToCharArray());
+        public static ReadOnlyMemory<char> AsMemory(string text) => AsMemory(text, 0, text?.Length ?? 0);
+        public static ReadOnlyMemory<char> AsMemory(string text, int start) => AsMemory(text, start, (text?.Length ?? 0) - start);
         public static ReadOnlyMemory<char> AsMemory(string text, int start, int length) =>
+#if NATIVE_SPANS
+            new Memory<char>(text, start, length);
+#else
             new ReadOnlyMemory<char>(text?.ToCharArray(), start, length);
+#endif
         public static void CopyTo<T>(T[] a, Span<T> b) => new Span<T>(a).CopyTo(b);
         public static bool SequenceEqual<T>(Span<T> a, ReadOnlySpan<T> b) => SequenceEqual((ReadOnlySpan<T>)a, b);
         public static bool StartsWith<T>(Span<T> a, ReadOnlySpan<T> b) => StartsWith((ReadOnlySpan<T>)a, b);

@@ -47,6 +47,13 @@ namespace System.Runtime.InteropServices
             return true;
         }
 #pragma warning restore CS8500
+        public static bool TryGetString(ReadOnlyMemory<char> memory, out string text, out int start, out int length)
+        {
+            text = memory.Data.Text;
+            start = text == null ? 0 : memory.Data.Start;
+            length = text == null ? 0 : memory.Length;
+            return text != null;
+        }
         public static ref T GetReference<T>(Span<T> span) => ref span.GetReference();
         public static ref T GetReference<T>(ReadOnlySpan<T> span) => ref span.View.GetReference();
         public static Span<byte> AsBytes<T>(Span<T> span) where T : struct => span.Cast<byte>();
@@ -57,7 +64,11 @@ namespace System.Runtime.InteropServices
         public static bool TryGetArray<T>(ReadOnlyMemory<T> memory, out ArraySegment<T> segment)
         {
             // Do not expose or extend the lifetime of a revocable manager's array.
-            if (memory.Data.Manager == null)
+            if (memory.Data.Manager == null
+#if NATIVE_SPANS
+                && memory.Data.Text == null
+#endif
+                )
             {
                 segment = memory.Span.Data;
                 if (segment.Array != null) return true;
