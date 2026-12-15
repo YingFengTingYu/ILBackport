@@ -3,6 +3,24 @@ using Mono.Cecil.Cil;
 
 sealed partial class Rewriter
 {
+    static bool SameRefLayout(TypeReference a, TypeReference b)
+    {
+        static int Width(TypeReference t) => t.MetadataType switch
+        {
+            MetadataType.Byte or MetadataType.SByte => 1,
+            MetadataType.Int16 or MetadataType.UInt16 => 2,
+            MetadataType.Int32 or MetadataType.UInt32 => 4,
+            MetadataType.Int64 or MetadataType.UInt64 => 8,
+            _ => 0
+        };
+        if (Width(a) != 0 && Width(a) == Width(b)) return true;
+        // Generic arguments that never occur in the storage cannot change
+        // the GC map or size. Do not erase casts between arbitrary structs.
+        return a is GenericInstanceType left && b is GenericInstanceType right &&
+            left.ElementType is TypeDefinition { IsSequentialLayout: true, IsValueType: true } def &&
+            def == right.ElementType && def.Fields.All(f => f.IsStatic || !f.FieldType.ContainsGenericParameter);
+    }
+
     // Preserve a branch to the call by replacing the instruction in place.
     // Only accept exact generic shapes. Other intrinsics must resolve normally.
     static bool LowerUnsafeIntrinsic(ILProcessor il, Instruction i, GenericInstanceMethod call)
@@ -13,6 +31,20 @@ sealed partial class Rewriter
         var value = call.GenericArguments[0];
         switch (call.Name)
         {
+            case "AddByteOffset" when args is ["!!0&", "System.IntPtr" or "System.UIntPtr"] && result == "!!0&":
+                // Keep the managed pointer on the stack. Converting it to a
+                // native integer before adding would lose GC tracking.
+                i.OpCode = OpCodes.Add;
+                i.Operand = null;
+                return true;
+            case "Add" when args is ["!!0&", "System.Int32" or "System.IntPtr" or "System.UIntPtr"] && result == "!!0&":
+                i.OpCode = OpCodes.Conv_I;
+                i.Operand = null;
+                il.InsertAfter(i, Instruction.Create(OpCodes.Add));
+                il.InsertAfter(i, Instruction.Create(OpCodes.Mul));
+                il.InsertAfter(i, Instruction.Create(OpCodes.Conv_I));
+                il.InsertAfter(i, Instruction.Create(OpCodes.Sizeof, value));
+                return true;
             case "AsRef" when args is ["!!0&"] && result == "!!0&" && def.GenericParameters.Count == 1:
                 // The in/ref distinction on this overload has no stack effect.
                 // Do not treat AsRef(void*) or cross-type As<T,U> this way.
@@ -55,6 +87,17 @@ sealed partial class Rewriter
         foreach (var i in owner.Body.Instructions.ToArray())
         {
             if (i.OpCode.Code is not (Code.Call or Code.Newobj) || i.Operand is not MethodReference call) continue;
+            if (i.OpCode == OpCodes.Call && call is GenericInstanceMethod { Name: "As", HasThis: false } cast &&
+                cast.DeclaringType.FullName == "System.Runtime.CompilerServices.Unsafe" &&
+                cast.GenericArguments.Count == 2 && cast.Parameters is [{ ParameterType.FullName: "!!0&" }] &&
+                cast.ReturnType.FullName == "!!1&" && i.Previous?.OpCode.OpCodeType != OpCodeType.Prefix &&
+                SameRefLayout(cast.GenericArguments[0], cast.GenericArguments[1]))
+            {
+                i.OpCode = OpCodes.Nop;
+                i.Operand = null;
+                changed++;
+                continue;
+            }
             if (i.OpCode == OpCodes.Call && call is GenericInstanceMethod intrinsic &&
                 intrinsic.DeclaringType.FullName == "System.Runtime.CompilerServices.Unsafe" &&
                 intrinsic.GenericArguments.Count == 1 && !intrinsic.HasThis &&

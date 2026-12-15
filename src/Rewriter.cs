@@ -77,6 +77,17 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
                 Changes++;
                 continue;
             }
+            if (profile.Target == "net35" && ins.OpCode == OpCodes.Newobj && method.Name == ".ctor" &&
+                !method.HasParameters && method.DeclaringType is GenericInstanceType box &&
+                box.ElementType.FullName == "System.Runtime.CompilerServices.StrongBox`1")
+            {
+                var factory = new GenericInstanceMethod(module.ImportReference(library.Methods.Single(m => m.Name == "NewStrongBox")));
+                factory.GenericArguments.Add(box.GenericArguments[0]);
+                ins.OpCode = OpCodes.Call;
+                ins.Operand = factory;
+                Changes++;
+                continue;
+            }
             // A single-element readonly params temporary consumed immediately.
             if (ins.OpCode == OpCodes.Newobj && method.DeclaringType is GenericInstanceType single &&
                 single.ElementType.FullName == "System.ReadOnlySpan`1" && method.Parameters.Count == 1 &&
@@ -259,6 +270,8 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
                 ("System.Threading.Tasks.ValueTask", "get_CompletedTask") when profile.Standard => "get_CompletedValueTask",
                 ("System.Threading.Tasks.Task", "get_IsCompletedSuccessfully") when profile.Target == "netstandard2.0" => "CompletedSuccessfully",
                 ("System.IO.Stream", "WriteAsync") when profile.Target == "netstandard2.0" => "WriteBufferAsync",
+                ("System.IO.Stream", "WriteAsync" or "ReadAsync" or "CopyToAsync" or "FlushAsync") when !profile.Standard =>
+                    ins.OpCode == OpCodes.Call ? "Base" + name : name,
                 ("System.MemoryExtensions", "SequenceEqual") when profile.Standard && def.Parameters.Count == 3 => "EqualWithComparer",
                 ("System.Collections.Generic.CollectionExtensions", "AddRange") when profile.Target == "netstandard2.1" => name,
                 ("System.OperationCanceledException", "get_CancellationToken") when !profile.Standard => "GetCancellationToken",
@@ -313,6 +326,9 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
                 ("System.TimeSpan", "get_TotalSeconds") => "TotalSeconds",
                 ("System.Xml.Linq.XElement", "Load") => name,
                 ("System.Type", "op_Equality") => "TypeEquals",
+                ("System.Type", "op_Inequality") when profile.Target == "net35" => "TypeNotEquals",
+                ("System.IntPtr", "op_Addition") when profile.Target == "net35" => "AddBytes",
+                ("System.IntPtr", "op_Subtraction") when profile.Target == "net35" => "SubtractBytes",
                 _ => null
             };
             if (type == "System.Runtime.CompilerServices.RuntimeHelpers" && name == "EnsureSufficientExecutionStack" &&

@@ -133,6 +133,13 @@ static class MemberSelection
                 continue;
             string? contract = method.Name switch
             {
+                "ReadAsync" or "WriteAsync" or "CopyToAsync" or "FlushAsync" when !profile.Standard &&
+                    !(profile.OmitMembers.TryGetValue(type.FullName, out var omitted) &&
+                      (omitted.Contains(method.Name) || omitted.Contains(method.FullName))) =>
+                    target.Assemblies["Legacy"].MainModule.Types.FirstOrDefault(t =>
+                        t.IsInterface && t.Namespace == "ILBackport" && t.Name.StartsWith("IStream", StringComparison.Ordinal) &&
+                        t.Methods.Any(m => m.Name == method.Name && m.ReturnType.FullName == method.ReturnType.FullName &&
+                            m.Parameters.Select(p => p.ParameterType.FullName).SequenceEqual(method.Parameters.Select(p => p.ParameterType.FullName))))?.FullName,
                 "Read" when method.ReturnType.MetadataType == MetadataType.Int32 &&
                     method.Parameters is [{ ParameterType.FullName: "System.Span`1<System.Byte>" }] => "ILBackport.ISpanReader",
                 "Write" when method.ReturnType.MetadataType == MetadataType.Void &&

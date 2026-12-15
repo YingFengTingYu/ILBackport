@@ -106,6 +106,12 @@ namespace System.Buffers.Binary
         }
         public static UInt64 ReadUInt64LittleEndian(ReadOnlySpan<byte> bytes) => (UInt64)Read(bytes, 8, false);
         public static void WriteUInt64LittleEndian(Span<byte> bytes, UInt64 value) => Write(bytes, (ulong)value, 8, false);
+        public static bool TryWriteUInt64LittleEndian(Span<byte> bytes, UInt64 value)
+        {
+            if (bytes.Length < 8) return false;
+            WriteUInt64LittleEndian(bytes, value);
+            return true;
+        }
         public static UInt64 ReadUInt64BigEndian(ReadOnlySpan<byte> bytes) => (UInt64)Read(bytes, 8, true);
         public static void WriteUInt64BigEndian(Span<byte> bytes, UInt64 value) => Write(bytes, (ulong)value, 8, true);
         public static UInt64 ReverseEndianness(UInt64 value)

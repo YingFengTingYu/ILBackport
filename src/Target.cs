@@ -46,11 +46,14 @@ sealed class Target(Profile? profile = null) : IAssemblyResolver
     {
         foreach (var a in module.AssemblyReferences) Resolve(a);
         foreach (var t in module.GetTypeReferences())
-            if (t.Resolve() == null) yield return "Unresolved type: " + t.FullName;
+            if (t.Resolve() == null) yield return "Unresolved type: " + t.FullName + " in " + t.Scope;
         foreach (var r in module.GetMemberReferences())
         {
             if (r.DeclaringType.IsArray && r.Name is "Get" or "Set" or ".ctor" or "Address") continue;
-            if (r.Resolve() == null) yield return "Unresolved member: " + r.FullName;
+            var resolved = r.Resolve();
+            if (resolved == null || r.Name is ".ctor" or ".cctor" &&
+                resolved.DeclaringType != r.DeclaringType.GetElementType().Resolve())
+                yield return "Unresolved member: " + r.FullName;
         }
         foreach (var type in module.GetTypes())
         {

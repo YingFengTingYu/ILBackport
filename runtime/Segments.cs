@@ -172,7 +172,7 @@ namespace System
         public void CopyTo(Memory<T> target) => Data.CopyTo(target);
         public T[] ToArray() => Data.ToArray();
     }
-    public static class MemoryExtensions
+    public static partial class MemoryExtensions
     {
         public static void Sort<T>(Span<T> values)
         {

@@ -24,6 +24,23 @@ namespace System.Runtime.InteropServices
     public static class MemoryMarshal
     {
 #if NATIVE_SPANS
+#pragma warning disable CS8500 // Width rejects managed references before taking the address.
+        public static unsafe T Read<T>(ReadOnlySpan<byte> source) where T : struct
+        {
+            int width = SpanElement<T>.Width();
+            if (source.Length < width) throw new ArgumentOutOfRangeException(nameof(source));
+            T value = default;
+            source.Slice(0, width).CopyTo(new Span<byte>(&value, width));
+            return value;
+        }
+        public static unsafe void Write<T>(Span<byte> destination, ref T value) where T : struct
+        {
+            int width = SpanElement<T>.Width();
+            if (destination.Length < width) throw new ArgumentOutOfRangeException(nameof(destination));
+            T copy = value;
+            new ReadOnlySpan<byte>(&copy, width).CopyTo(destination);
+        }
+#pragma warning restore CS8500
         public static ref T GetReference<T>(Span<T> span) => ref span.GetReference();
         public static ref T GetReference<T>(ReadOnlySpan<T> span) => ref span.View.GetReference();
         public static Span<byte> AsBytes<T>(Span<T> span) where T : struct => span.Cast<byte>();

@@ -104,11 +104,85 @@ public static class Backfills
         Check(ValueTask.FromCanceled<int>(token).AsTask().IsCanceled && ValueTask.FromCanceled(token).AsTask().IsCanceled, "value task");
     }
 
+    sealed class SourceStream : Stream
+    {
+        public bool Dispatched;
+        readonly byte[] data = new byte[] { 1, 2, 3, 4, 5 };
+        int position;
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => data.Length;
+        public override long Position { get => position; set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override void SetLength(long length) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void Write(byte[] b, int offset, int count) => throw new NotSupportedException();
+        public override int Read(byte[] b, int offset, int count)
+        {
+            int n = Math.Min(count, data.Length - position);
+            Array.Copy(data, position, b, offset, n);
+            position += n;
+            return n;
+        }
+        public override Task CopyToAsync(Stream destination, int size, CancellationToken token)
+        {
+            Dispatched = true;
+            return base.CopyToAsync(destination, size, token);
+        }
+    }
+
+    static async ValueTask WriteValue(Stream stream)
+    {
+        await Task.Yield();
+        await stream.WriteAsync(new ReadOnlyMemory<byte>(new byte[] { 0, 6, 7 }, 1, 2), default).ConfigureAwait(false);
+    }
+
+    static async ValueTask<int> AsyncStreams()
+    {
+        var source = new SourceStream();
+        Stream input = source;
+        var result = new MemoryStream();
+        await input.CopyToAsync(result, 2, default).ConfigureAwait(false);
+        Check(source.Dispatched, "copy override");
+        await WriteValue(result).ConfigureAwait(false);
+        Check(Convert.ToHexString(result.ToArray()) == "01020304050607", "async bytes");
+        Stream read = new SourceStream();
+        byte[] buffer = new byte[8];
+        int n = await read.ReadAsync(new Memory<byte>(buffer, 1, 4), default).ConfigureAwait(false);
+        Check(buffer[0] == 0 && buffer[1] == 1 && buffer[4] == 4, "async read");
+        Check(read.CopyToAsync(result, 2, new CancellationToken(true)).IsCanceled, "cancel copy");
+        return n;
+    }
+
+#if NATIVE
+    static void Native()
+    {
+        var box = new StrongBox<int>();
+        Check(box.Value == 0, "default StrongBox");
+        int[] data = { 7, 8, 9 };
+        ref int second = ref Unsafe.Add(ref data[0], 1);
+        ref uint bits = ref Unsafe.As<int,uint>(ref second);
+        GC.Collect();
+        bits = uint.MaxValue;
+        Check(data[1] == -1 && data[0] == 7 && data[2] == 9, "byref arithmetic");
+        var left = new Vector<float>(2f);
+        var right = new Vector<float>(3f);
+        Check((left * right + right)[0] == 9f, "float vector");
+        var mask = Vector.LessThan(new Vector<byte>(2), new Vector<byte>(3));
+        Check(Vector.AsVectorUInt64(mask)[0] == ulong.MaxValue, "byte mask");
+    }
+#endif
+
     public static int Main()
     {
         try
         {
             Hash(); Values(); Views(); Tasks();
+            Check(AsyncStreams().AsTask().Result == 4, "async value");
+#if NATIVE
+            Native();
+#endif
             Console.WriteLine("PASS CLR {0} {1} bit, SHA256, values, views, tasks", Environment.Version, 8 * IntPtr.Size);
             return 0;
         }

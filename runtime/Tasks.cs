@@ -204,6 +204,7 @@ namespace System.Threading.Tasks
         public Task AsTask() => task ?? Task.CompletedTask;
         public bool IsCompleted => task == null || task.IsCompleted;
         public ValueTaskAwaiter GetAwaiter() => new ValueTaskAwaiter(this);
+        public ConfiguredValueTaskAwaitable ConfigureAwait(bool capture) => new ConfiguredValueTaskAwaitable(this, capture);
     }
     public struct ValueTask<T>
     {
@@ -215,6 +216,7 @@ namespace System.Threading.Tasks
         public bool IsCompleted => task == null || task.IsCompleted;
         public Task<T> AsTask() => task ?? Task.FromResult(value);
         public ValueTaskAwaiter<T> GetAwaiter() => new ValueTaskAwaiter<T>(this);
+        public ConfiguredValueTaskAwaitable<T> ConfigureAwait(bool capture) => new ConfiguredValueTaskAwaitable<T>(this, capture);
     }
     public static class TaskExtensions
     {
