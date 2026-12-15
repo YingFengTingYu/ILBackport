@@ -193,6 +193,20 @@ public class JsonTitle
             CheckStorage(args[0]);
             CheckTimer();
             var client = Assembly.Load("Flipside.Client");
+            Console.WriteLine("Flipside.Client loaded {0} types", client.GetTypes().Length);
+            var app = client.GetType("Flipside.Client.FlipsideApp", true);
+            if (app.BaseType.FullName != "WindEngine.App.Application") throw new Exception("expected application");
+            if (Environment.Version.Major == 2)
+            {
+                var network = Assembly.Load("Flipside.Network").GetType("Flipside.Network.LockstepClient", true);
+                try
+                {
+                    network.GetMethod("Connect").Invoke(null, new object[] { null, null, null });
+                    throw new Exception("offline connection returned");
+                }
+                catch (TargetInvocationException e) when (e.InnerException is PlatformNotSupportedException)
+                { Console.WriteLine("PASS explicit offline boundary"); }
+            }
             var contextType = client.GetType("Flipside.Client.TitleFrameJson", true);
             var context = contextType.GetProperty("Default").GetValue(null, null);
             var info = (JsonTypeInfo<TitleRaceFrame>)contextType.GetProperty("TitleRaceFrame").GetValue(context, null);

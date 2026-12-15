@@ -1,0 +1,44 @@
+{
+  "Target": "net35",
+  "CompatibleOnly": false,
+  "DropResources": false,
+  "Types": {
+    "System.Collections.Generic.IReadOnlyList`1": "System.Collections.Generic.IList`1",
+    "System.Collections.Generic.IReadOnlyCollection`1": "System.Collections.Generic.ICollection`1",
+    "System.Collections.Generic.IReadOnlyDictionary`2": "System.Collections.Generic.IDictionary`2"
+  },
+  "MethodRoots": [
+    "Flipside.Network.LockstepClient Flipside.Network.LockstepClient::Connect(System.Uri,System.String,System.Nullable`1<Flipside.Network.RaceSetup>)",
+    "Flipside.Network.LockstepErrorCode Flipside.Network.LockstepClient::get_ErrorCode()",
+    "Flipside.Network.LockstepErrorCode Flipside.Network.RaceSetup::get_ValidationError()",
+    "Flipside.Network.LockstepState Flipside.Network.LockstepClient::get_State()",
+    "Flipside.Network.RaceSetup Flipside.Network.LockstepClient::get_Setup()",
+    "Flipside.Network.RoomScore Flipside.Network.LockstepClient::get_Score()",
+    "System.Boolean Flipside.Network.LockstepClient::get_RematchRequested()",
+    "System.Boolean Flipside.Network.LockstepClient::IsValidRoom(System.String)",
+    "System.Boolean Flipside.Network.LockstepClient::TryReadFrame(Flipside.Network.ConfirmedFrame&)",
+    "System.Boolean Flipside.Network.LockstepClient::TrySendChecksum(System.Int32,System.UInt32)",
+    "System.Boolean Flipside.Network.LockstepClient::TrySendInput(System.Byte)",
+    "System.Boolean Flipside.Network.LockstepClient::TrySendReady()",
+    "System.Boolean Flipside.Network.LockstepClient::TrySendRematch()",
+    "System.Boolean Flipside.Network.LockstepClient::TrySendResult(System.Int32,System.UInt32,System.Int32)",
+    "System.Byte Flipside.Network.ConfirmedFrame::get_PlayerOneInput()",
+    "System.Byte Flipside.Network.ConfirmedFrame::get_PlayerTwoInput()",
+    "System.Byte Flipside.Network.RaceSetup::get_Laps()",
+    "System.Byte Flipside.Network.RaceSetup::get_Track()",
+    "System.Int32 Flipside.Network.ConfirmedFrame::get_Tick()",
+    "System.Int32 Flipside.Network.LockstepClient::get_ErrorTick()",
+    "System.Int32 Flipside.Network.LockstepClient::get_LocalSeat()",
+    "System.Int32 Flipside.Network.RoomScore::get_PlayerOneWins()",
+    "System.Int32 Flipside.Network.RoomScore::get_PlayerTwoWins()",
+    "System.UInt32 Flipside.Network.RaceSetup::get_Seed()",
+    "System.Void Flipside.Network.LockstepClient::Dispose()",
+    "System.Void Flipside.Network.RaceSetup::.ctor(System.UInt32,System.Byte,System.Byte)"
+  ],
+  "RejectBodies": {
+    "Flipside.Network.LockstepClient": [
+      "Connect"
+    ]
+  },
+  "RejectAsPlatformUnsupported": true
+}
