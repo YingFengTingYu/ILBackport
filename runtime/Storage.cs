@@ -41,6 +41,28 @@ namespace System.Buffers
         }
     }
 }
+#if !NATIVE_SPANS
+namespace ILBackport
+{
+    public static partial class Library
+    {
+        // All logical elements are initialized at the use site. Keep the rental
+        // private to one method invocation, even when the initializer is in a loop.
+        public static void RentInline<T>(ref T[] slot, int length)
+        {
+            if (slot == null) slot = BuffersForInline<T>.Pool.Rent(length);
+        }
+        public static void ReturnInline<T>(T[] slot)
+        {
+            if (slot != null) BuffersForInline<T>.Pool.Return(slot, true);
+        }
+        static class BuffersForInline<T>
+        {
+            internal static readonly System.Buffers.ArrayPool<T> Pool = new System.Buffers.ArrayPool<T>();
+        }
+    }
+}
+#endif
 namespace System.Collections.ObjectModel
 {
     public sealed class ReadOnlyDictionary<K,V> : IDictionary<K,V>

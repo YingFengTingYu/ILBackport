@@ -137,7 +137,7 @@ var coreName = standard ? "netstandard" : "mscorlib";
 var mscorlib = target.Assemblies[coreName].Name;
 core.Name = mscorlib.Name; core.Version = mscorlib.Version; core.PublicKeyToken = mscorlib.PublicKeyToken;
 MemberSelection.RejectBodies(module, target, profile);
-var unsupported = InlineArrays.Lower(module, profile);
+var unsupported = InlineArrays.Lower(module, profile, target);
 var consumers = new HashSet<MethodDefinition>();
 if (profile.AddressImports.Count != 0)
 {

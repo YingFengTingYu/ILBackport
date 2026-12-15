@@ -3,7 +3,7 @@ using Mono.Cecil.Cil;
 
 // Preserve value-type copy semantics, including copies nested in other structs.
 // An array reference field would incorrectly alias the original after a copy.
-static class InlineArrays
+static partial class InlineArrays
 {
     static FieldDefinition[] Expand(TypeDefinition type, int length)
     {
@@ -303,7 +303,7 @@ static class InlineArrays
         Emit(Instruction.Create(OpCodes.Newobj, ArrayConstructor(output)));
     }
 
-    public static Dictionary<TypeDefinition, string> Lower(ModuleDefinition module, Profile profile)
+    public static Dictionary<TypeDefinition, string> Lower(ModuleDefinition module, Profile profile, Target target)
     {
         var buffers = new Dictionary<TypeDefinition, FieldDefinition[]>();
         var blocked = new Dictionary<TypeDefinition, string>();
@@ -320,6 +320,8 @@ static class InlineArrays
         var details = module.GetType("<PrivateImplementationDetails>");
         if (details == null) return blocked;
         var helpers = details.Methods.Where(m => m.Name.StartsWith("InlineArray", StringComparison.Ordinal)).ToArray();
+        if (!profile.Standard && helpers.Length != 0)
+            LowerLocalViews(module, target, helpers, buffers);
         // Some libraries wrap the compiler intrinsic in an instance method.
         // Inline only an explicitly omitted, exact forwarder. Every caller must
         // then pass the same index/copy checks as a direct inline-array use.
