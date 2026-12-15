@@ -24,6 +24,8 @@ if (args is ["verify", var directory, var framework, .. var assemblies] && assem
     return 0;
 }
 
+bool infer = args is [.., "--infer-managed"];
+if (infer) args = args[..^1];
 string? policy = null;
 if (args is [_, _, _, _, _, var opt] && opt.StartsWith("--allow-unsafe=", StringComparison.Ordinal))
 {
@@ -32,12 +34,12 @@ if (args is [_, _, _, _, _, var opt] && opt.StartsWith("--allow-unsafe=", String
 }
 if (args.Length != 5)
 {
-    Console.Error.WriteLine("ILBackport <input.dll> <output dir> <CLR dir> <refs dir> <net35|wp7|netstandard2.0|netstandard2.1|config.json> [--allow-unsafe=true|false]");
+    Console.Error.WriteLine("ILBackport <input.dll> <output dir> <CLR dir> <refs dir> <net35|wp7|netstandard2.0|netstandard2.1|config.json> [--allow-unsafe=true|false] [--infer-managed]");
     return 2;
 }
 var (file, output, clr, refs) = (args[0], args[1], args[2], args[3]);
 Profile profile;
-try { profile = Profile.Load(args[4]).WithPolicy(policy); }
+try { profile = (Profile.Load(args[4]) with { InferManaged = infer }).WithPolicy(policy); }
 catch (Exception ex) when (ex is InvalidDataException or FormatException)
 { Console.Error.WriteLine(ex.Message); return 1; }
 if (profile.Target is not ("net35" or "wp7" or "netstandard2.0" or "netstandard2.1")) throw new InvalidDataException(profile.Target);
@@ -94,6 +96,11 @@ if (profile.PointerSubset != null)
         pointers.Run(profile.PointerSubset);
         pointerChanges += pointers.Changes;
     }
+    catch (InvalidDataException error) { Console.Error.WriteLine(error.Message); return 1; }
+}
+if (profile.InferManaged)
+{
+    try { profile = ManagedDiscovery.Plan(module, target, profile).WithPolicy(policy); }
     catch (InvalidDataException error) { Console.Error.WriteLine(error.Message); return 1; }
 }
 var types = module.GetTypeReferences().ToList();
@@ -190,8 +197,12 @@ if (profile.AddressImports.Count != 0)
     }
     catch (InvalidDataException error) { Console.Error.WriteLine(error.Message); return 1; }
 }
-var arrayRemoved = ArrayBuffers.Lower(module, target, profile, unsupported, consumers);
-try { privateForwarders.AddRange(ScopedStreams.Lower(module, target, profile, spanReturns)); }
+string[] arrayRemoved;
+try
+{
+    arrayRemoved = ArrayBuffers.Lower(module, target, profile, unsupported, consumers);
+    privateForwarders.AddRange(ScopedStreams.Lower(module, target, ref profile, spanReturns));
+}
 catch (InvalidDataException error) { Console.Error.WriteLine(error.Message); return 1; }
 string[] removed;
 try

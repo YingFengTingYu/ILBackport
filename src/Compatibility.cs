@@ -189,7 +189,7 @@ sealed class Compatibility(ModuleDefinition module, Target target, HashSet<TypeR
             profile.LowerSpanReturns, profile.LowerInlineIndexes, SpanReturns = spanReturns,
             profile.InferNativeInlineBorrows, InlineBorrows = inlineBorrows,
             profile.PruneIntrinsicHelpers, HardwareGuards = guards,
-            profile.ManagedPrimitiveViews, profile.ManagedPackedRecords,
+            profile.InferManaged, profile.ArrayBuffers, profile.CopyCasts, profile.ManagedPrimitiveViews, profile.ManagedPackedRecords,
             profile.ManagedStreamWindows, profile.ManagedScalarSnapshots, profile.RetireAddressHelpers, profile.OpaqueTypeKeys, profile.LowerFixedByteBuffers,
             profile.ManagedScalarRecords, GeneratedScalarRecords = ScalarRecords.Report(module),
             ScalarSpecializations = scalarSpecializations,

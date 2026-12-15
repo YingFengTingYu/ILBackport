@@ -12,6 +12,7 @@ sealed record PointerSubset
 
 sealed record Profile
 {
+    [JsonIgnore] public bool InferManaged { get; init; }
     public bool? AllowUnsafe { get; init; }
     [JsonIgnore] public bool Standard => Target is "netstandard2.0" or "netstandard2.1";
     [JsonIgnore] public bool ManagedAddresses => PointerSubset != null || FixedCalls.Length != 0 ||
@@ -20,6 +21,9 @@ sealed record Profile
     public Profile WithPolicy(string? option)
     {
         var result = option == null ? this : this with { AllowUnsafe = bool.Parse(option) };
+        if (InferManaged && (result.UnsafeEnabled || Standard || CompatibleOnly || PointerSubset != null ||
+            SelectMethods || Include.Length != 0 || Exclude.Length != 0))
+            throw new InvalidDataException("Automatic managed lowering requires a complete, strict, safe net35/wp7 conversion.");
         if (result.UnsafeEnabled && (Target == "wp7" || ManagedAddresses))
             throw new InvalidDataException("WP7 and managed-address profiles require AllowUnsafe=false.");
         if (DesktopInterop && (Target != "net35" || !result.UnsafeEnabled))

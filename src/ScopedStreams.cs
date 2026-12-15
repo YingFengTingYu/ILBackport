@@ -185,10 +185,11 @@ static class ScopedStreams
         }
     }
 
-    public static string[] Lower(ModuleDefinition module, Target target, Profile profile, Dictionary<string,string> spanReturns)
+    public static string[] Lower(ModuleDefinition module, Target target, ref Profile selection, Dictionary<string,string> spanReturns)
     {
+        var profile = selection;
         bool native = target.AllowUnsafe && profile.Target == "net35";
-        if (!native && profile.ManagedStreamWindows.Length == 0 && profile.ManagedScalarSnapshots.Length == 0 &&
+        if (!native && !profile.InferManaged && profile.ManagedStreamWindows.Length == 0 && profile.ManagedScalarSnapshots.Length == 0 &&
             profile.RetireAddressHelpers.Length == 0) return [];
         const string marshal = "System.Runtime.InteropServices.MemoryMarshal";
         const string read = "System.Int32 System.IO.Stream::Read(System.Span`1<System.Byte>)";
@@ -214,6 +215,8 @@ static class ScopedStreams
         var library = target.Assemblies["Legacy"].MainModule.GetType("ILBackport.Library");
         var retained = new HashSet<MethodDefinition>();
         var selected = new HashSet<string>(profile.ManagedStreamWindows.Concat(profile.ManagedScalarSnapshots));
+        var snapshots = profile.ManagedScalarSnapshots.ToHashSet();
+        var windows = profile.ManagedStreamWindows.ToHashSet();
         foreach (var owner in module.GetTypes().SelectMany(t => t.Methods).Where(m => m.HasBody))
         foreach (var i in owner.Body.Instructions.ToArray())
         {
@@ -224,9 +227,10 @@ static class ScopedStreams
                 method.Name is not ("CreateSpan" or "CreateReadOnlySpan"))) continue;
             bool mutable = method.Name == "CreateSpan";
             if (!mutable && i.OpCode.Code == Code.Call && method is GenericInstanceMethod factory &&
-                (native || profile.ManagedScalarSnapshots.Contains(owner.FullName) && selected.Contains(owner.FullName)) &&
+                (native || profile.InferManaged || profile.ManagedScalarSnapshots.Contains(owner.FullName) && selected.Contains(owner.FullName)) &&
                 ProjectScalar(module, owner, i, factory, native ? null : library))
             {
+                if (profile.InferManaged) snapshots.Add(owner.FullName);
                 selected.Remove(owner.FullName);
                 if (forward) wrappers[wrapper!] = true;
                 continue;
@@ -243,8 +247,9 @@ static class ScopedStreams
             }
             if (!native)
             {
-                if (profile.ManagedStreamWindows.Contains(owner.FullName) && selected.Contains(owner.FullName))
+                if (profile.InferManaged || profile.ManagedStreamWindows.Contains(owner.FullName) && selected.Contains(owner.FullName))
                 {
+                    windows.Add(owner.FullName);
                     selected.Remove(owner.FullName);
                     ManagedWindow(module, library, owner, i, mutable);
                     if (forward) wrappers[wrapper!] = true;
@@ -266,6 +271,8 @@ static class ScopedStreams
         }
         var removed = new List<string>();
         if (selected.Count > 0) throw new InvalidDataException("Unproven managed projection: " + string.Join(", ", selected));
+        if (profile.InferManaged)
+            selection = profile with { ManagedStreamWindows = windows.Order().ToArray(), ManagedScalarSnapshots = snapshots.Order().ToArray() };
         RetireAddressHelpers(module, profile, removed);
         foreach (var (method, called) in wrappers)
         {

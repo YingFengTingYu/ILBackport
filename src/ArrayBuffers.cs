@@ -1,7 +1,7 @@
 using Mono.Cecil;
 using Mono.Cecil.Cil;
 
-// Explicit opt-in for a byte MemoryManager owning a private SafeHandle.
+// Explicit or structurally verified byte MemoryManager with a private SafeHandle.
 // Keep the original disposal, lock, notification and generation logic.
 static class ArrayBuffers
 {

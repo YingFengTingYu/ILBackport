@@ -3,6 +3,20 @@ using Mono.Cecil.Cil;
 
 sealed partial class PointerLowering
 {
+    internal MethodDefinition? FindFixedTarget(MethodReference source)
+    {
+        if (source.HasThis || source.HasGenericParameters || source.ReturnType.MetadataType != MetadataType.Void ||
+            source.Parameters.Count == 0 || source.Parameters[0].ParameterType is not PointerType receiver ||
+            !target.Assemblies.TryGetValue(source.DeclaringType.Scope.Name, out var assembly)) return null;
+        var type = assembly.MainModule.GetType(source.DeclaringType.FullName);
+        var parameters = source.Parameters.Select((p, n) => n == 0 ? receiver.ElementType.FullName + "&" :
+            p.ParameterType.IsPointer ? address.FullName : p.ParameterType.FullName).ToArray();
+        var candidates = type?.Methods.Where(t => t.IsStatic && t.IsPublic && t.Name == source.Name &&
+            !t.HasGenericParameters && t.ReturnType.MetadataType == MetadataType.Void &&
+            t.Parameters.Select(p => p.ParameterType.FullName).SequenceEqual(parameters)).ToArray();
+        return candidates is [var callee] ? callee : null;
+    }
+
     // Bridge a Roslyn fixed (&owner.field) site into an independently
     // converted dependency. Only a direct ref receiver, scalar operands,
     // null pointers and one synchronous single-item in/out local are allowed.
@@ -14,21 +28,9 @@ sealed partial class PointerLowering
         {
             if (instruction.Operand is not MethodReference source || !signatures.Contains(source.FullName)) continue;
             remaining.Remove(source.FullName);
-            if (instruction.OpCode != OpCodes.Call || source.HasThis || source.HasGenericParameters ||
-                source.ReturnType.MetadataType != MetadataType.Void || source.Parameters.Count == 0 ||
-                source.Parameters[0].ParameterType is not PointerType receiver ||
-                !target.Assemblies.TryGetValue(source.DeclaringType.Scope.Name, out var assembly))
-                throw new InvalidDataException("Invalid fixed call " + source);
-
-            var dependency = assembly.MainModule;
-            TypeDefinition? type = dependency.GetType(source.DeclaringType.FullName);
-            var parameters = source.Parameters.Select((p, n) => n == 0 ? receiver.ElementType.FullName + "&" :
-                p.ParameterType.IsPointer ? address.FullName : p.ParameterType.FullName);
-            var candidates = type?.Methods.Where(t => t.IsStatic && t.IsPublic && t.Name == source.Name &&
-                !t.HasGenericParameters && t.ReturnType.MetadataType == MetadataType.Void &&
-                t.Parameters.Select(p => p.ParameterType.FullName).SequenceEqual(parameters)).ToArray();
-            if (candidates?.Length != 1) throw new InvalidDataException("No unique converted signature " + source);
-            LowerFixedSite(m, instruction, source, dependency, candidates[0]);
+            if (instruction.OpCode != OpCodes.Call || FindFixedTarget(source) is not { } callee)
+                throw new InvalidDataException("No unique converted signature " + source);
+            LowerFixedSite(m, instruction, source, callee.Module, callee);
             Changes++;
         }
         if (remaining.Count != 0) throw new InvalidDataException("No fixed call to " + remaining.First());
