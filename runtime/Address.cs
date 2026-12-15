@@ -4,7 +4,7 @@ using System.Runtime.CompilerServices;
 
 namespace ILBackport
 {
-    // A logical byte offset within one GC-owned, homogeneous array. No CLR
+    // A logical byte offset within one GC-owned array. No CLR
     // addresses or platform struct layouts are exposed to the converted IL.
     public struct Address
     {
@@ -91,6 +91,44 @@ namespace ILBackport
             if (bytes < 0 || p.offset < b.Start || p.offset > b.Length - bytes)
                 throw new IndexOutOfRangeException();
             return b;
+        }
+
+        // Byte instructions have value semantics. Buffer.GetByte/SetByte can
+        // alias primitive arrays even though a managed ref byte cannot.
+        public static byte ReadByte(Address p)
+        {
+            var b = Check(p, 1);
+            if (b.Items == null) return 0;
+            if (b.Items is byte[] bytes) return bytes[p.offset];
+            return Buffer.GetByte(b.Items, p.offset);
+        }
+        public static void WriteByte(Address p, byte value)
+        {
+            var b = Check(p, 1);
+            if (b.Items == null) { b.Items = new byte[b.Length]; b.Width = 1; }
+            if (b.Items is byte[] bytes) bytes[p.offset] = value;
+            else Buffer.SetByte(b.Items, p.offset, value);
+        }
+        public static int ReadWord(Address p)
+        {
+            var b = Check(p, 4);
+            if (b.Items == null) return 0;
+            if (b.Items is int[] words && (p.offset & 3) == 0) return words[p.offset / 4];
+            int value = 0;
+            for (int i = 0; i < 4; i++)
+                value |= ReadByte(Add(p, i)) << (8 * (BitConverter.IsLittleEndian ? i : 3 - i));
+            return value;
+        }
+        public static void WriteWord(Address p, int value)
+        {
+            var b = Check(p, 4);
+            if ((b.Items == null || b.Items is int[]) && ((p.offset | b.Length) & 3) == 0)
+            {
+                At<int>(p, 4) = value;
+                return;
+            }
+            for (int i = 0; i < 4; i++)
+                WriteByte(Add(p, i), (byte)(value >> (8 * (BitConverter.IsLittleEndian ? i : 3 - i))));
         }
 
         public static ref T At<T>(Address p, int width)

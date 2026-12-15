@@ -10,7 +10,8 @@ class Check
             try { Caller.Probe(offset); return 2; }
             catch (IndexOutOfRangeException) { }
         }
-        Console.WriteLine("PASS CLR " + Environment.Version + " aliased local, finally, array and both slice bounds");
+        if (!Caller.Mixed()) return 3;
+        Console.WriteLine("PASS CLR " + Environment.Version + " aliased local, byte/word writes, finally, array and both slice bounds");
         return 0;
     }
 }

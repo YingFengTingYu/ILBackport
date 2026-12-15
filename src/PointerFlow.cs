@@ -111,6 +111,14 @@ sealed partial class PointerLowering
                 if (receiver == Kind.Reference) return;
                 if (receiver == Kind.Value && code is Code.Ldfld or Code.Ldflda or Code.Stfld) return;
                 if (receiver != Kind.Address) throw Error("Not a managed address");
+                switch (code)
+                {
+                    case Code.Ldind_U1: Emit(Call("ReadByte")); return;
+                    case Code.Ldind_I1: Emit(Call("ReadByte"), Instruction.Create(OpCodes.Conv_I1)); return;
+                    case Code.Stind_I1: Emit(Instruction.Create(OpCodes.Conv_U1), Call("WriteByte")); return;
+                    case Code.Ldind_I4: case Code.Ldind_U4: Emit(Call("ReadWord")); return;
+                    case Code.Stind_I4: Emit(Call("WriteWord")); return;
+                }
                 var size = Instruction.Create(OpCodes.Ldc_I4, Layout(element).bytes);
                 var at = Instruction.Create(OpCodes.Call, Generic("At", element));
                 if (stored == null) Emit(size, at, original);

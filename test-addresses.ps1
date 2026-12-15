@@ -24,7 +24,7 @@ foreach ($target in 'net35','wp7') {
         $core = "$env:WINDIR\Microsoft.NET\Framework\v2.0.50727"
         $ref = "$([Environment]::GetFolderPath('ProgramFilesX86'))\Reference Assemblies\Microsoft\Framework\v3.5"
     }
-    @{Target=$target; PointerSubset=@{Roots=@('Cells::Pair','Cells::Read','Cells::Write')}} |
+    @{Target=$target; PointerSubset=@{Roots=@('Cells::Pair','Cells::Read','Cells::Write','Cells::Mixed','Cells::Word')}} |
         ConvertTo-Json -Depth 6 | Set-Content "$dest/lib.json"
     @{Target=$target; AddressImports=@{Cells='Cells'}; References=@('Lib')} |
         ConvertTo-Json -Depth 6 | Set-Content "$dest/caller.json"
