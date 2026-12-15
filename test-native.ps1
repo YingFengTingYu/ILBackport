@@ -17,6 +17,23 @@ try {
 
     & ./convert.ps1 "$source/Probe.dll" "$dir/net35" net35
     $tool='src/bin/Release/net10.0/ILBackport.dll'
+    # An identically named method in the application must retain its own body.
+    @'
+namespace System.Runtime.CompilerServices
+{
+    static class Unsafe
+    {
+        internal static bool AreSame<T>(ref T x, ref T y) => false;
+        static int Main() { int x = 1; return AreSame(ref x, ref x) ? 1 : 0; }
+    }
+}
+'@ | Set-Content "$source/Shadow.cs"
+    dotnet $csc /nologo /noconfig /nostdlib /optimize+ "/r:$modern/System.Runtime.dll" "/out:$source/Shadow.exe" "$source/Shadow.cs"
+    if ($LASTEXITCODE) { throw 'shadow fixture' }
+    dotnet $tool "$source/Shadow.exe" "$dir/net35" $fx $ref net35
+    if ($LASTEXITCODE) { throw 'shadow conversion' }
+    & "$dir/net35/Shadow.exe"
+    if ($LASTEXITCODE) { throw 'User-defined Unsafe.AreSame was replaced' }
     dotnet $csc /nologo /noconfig /nostdlib /unsafe+ /optimize+ "/r:$modern/System.Runtime.dll" "/r:$modern/System.Console.dll" "/out:$source/GenericRefs.exe" tests/native/GenericRefs.cs
     if ($LASTEXITCODE) { throw 'generic fixture' }
     '{"runtimeOptions":{"tfm":"net10.0","framework":{"name":"Microsoft.NETCore.App","version":"10.0.0"}}}' | Set-Content "$source/GenericRefs.runtimeconfig.json"

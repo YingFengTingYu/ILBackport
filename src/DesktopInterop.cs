@@ -3,6 +3,12 @@ using Mono.Cecil.Cil;
 
 sealed partial class Rewriter
 {
+    // Program retargets System.Runtime to mscorlib before rewriting bodies.
+    // Record the original identities while the source metadata is intact.
+    readonly HashSet<AssemblyNameReference> unsafeScopes = new(module.AssemblyReferences.Where(a =>
+        a.Name is "System.Runtime" or "System.Runtime.CompilerServices.Unsafe" &&
+        Convert.ToHexString(a.PublicKeyToken) == "B03F5F7F11D50A3A"), ReferenceEqualityComparer.Instance);
+
     static bool SameRefLayout(TypeReference a, TypeReference b)
     {
         static int Width(TypeReference t) => t.MetadataType switch
@@ -143,9 +149,7 @@ sealed partial class Rewriter
             if (i.OpCode.Code is not (Code.Call or Code.Newobj) || i.Operand is not MethodReference call) continue;
             // A user-defined type with the same full name is ordinary code.
             if (call.DeclaringType.FullName == "System.Runtime.CompilerServices.Unsafe" &&
-                (call.DeclaringType.Scope is not AssemblyNameReference
-                    { Name: "System.Runtime" or "System.Runtime.CompilerServices.Unsafe" } scope ||
-                 Convert.ToHexString(scope.PublicKeyToken) != "B03F5F7F11D50A3A")) continue;
+                (call.DeclaringType.Scope is not AssemblyNameReference scope || !unsafeScopes.Contains(scope))) continue;
             if (i.OpCode == OpCodes.Call && !call.HasThis && !call.HasGenericParameters &&
                 i.Previous?.OpCode.OpCodeType != OpCodeType.Prefix &&
                 call.FullName is "System.Void System.Runtime.CompilerServices.Unsafe::CopyBlock(System.Void*,System.Void*,System.UInt32)"
