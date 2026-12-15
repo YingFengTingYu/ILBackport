@@ -1,5 +1,34 @@
 # ILBackport 验收记录
 
+## 2026-12-15 可写数值视图与图片读取
+
+本地包 `ILBackport.Build 0.1.0-preview.18` 的版本提交为 `3491921`，SHA256 为 `06F50F51C619D873FEC49492FB3A3E491F25BBE474C11CE1BFBA3C3BE719A14B`。WindEngine 实验工作树提交 `4571b95f` 只改包引用和说明。使用 Flipside `13f9320` 的归档构建。未发布。
+
+### 共享数组与边界
+
+- `16c1b53` 在严格托管模式下支持显式选择 `ManagedPrimitiveViews`，把数值数组上的 AsBytes 和 Cast 转成共享视图。普通数组用元素下标，跨类型视图用绝对字节偏移，切片不会复制整个缓冲区。读写元素时按线程和类型复用单元素数组，保留原生字节序。地址计算和越界检查在赋值右侧执行前完成。
+- 生成视图和使用下标的方法都要纳入配置。支持十种固定宽度整数和浮点类型。分析直接读写、栈上复制和单一定义的引用局部变量。无法证明的引用返回、传给其他方法的元素引用、跨控制流合并的地址以及结构体投影会被拒绝。外部回调仍须单独审查，未经转换的代码尝试从异类型视图取真实引用或类型数组会抛异常。没有承诺并发原子性。
+- `1d58086` 将完整手机配置中的 AssetImage.Read 和 PixelConverter 两种数值投影改为共享视图。TextureDecoder 中 PVRTC 的 byte 到 Rgba8 转换仍显式使用 WriteBackCasts，正常返回时才写回。只读单值结构体快照仍有其独立的适用范围。
+
+### 对照
+
+- `test-primitive-views.ps1` 在 .NET 10.0.16、独立安全模式 net35 的 CLR 2.0.50727.9188 x86 和 x64 得到相同的 `64-44-98-BA-DC-FE-EE-98-00-00-C0-BF`，转换库通过 PEVerify。覆盖回调内双向写入、异常后的已写部分、先检查下标再执行右侧、未对齐的跨元素写入、跨 GC 的局部引用、重叠和反向拷贝、流读写、二进制读写、浮点重解释和转回原数组。
+- `test-phone-core.ps1 -Core <WindEngine.dll>` 对照 .NET 10 与手机 DLL 桌面换绑后的 CLR 2 x86、x64。12 个程序集通过 SDK 检查。三端合并输出 SHA256 均为 `833FD6F671C96BD7D9FA6CBA94AA4CDA42CFB9E51715DF755392A0DDADEE1EB6`。WP7Smoke 重建 Core 后复跑，输出一致。21 组缓存与 15 个拒绝用例通过。Core 的 PEVerify 仍有既有元数据警告 0x801312A0。
+- 图片测试仅绑定 AssetImage 的读取回调，未创建设备。经 PreparedTexture.ReadPixels 读取带行距的两行图像，第二行只取一个像素。RGB565 得到 `FF-00-00-FF-00-FF-00-FF-00-00-FF-FF`，BGRA 得到 `03-02-01-04-07-06-05-08-0B-0A-09-0C`。回调抛异常后整数数组仍保留 `0x007A7A05`。PrepareLayout 的 RGB565 转 BGR565 和 RGBA8888 均验证了原地与另分配两种路径。
+- `test-package.ps1`、`test-phone-records.ps1`、`test-scalar-records.ps1` 及其余 16 组回归通过。`test-native-game.ps1` 的第一关回放在 net35 默认模式 x86、x64 和 netstandard2.0、2.1 的 SHA256 均为 `9D52670FE9230D65539E2599705D716908CF6889DCFB27DDB8A921FA55EBC8A2`。此回放只用游戏逻辑和所需的 Core 子集。
+
+### WP7.1 与 WPR 0.2.21
+
+WP7Smoke 有 9 个程序集。完整游戏包和输入回放包各 16 个，诊断包 17 个，均经 SDK 引用检查。完整手机配置保留 Core 的 750 个顶层类型组，移除原有 9 项地址相关实现。游戏、网络、客户端的三个程序集没有裁剪方法或抛错占位。两份游戏包的标题各对照了 121 帧和 53,645 条绘制命令，仅有透明度舍入差异，x86 最大约 1.19e-7，x64 最大约 1.49e-8。没有对比整屏像素。
+
+诊断包 FullScalar.xap 的 SHA256 为 `46F56676786ED59CFA9DF7A98064C500D9CF4D87CF0417C56213B706DCDC08A2`。另提供 AppManifest.xaml 供 WPR 读取入口。使用隔离存储运行，启动前的 19 项缓存和数值视图测试与 .NET 10 一致。随后进入原版 FlipsideApp，打开两份目录并按设定在第 240 帧退出。数值视图由诊断代码显式触发，图片测试在桌面单独执行。
+
+回放包 FullRace.xap 的 SHA256 为 `C11E3B6D52D1E9C9CB18C4CF7BD7D570041EFAFD29A5AEB5088DB845C92BA9B8`。另起 WPR 进程，使用新的隔离目录。该包只有 AppManifest.xml，WPR 根据程序集推断 XNA 入口 Flipside.Phone.PhoneGame。安装记录、重写前的 16 个 DLL 和五项原版资源哈希相符。窗口点击 PLAY、单人、第一关，比赛期间仅向键盘快照提供 TrackOne 输入。结算为三圈第一名，1,979 逻辑帧，1,354 分。点击 END GAME 回到标题，再次进入选关，原来锁定的第二关已经解锁。退回标题并使用返回键，应用记录 `exit 4815`。隔离存档为 v2，63 字节，已解锁两关，最佳成绩 1,819 帧，SHA256 为 `A47185E725785FD0E05909935C92ABBEBC365E0825DFCAC67405DE8F24BE8C9F`。这轮没有重开存档或手动驾驶。
+
+两个进程都在退出游戏后报告加载上下文经过 12 轮 GC 仍未卸载，均已关闭。WPR 会改写手机程序集，本轮未验证同一进程内再次启动、WP7 真机、微软模拟器或联网。普通包 Full.xap 的 SHA256 为 `778AED54EB504780C237EF696F6E259A20C50758256CC468E9211DE21795DFDF`，只做了打包、SDK 检查和桌面换绑。
+
+本机保留的报告在 `out/full18` 和 `out/wpr18`，可运行 `pwsh ./out/wpr18/Verify.ps1` 及 `pwsh ./out/wpr18/VerifyRace.ps1` 复核。游戏专用输入、脚本和产物未加入通用工具仓库。
+
 ## 2026-12-15 泛型结构体的填充与数值联合体
 
 本地 `ILBackport.Build 0.1.0-preview.17` 版本提交为 `7981840`，包 SHA256 为 `6560B8E5C9ACF70585143FBAEDE28C04FB412BE838CEA1A1123BDAC5E3B56677`。独立 WindEngine 工作树 `d648435b` 只更新实验版构建引用和说明。游戏输入为 Flipside `13f9320` 的归档构建。
