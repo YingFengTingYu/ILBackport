@@ -63,7 +63,27 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
                 try { LowerStackBuffer(ins, owner); }
                 catch (NotSupportedException) { continue; } // Report all remaining localloc sites during validation.
             }
+            if (profile.Target == "net35" && ins.OpCode == OpCodes.Ldsfld &&
+                ins.Operand is FieldReference { FullName: "System.TimeSpan System.Threading.Timeout::InfiniteTimeSpan" })
+            {
+                ins.Operand = module.ImportReference(library.Fields.Single(f => f.Name == "InfiniteTimeSpan"));
+                Changes++;
+                continue;
+            }
             if (ins.Operand is not MethodReference method) continue;
+            if (method.FullName == "System.Void System.IO.FileStream::Flush(System.Boolean)" && LowerFlush(body, ins))
+            {
+                Changes++;
+                continue;
+            }
+            if (profile.Target == "net35" && ins.OpCode == OpCodes.Newobj &&
+                method.FullName == "System.Void System.IO.BinaryWriter::.ctor(System.IO.Stream,System.Text.Encoding,System.Boolean)")
+            {
+                var writer = library.Module.GetType("ILBackport.BinaryStreamWriter");
+                ins.Operand = module.ImportReference(writer.Methods.Single(m => m.IsConstructor));
+                Changes++;
+                continue;
+            }
             // Never turn Prohibit (enum value zero) into false. CLR 2 has no
             // equivalent for Ignore. Leave other values and merged paths unbound.
             if (profile.Target == "net35" && ins.OpCode == OpCodes.Callvirt && method.HasThis &&
@@ -257,6 +277,8 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
             if (!profile.Standard && LowerCollectionCall(ins, method)) { Changes++; continue; }
             string? helper = (type, name) switch
             {
+                ("System.Delegate", "EnumerateInvocationList") or
+                ("System.IO.File", "WriteAllBytesAsync") or
                 ("System.OperatingSystem", "IsWindows" or "IsIOS" or "IsBrowser") or
                 ("System.IO.File", "Move") or ("System.Linq.Enumerable", "DistinctBy")
                     when profile.Target == "net35" => name,

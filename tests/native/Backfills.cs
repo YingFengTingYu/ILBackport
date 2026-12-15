@@ -50,6 +50,20 @@ public static class Backfills
         Check(ushort.TryParse("FF".AsSpan(), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out ushort v)
               && v == 255, "parse");
         Check((float)BitConverter.UInt16BitsToHalf(0x3c00) == 1f, "half");
+        for (int i = 0; i <= ushort.MaxValue; i++)
+        {
+            float f = (float)BitConverter.UInt16BitsToHalf((ushort)i);
+            float round = (float)(Half)f;
+            Check(float.IsNaN(f) ? float.IsNaN(round) : f == round, "half roundtrip");
+        }
+        Check((float)(Half)1.00048828125f == 1f && (float)(Half)65520f == float.PositiveInfinity, "half rounding");
+        Action<int> listeners = null;
+        int calls = 0;
+        foreach (var ignored in Delegate.EnumerateInvocationList(listeners)) calls++;
+        listeners += x => calls += x;
+        listeners += x => calls *= x;
+        foreach (var listener in Delegate.EnumerateInvocationList(listeners)) listener(3);
+        Check(calls == 9, "invocation order");
         Check(BitOperations.TrailingZeroCount(0u) == 32 && BitOperations.TrailingZeroCount(8u) == 3 &&
               BitOperations.RoundUpToPowerOf2(0x80000001u) == 0 && BitOperations.RoundUpToPowerOf2(5u) == 8, "bits");
         var bytes = new byte[16];

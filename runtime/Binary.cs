@@ -6,6 +6,23 @@ namespace System
         readonly ushort bits;
         internal Half(ushort bits) { this.bits = bits; }
 
+        // Round once to the nearest representable binary16, ties to even.
+        public static explicit operator Half(float value)
+        {
+            int raw = BitConverter.ToInt32(BitConverter.GetBytes(value), 0);
+            int sign = (raw >> 16) & 0x8000, exp = ((raw >> 23) & 255) - 127;
+            int significand = raw & 0x7fffff;
+            if (exp == 128 && significand != 0)
+                return new Half((ushort)(sign | 0x7e00 | (significand >> 13)));
+            if (exp > 15) return new Half((ushort)(sign | 0x7c00));
+            if (exp < -25) return new Half((ushort)sign);
+            int shift = 13 + Math.Max(-14 - exp, 0);
+            if (exp < -14) significand |= 0x800000;
+            int halfway = 1 << (shift - 1);
+            int rounded = (significand + halfway - 1 + ((significand >> shift) & 1)) >> shift;
+            return new Half((ushort)(sign | ((Math.Max(0, exp + 15) << 10) + rounded)));
+        }
+
         public static explicit operator float(Half value)
         {
             int bits = value.bits;

@@ -52,7 +52,8 @@ try {
     Invoke-ClientBuild @($tool,$zstd,$dest,$fx,$ref,'net35')
     $profile = Get-Content profiles/resources.net35.json -Raw | ConvertFrom-Json -AsHashtable
     $profile.Include += @('WindEngine.Transform2D','WindEngine.Rect','WindEngine.Graphics.Drawing.Color',
-        'WindEngine.Buffer','WindEngine.Graphics.Rendering.RenderConstantCache','WindEngine.Graphics.Geometry.PerspectiveCamera3D')
+        'WindEngine.Buffer','WindEngine.Graphics.Rendering.RenderConstantCache','WindEngine.Graphics.Geometry.PerspectiveCamera3D',
+        'WindEngine.App.Storage.FixedSizeUserData','WindEngine.App.Storage.DirectoryUserData','WindEngine.Input.GamepadVibrationTimer')
     $profile | ConvertTo-Json -Depth 8 | Set-Content "$dest/core.json"
     Invoke-ClientBuild @($tool,$core,$dest,$fx,$ref,"$dest/core.json")
     $game = Get-Content flipside/net35.json -Raw | ConvertFrom-Json -AsHashtable
@@ -71,6 +72,11 @@ try {
         Invoke-ClientBuild ($flags + @("/platform:$arch","/r:$fx/mscorlib.dll","/r:$dest/JsonTitle.exe","/out:$dest/$arch.exe","$root/Runner.cs"))
         & "$dest/$arch.exe" "$root/$arch.bin" 2
         if ($LASTEXITCODE -or (Get-FileHash "$root/$arch.bin").Hash -ne $expected) { throw "Client mismatch on $arch" }
+        foreach ($suffix in 'save','content') {
+            if ((Get-FileHash "$root/$arch.bin.$suffix").Hash -ne (Get-FileHash "$root/reference.bin.$suffix").Hash) {
+                throw "$suffix bytes differ on $arch"
+            }
+        }
         "PASS CLR 2 $arch $expected"
     }
 } finally { Pop-Location }

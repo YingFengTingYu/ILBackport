@@ -1,6 +1,8 @@
 {
   "Target": "net35",
   "AllowUnsafe": true,
+  "DesktopInterop": true,
+  "NativeImports": [ "kernel32.dll!FlushFileBuffers" ],
   "DropResources": true,
   "Types": {
     "System.Collections.Generic.IReadOnlyList`1": "System.Collections.Generic.IList`1",
@@ -28,9 +30,6 @@
     "WindEngine.App.AppLoop": [
       "get_Application",
       "Attach"
-    ],
-    "WindEngine.Assets.Storage.ContentArchive": [
-      "Publish"
     ]
   }
 }

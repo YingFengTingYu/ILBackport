@@ -11,6 +11,9 @@ using WindEngine;
 using WindEngine.IO;
 using WindEngine.Resources;
 using WindEngine.Resources.Loaders;
+using WindEngine.App.Storage;
+using WindEngine.Assets.Storage;
+using System.Threading;
 
 public class JsonTitle
 {
@@ -112,12 +115,61 @@ public class JsonTitle
         if ((bool)finite.Invoke(null, new object[] { matrix })) throw new Exception("NaN");
         Console.WriteLine("PASS borrowed byte ranges, render constants and matrix scan");
     }
+    static void CheckStorage(string prefix)
+    {
+        byte[] data = { 97, 98, 99 };
+        string save = prefix + ".save";
+        var fixedData = new FixedSizeUserData(save, 4096);
+        var directory = new DirectoryUserData(prefix + ".folder");
+        foreach (GameUserData storage in new GameUserData[] { fixedData, directory })
+        {
+            storage.Write("score", new byte[] { 1 });
+            storage.Write("score", data);
+            if (Convert.ToHexString(storage.Read("score")) != "616263") throw new Exception("save");
+        }
+        var broken = File.ReadAllBytes(save);
+        broken[0] ^= 1;
+        File.WriteAllBytes(save + ".bad", broken);
+        if (new FixedSizeUserData(save + ".bad", 4096).Read("score")[0] != 1) throw new Exception("save fallback");
+        var files = new LooseAssetStorage(directory.DirectoryPath);
+        string archive = prefix + ".content";
+        var hashes = new Dictionary<string,string>
+        {
+            { "score", "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" }
+        };
+        ContentArchive.Publish(archive, hashes, files);
+        long length = new FileInfo(archive).Length;
+        ContentArchive.Publish(archive, hashes, files);
+        if (new FileInfo(archive).Length != length) throw new Exception("unchanged archive");
+        hashes["score"] = new string('0', 64);
+        try { ContentArchive.Publish(archive, hashes, files); throw new Exception("hash accepted"); }
+        catch (InvalidDataException) { }
+        using var previous = new ContentArchive(archive);
+        using var stream = previous.OpenRead("score");
+        if (stream.ReadByte() != 97 || stream.ReadByte() != 98 || stream.ReadByte() != 99 || stream.ReadByte() != -1)
+            throw new Exception("archive recovery");
+        Console.WriteLine("PASS save overwrite, slot recovery and archive recovery");
+    }
+
+    static void CheckTimer()
+    {
+        using var stopped = new ManualResetEvent(false);
+        using var timer = new WindEngine.Input.GamepadVibrationTimer((id, left, right) =>
+        {
+            if (id == 2 && left == 0 && right == 0) stopped.Set();
+            return true;
+        });
+        timer.SetVibration(2, TimeSpan.FromMilliseconds(20));
+        if (!stopped.WaitOne(5000)) throw new Exception("timer");
+    }
     public static int Main(string[] args)
     {
         try
         {
             if (Environment.Version.Major != int.Parse(args[1])) return 3;
             CheckBorrowedMemory();
+            CheckStorage(args[0]);
+            CheckTimer();
             var client = Assembly.Load("Flipside.Client");
             var contextType = client.GetType("Flipside.Client.TitleFrameJson", true);
             var context = contextType.GetProperty("Default").GetValue(null, null);

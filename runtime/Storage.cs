@@ -117,6 +117,10 @@ namespace System
     {
         sealed class Clock : TimeProvider { }
         public static TimeProvider System { get; } = new Clock();
+#if !WP7 && !NETSTANDARD2_0 && !NETSTANDARD2_1
+        public virtual Threading.ITimer CreateTimer(Threading.TimerCallback callback, object state,
+            TimeSpan dueTime, TimeSpan period) => new ILBackport.ClockTimer(callback, state, dueTime, period);
+#endif
         public virtual long TimestampFrequency => Diagnostics.Stopwatch.Frequency;
         public virtual long GetTimestamp() => Diagnostics.Stopwatch.GetTimestamp();
         public TimeSpan GetElapsedTime(long start) => GetElapsedTime(start, GetTimestamp());
