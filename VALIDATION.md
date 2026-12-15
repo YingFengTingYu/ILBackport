@@ -1,5 +1,31 @@
 # ILBackport 验收记录
 
+## 2026-12-15 泛型结构体的填充与数值联合体
+
+本地 `ILBackport.Build 0.1.0-preview.17` 版本提交为 `7981840`，包 SHA256 为 `6560B8E5C9ACF70585143FBAEDE28C04FB412BE838CEA1A1123BDAC5E3B56677`。独立 WindEngine 工作树 `d648435b` 只更新实验版构建引用和说明。游戏输入为 Flipside `13f9320` 的归档构建。
+
+### 语义和限制
+
+- `9acee03` 对具有不同填充的闭合泛型结构体分别生成确定布局。测试的 Packet 在 byte、int、long、嵌套 Padded 四种实例下分别占 3、12、24 和 16 字节。第一种保留泛型类型，后三种生成独立类型。对照了构造、只读属性、字段更新、数组、嵌套和泛型转发。修改第 1 和 11 字节后，三端均得到 `A1-55-00-00-78-56-34-12-FE-00-00-AB`，缓存仅在位模式变化时报告更新。
+- `c900b81` 支持源程序中已有的整数、浮点显式重叠字段。对相同偏移优先读取整数，部分覆盖时只追加尚未复制的字节。验证 NaN 和整数字段别名、部分覆盖的尾字节以及反向写入浮点字段。未生成新的重叠字段。
+- 上述转换仅用于已验证的只读单值快照。带填充的泛型实例须为本地顺序布局数据类型。检查报告中的 `ScalarSpecializations`，受影响的公开签名和反射类型标识会改变。外部代码须按新签名编译。静态状态、无法闭合的模板用法和专用化后的重载冲突会被拒绝。嵌套结构、枚举、布尔或字符参与的字段重叠仍不支持。可写视图和任意未知类型的字节别名不在验证范围内。
+
+### 验收
+
+- `test-package.ps1` 和 `test-scalar-records.ps1` 通过。以 safe net35 运行独立记录库和消费端，验证跨程序集转发、不同布局、别名与拒绝路径。CLR 2.0.50727.9188 的 x86、x64 进程均通过。
+- `test-phone-core.ps1 -Core <WindEngine.dll>` 将原版 RenderConstantCache 和 .NET 10 调用者分别降级。12 个程序集通过 SDK 引用检查。21 组缓存内容和 Markdown 合并输出的 SHA256 在 .NET 10.0.16 和 CLR 2 两种位宽上均为 `256851DA576EFDF45D6D82A6A57F1715CFA8D9DF75DCC38F219CEC9BD757CECD`。11 个拒绝用例通过。PEVerify 没有 IL 错误，Core 仍有原来的 0x801312A0 元数据警告。
+- `test-phone-records.ps1` 与 16 组回归通过。四组在 nupkg 生成前启动，缺包失败，随后仅重跑这四组并逐项核验。独立 `test-native-game.ps1` 回放第一关，在 net35 x86/x64、netstandard2.0/2.1 得到相同的 `9D52670FE9230D65539E2599705D716908CF6889DCFB27DDB8A921FA55EBC8A2`。
+- WP7Smoke 的 9 个程序集以及普通包、回放包各 16 个程序集通过 WP7.1 SDK 检查。完整 Core 仍为 750 组，9 项原有内部地址实现移除。三个游戏程序集均无省略或抛错占位。两份游戏包的可移植程序集在 CLR 2 换绑后对照标题 121 帧、53,645 条绘制命令。只有透明度舍入差异，x86 最大约 1.19e-7，x64 最大约 1.49e-8。未做像素对照。
+
+### WPR 0.2.21
+
+原版 Flipside 的 XNA 渲染路径没有直接触发新增的泛型布局。另编译诊断包，在进入游戏前使用降级后的测试调用者和原版 RenderConstantCache，把实际缓存和 .NET 10 基线逐项比对。两项需要通过反射改写私有填充字段的用例只在桌面测试。余下 19 组在以下两个隔离进程中均通过，随后原版 FlipsideApp 打开两份目录、启动中文界面并按设定运行 240 帧退出。
+
+- FullScalar.xap 的 SHA256 为 `B50275F4B49DC82A53FF0F448EDDADF8AEBBF42F9A7260C0CCD910697E77B7EC`。安装时 WPR 对 AppManifest.xml 报告缺少 AppManifest.xaml 并推断 XNA 入口。
+- FullDeclared.xap 的 SHA256 为 `C94D0180B65B86A735B3E33A29B589777B83962118C370FC97AFB3DE94DECC44`。保留原有 50 个文件的字节，仅加一份与 AppManifest.xml 相同的 AppManifest.xaml。入口声明为 Flipside.WP7 的 Flipside.Phone.PhoneGame，安装日志不再报告清单缺失或推断入口。两包均核对安装哈希、WPR 改写前的 17 个 DLL 和 5 份原版目录与资源包。
+
+WPR 仍会重排 Core 的 102 个方法中的 175 个代码块，两次退出均报告 12 轮后仍未卸载加载上下文。未复测同一进程内第二次启动的触摸问题。普通版和回放版做了 SDK 验证和桌面换绑，本轮未在 WPR 重新跑完比赛。未测试 WP7 真机、微软模拟器或网络。
+
 ## 2026-12-15 托管泛型单值快照与 WP7.1 实测
 
 本地 `ILBackport.Build 0.1.0-preview.16` 来自 `07d5863`，转换器实现为 `ac11761`。包 SHA256 为 `A909D18391B4A6A6D8791B9AA7265C6D302F37B3C2DBDCFBC2E208FE91977DA3`。独立 WindEngine 工作树 `bb034eed` 仅调整实验包版本和说明。使用 Flipside `13f9320` 的归档输入。WindEngine 主分支和 Flipside 仓库未写入。
