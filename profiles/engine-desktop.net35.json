@@ -1,0 +1,78 @@
+{
+  "Target": "net35",
+  "Types": {
+    "System.Collections.Generic.IReadOnlyList`1": "System.Collections.Generic.IList`1",
+    "System.Collections.Generic.IReadOnlyCollection`1": "System.Collections.Generic.ICollection`1",
+    "System.Collections.Generic.IReadOnlyDictionary`2": "System.Collections.Generic.IDictionary`2",
+    "ZstdSharp.Decompressor": "ILBackport.Compression.Decompressor",
+    "System.Globalization.CultureNotFoundException": "System.ArgumentException",
+    "Microsoft.Win32.SafeHandles.SafeFileHandle": "ILBackport.PositionedReader"
+  },
+  "AllowUnsafe": true,
+  "DropAttributes": [
+    "System.Runtime.CompilerServices.CallerArgumentExpressionAttribute"
+  ],
+  "References": [
+    "StbTrueTypeSharp",
+    "StbImageSharp",
+    "ILBackport.Zstd",
+    "System.Memory",
+    "System.IO.Pipelines",
+    "Microsoft.Bcl.AsyncInterfaces",
+    "System.Text.Encodings.Web",
+    "System.Text.Json",
+    "Markdig",
+    "NLayer"
+  ],
+  "FrameworkReferences": [
+    "System.Drawing"
+  ],
+  "DesktopInterop": true,
+  "NativeImports": [
+    "kernel32.dll!FlushFileBuffers"
+  ],
+  "OmitMembers": {
+    "WindEngine.Graphics.Rendering.ColorTargetIds": [
+      "AsSpan",
+      "AsReadOnlySpan"
+    ],
+    "WindEngine.Graphics.Geometry.TriangleVertices": [
+      "AsSpan",
+      "AsReadOnlySpan"
+    ],
+    "WindEngine.Graphics.Rendering.ShaderTextureIds": [
+      "AsSpan",
+      "AsReadOnlySpan"
+    ]
+  },
+  "NativeInlineBorrows": [
+    "System.Boolean WindEngine.Textures.Basis.Uastc.UastcBlock::TryTranscodeBasisBc7(WindEngine.Textures.Basis.Uastc.UastcBlock/BasisUastcBlock&,WindEngine.Textures.Basis.Uastc.UastcBlock/Bc7Result&)",
+    "System.Boolean WindEngine.Textures.Basis.Uastc.UastcBlock::TryUnpackBasisBlock(System.ReadOnlySpan`1<System.Byte>,WindEngine.Textures.Basis.Uastc.UastcBlock/BasisUastcBlock&)",
+    "System.Boolean WindEngine.Textures.Decoding.AstcDecoder::DecodeWeights(System.UInt128,WindEngine.Textures.Decoding.AstcDecoder/AstcBlockInfo,System.Int32,System.Int32,System.Span`1<System.Int32>,System.Span`1<System.Int32>)",
+    "System.Boolean WindEngine.Textures.Decoding.AstcDecoder::TryDecodeBlockInfo(System.UInt128,System.Int32,System.Int32,WindEngine.Textures.Decoding.AstcDecoder/AstcBlockInfo&)",
+    "System.Void WindEngine.Textures.Basis.Uastc.UastcBlock::DecodeBlock(System.ReadOnlySpan`1<System.Byte>,System.Span`1<WindEngine.Textures.Pixels.Rgba8>)",
+    "System.Void WindEngine.Textures.Basis.Uastc.UastcBlock::EncodeBasisBc7Solid(WindEngine.Textures.Pixels.Rgba8,WindEngine.Textures.Basis.Uastc.UastcBlock/Bc7Result&)",
+    "System.Void WindEngine.Textures.Basis.Uastc.UastcBlock::GetBasisBc1HintSelectors(WindEngine.Textures.Basis.Uastc.UastcBlock/BasisUastcBlock&,System.Span`1<System.Byte>)",
+    "System.Void WindEngine.Textures.Basis.Uastc.UastcBlock::GetBasisBc7EndpointFloats(WindEngine.Textures.Basis.Uastc.UastcBlock/BasisUastcBlock&,System.Int32,System.Int32,System.Int32,System.Span`1<System.Single>,System.Span`1<System.Single>)",
+    "System.Void WindEngine.Textures.Basis.Uastc.UastcBlock::PackBasisBc7(WindEngine.Textures.Basis.Uastc.UastcBlock/Bc7Result&,System.Span`1<System.Byte>)",
+    "System.Void WindEngine.Textures.Basis.Uastc.UastcBlock::SetBasisBc7PartitionFromUastc(WindEngine.Textures.Basis.Uastc.UastcBlock/BasisUastcBlock&,WindEngine.Textures.Basis.Uastc.UastcBlock/Bc7Result&,System.Boolean,System.ReadOnlySpan`1<System.Byte>)",
+    "System.Void WindEngine.Textures.Basis.Uastc.UastcBlock::SetBasisBc7SinglePartition(WindEngine.Textures.Basis.Uastc.UastcBlock/Bc7Result&)",
+    "System.Void WindEngine.Textures.Basis.Uastc.UastcBlock::TranscodeBasisBc1Hint0(WindEngine.Textures.Basis.Uastc.UastcBlock/BasisUastcBlock&,System.Span`1<System.Byte>)",
+    "System.Void WindEngine.Textures.Basis.Uastc.UastcBlock::TranscodeBlockToAstc(System.ReadOnlySpan`1<System.Byte>,System.Span`1<System.Byte>)",
+    "System.Void WindEngine.Textures.Basis.Uastc.UastcBlock::TranscodeBlockToBc3(System.ReadOnlySpan`1<System.Byte>,System.Span`1<System.Byte>)",
+    "System.Void WindEngine.Textures.Basis.Uastc.UastcBlock::TranscodeBlockToEtc(System.ReadOnlySpan`1<System.Byte>,System.Span`1<System.Byte>,System.Boolean)",
+    "System.Void WindEngine.Textures.Basis.Uastc.UastcBlock::TranscodeChannels(System.ReadOnlySpan`1<System.Byte>,System.Span`1<System.Byte>,WindEngine.Textures.Basis.BasisTarget)",
+    "System.Void WindEngine.Textures.Basis.Uastc.UastcBlock::UnpackEndpointAndWeightBits(System.ReadOnlySpan`1<System.Byte>,System.Int32&,System.Int32,System.Int32,System.Int32,System.Int32,System.Span`1<System.Byte>,System.Span`1<System.Byte>)",
+    "System.Void WindEngine.Textures.Basis.Uastc.UastcBlock::UnpackPixels(System.Int32,System.Int32,System.Int32,System.ReadOnlySpan`1<System.Byte>,System.ReadOnlySpan`1<System.Byte>,System.Span`1<WindEngine.Textures.Pixels.Rgba8>)",
+    "System.Void WindEngine.Textures.Decoding.AstcDecoder::DecodeBiseSequence(System.UInt128,System.Int32,System.Int32,System.Span`1<System.Int32>)",
+    "System.Void WindEngine.Textures.Decoding.AstcDecoder::DecodeBlock(System.ReadOnlySpan`1<System.Byte>,System.Int32,System.Int32,System.Boolean,System.Span`1<WindEngine.Textures.Pixels.Rgba8>)",
+    "System.Void WindEngine.Textures.Decoding.BptcDecoder::DecodeBc6HBlock(System.ReadOnlySpan`1<System.Byte>,System.Boolean,System.Span`1<WindEngine.Textures.Pixels.Rgba8>)",
+    "System.Void WindEngine.Textures.Decoding.BptcDecoder::DecodeBc7Block(System.ReadOnlySpan`1<System.Byte>,System.Span`1<WindEngine.Textures.Pixels.Rgba8>)",
+    "System.Void WindEngine.Textures.Decoding.EtcDecoder::DecodeHMode(System.UInt32,System.UInt32,System.Boolean,System.Span`1<WindEngine.Textures.Pixels.Rgba8>)",
+    "System.Void WindEngine.Textures.Decoding.EtcDecoder::DecodeTMode(System.UInt32,System.UInt32,System.Boolean,System.Span`1<WindEngine.Textures.Pixels.Rgba8>)"
+  ],
+  "RoundSingles": [
+    "System.Void WindEngine.Textures.Basis.Uastc.UastcBlock::DetermineBasisBc7SharedPBits(System.Int32,System.Int32,System.ReadOnlySpan`1<System.Single>,System.ReadOnlySpan`1<System.Single>,WindEngine.Textures.Basis.Uastc.UastcBlock/Bc7Color&,WindEngine.Textures.Basis.Uastc.UastcBlock/Bc7Color&,System.Byte&)",
+    "System.Void WindEngine.Textures.Basis.Uastc.UastcBlock::DetermineBasisBc7UniquePBits(System.Int32,System.Int32,System.ReadOnlySpan`1<System.Single>,System.ReadOnlySpan`1<System.Single>,WindEngine.Textures.Basis.Uastc.UastcBlock/Bc7Color&,WindEngine.Textures.Basis.Uastc.UastcBlock/Bc7Color&,System.Byte&,System.Byte&)"
+  ]
+}

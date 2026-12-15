@@ -24,11 +24,15 @@ sealed record Profile
             throw new InvalidDataException("WP7 and managed-address profiles require AllowUnsafe=false.");
         if (DesktopInterop && (Target != "net35" || !result.UnsafeEnabled))
             throw new InvalidDataException("DesktopInterop requires unsafe net35.");
+        if (NativeInlineBorrows.Length != 0 && (Target != "net35" || !result.UnsafeEnabled))
+            throw new InvalidDataException("NativeInlineBorrows requires unsafe net35.");
         return result;
     }
     public bool DesktopInterop { get; init; }
     public bool CheckedObjectCasts { get; init; }
     public string[] PrivateReadOnlyContracts { get; init; } = [];
+    public string[] NativeInlineBorrows { get; init; } = [];
+    public string[] RoundSingles { get; init; } = [];
     public string[] SnapshotNativeBytes { get; init; } = [];
     public string[] CommitIntBytes { get; init; } = [];
     public string[] NativeImports { get; init; } = [];

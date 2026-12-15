@@ -319,8 +319,12 @@ static partial class InlineArrays
         }
         FrameworkBuffers(module, buffers);
         var details = module.GetType("<PrivateImplementationDetails>");
+        if (profile.NativeInlineBorrows.Length != 0 && details == null)
+            throw new InvalidDataException("Missing compiler inline-array helpers");
         if (details == null) return blocked;
         var helpers = details.Methods.Where(m => m.Name.StartsWith("InlineArray", StringComparison.Ordinal)).ToArray();
+        if (profile.NativeInlineBorrows.Length != 0)
+            LowerNativeBorrows(module, profile, helpers, buffers, privateForwarders);
         if (!profile.Standard && helpers.Length != 0)
         {
             InlinePrivateWriters(module, profile, helpers, buffers, privateForwarders);

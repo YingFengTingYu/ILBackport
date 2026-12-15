@@ -21,9 +21,9 @@ try {
     $build = @('build','-c','Release','-p:NuGetAudit=false')
     Invoke-ClientBuild ($build + @("$Flipside/src/Flipside.Client","-p:WindEngineVersion=$EngineVersion",
         '-p:CopyLocalLockFileAssemblies=true','--artifacts-path',"$root/game"))
-    Invoke-ClientBuild ($build + @("$WindEngine/src/WindEngine",'-f','net10.0','--artifacts-path',"$root/engine"))
-    Invoke-ClientBuild ($build + @('ports/Zstd','--artifacts-path',"$root/zstd"))
-    & ./build-json.ps1 -Output $dest
+    Invoke-ClientBuild ($build + @("$WindEngine/src/WindEngine",'-f','net10.0','-p:CopyLocalLockFileAssemblies=true',
+        '--artifacts-path',"$root/engine"))
+    & ./build-engine-desktop.ps1 -Core $core -Output $dest
     $fx = "$env:WINDIR/Microsoft.NET/Framework/v2.0.50727"
     $ref = "${env:ProgramFiles(x86)}/Reference Assemblies/Microsoft/Framework/v3.5"
     $tool = 'src/bin/Release/net10.0/ILBackport.dll'
@@ -52,16 +52,11 @@ try {
     $expected = (Get-FileHash "$root/reference.bin").Hash
     if ((Get-FileHash "$root/reference.bin.cached").Hash -ne $expected) { throw 'Modern offline cache mismatch' }
 
-    $zstd = (Get-ChildItem "$root/zstd/bin" -Filter ILBackport.Zstd.dll -Recurse -File | Select-Object -First 1).FullName
-    Invoke-ClientBuild @($tool,$zstd,$dest,$fx,$ref,'net35')
-    $profile = Get-Content profiles/resources.net35.json -Raw | ConvertFrom-Json -AsHashtable
-    $profile.Include += @('WindEngine.Transform2D','WindEngine.Rect','WindEngine.Graphics.Drawing.Color',
-        'WindEngine.Buffer','WindEngine.Graphics.Rendering.RenderConstantCache','WindEngine.Graphics.Geometry.PerspectiveCamera3D',
-        'WindEngine.App.Storage.FixedSizeUserData','WindEngine.App.Storage.DirectoryUserData','WindEngine.Input.GamepadVibrationTimer',
-        'WindEngine.App.Storage.GameStorage')
-    $profile | ConvertTo-Json -Depth 8 | Set-Content "$dest/core.json"
-    Invoke-ClientBuild @($tool,$core,$dest,$fx,$ref,"$dest/core.json")
+    Invoke-ClientBuild ($flags + $refs + @("/out:$modern/Textures.exe",'tests/native/TextureHost.cs'))
+    Copy-Item "$modern/JsonTitle.runtimeconfig.json" "$modern/Textures.runtimeconfig.json"
+    Invoke-ClientBuild @("$modern/Textures.exe","$modern/WindEngine.dll","$root/reference.tex",'10')
     $game = Get-Content flipside/net35.json -Raw | ConvertFrom-Json -AsHashtable
+    $game.Remove('Exclude')
     $game.References = @('WindEngine')
     $game | ConvertTo-Json -Depth 8 | Set-Content "$dest/game.json"
     Invoke-ClientBuild @($tool,"$modern/Flipside.Game.dll",$dest,$fx,$ref,"$dest/game.json")
@@ -74,6 +69,13 @@ try {
     Invoke-ClientBuild @($tool,"$modern/JsonTitle.exe",$dest,$fx,$ref,"$dest/probe.json")
     'class Runner { static int Main(string[] args) => JsonTitle.Main(args); }' | Set-Content "$root/Runner.cs"
     foreach ($arch in 'x86','x64') {
+        Invoke-ClientBuild ($flags + @("/platform:$arch","/r:$fx/mscorlib.dll","/r:$fx/System.dll",
+            "/out:$dest/Textures-$arch.exe",'tests/native/TextureHost.cs'))
+        & "$dest/Textures-$arch.exe" "$dest/WindEngine.dll" "$root/$arch.tex" 2
+        if ($LASTEXITCODE -or (Get-FileHash "$root/$arch.tex").Hash -ne (Get-FileHash "$root/reference.tex").Hash) {
+            throw "Decoder mismatch on $arch"
+        }
+        "PASS textures $arch $((Get-FileHash "$root/$arch.tex").Hash)"
         Invoke-ClientBuild ($flags + @("/platform:$arch","/r:$fx/mscorlib.dll","/r:$dest/JsonTitle.exe","/out:$dest/$arch.exe","$root/Runner.cs"))
         & "$dest/$arch.exe" "$root/$arch.bin" 2 $server.Address
         if ($LASTEXITCODE -or (Get-FileHash "$root/$arch.bin").Hash -ne $expected) { throw "Client mismatch on $arch" }

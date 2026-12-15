@@ -89,6 +89,8 @@
     "System.Text.Json.Serialization.JsonConverter`1<System.Single> System.Text.Json.Serialization.Metadata.JsonMetadataServices::get_SingleConverter()",
     "System.Text.Json.Serialization.JsonConverter`1<System.String> System.Text.Json.Serialization.Metadata.JsonMetadataServices::get_StringConverter()",
     "System.Text.Json.Serialization.JsonConverter`1<System.UInt32> System.Text.Json.Serialization.Metadata.JsonMetadataServices::get_UInt32Converter()",
+    "System.Text.Json.Serialization.JsonIgnoreAttribute::.ctor",
+    "System.Text.Json.Serialization.JsonIgnoreAttribute::set_Condition",
     "System.Text.Json.Serialization.JsonPropertyNameAttribute::.ctor",
     "System.Text.Json.Serialization.JsonSourceGenerationOptionsAttribute::.ctor",
     "System.Text.Json.Serialization.JsonStringEnumConverter`1::.ctor",

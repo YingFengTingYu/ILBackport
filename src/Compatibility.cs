@@ -173,7 +173,7 @@ sealed class Compatibility(ModuleDefinition module, Target target, HashSet<TypeR
         File.WriteAllText(report, JsonSerializer.Serialize(new { Total = edges.Count, Direct = direct,
             Transitive = reasons.Count - direct, Compatible = kept, Blocked = reasons, OmittedMembers = removed, profile.RedirectCalls, profile.RejectBodies, profile.PointerSubset, profile.FixedCalls, profile.AddressImports, profile.ReadOnlyBytePins,
             AllowUnsafe = target.AllowUnsafe, profile.DesktopInterop, profile.NativeImports, profile.CheckedObjectCasts,
-            profile.PrivateReadOnlyContracts, profile.MethodRoots,
+            profile.PrivateReadOnlyContracts, profile.NativeInlineBorrows, profile.RoundSingles, profile.MethodRoots,
             profile.ExternalTypes, profile.EmptyArrayFields, profile.StaticContainers,
             Dependencies = edges.ToDictionary(e => e.Key, e => e.Value.Where(v => v != e.Key).Order().ToArray()) }, new JsonSerializerOptions { WriteIndented = true }));
         if (reasons.Count == 0) return true;

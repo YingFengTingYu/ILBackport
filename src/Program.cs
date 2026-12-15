@@ -143,7 +143,13 @@ void Filter(ICustomAttributeProvider provider)
 }
 MemberSelection.RejectBodies(module, target, profile);
 var privateForwarders = new List<string>();
-var unsupported = InlineArrays.Lower(module, profile, target, privateForwarders);
+Dictionary<TypeDefinition, string> unsupported;
+try
+{
+    SinglePrecision.Apply(module, profile);
+    unsupported = InlineArrays.Lower(module, profile, target, privateForwarders);
+}
+catch (InvalidDataException error) { Console.Error.WriteLine(error.Message); return 1; }
 var consumers = new HashSet<MethodDefinition>();
 if (profile.AddressImports.Count != 0)
 {
