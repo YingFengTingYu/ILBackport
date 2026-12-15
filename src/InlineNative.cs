@@ -3,83 +3,120 @@ using Mono.Cecil.Cil;
 
 static partial class InlineArrays
 {
-    // The profile vouches for synchronous consumption by the named methods
-    // and their callees. Check the storage and lifetime independently. Never
-    // turn an escaping wrapper into a raw pointer-returning accessor. With
-    // LowerSpanReturns the proven call sites still inline, but the actual
-    // method is retained for the managed ref + length lowering pass.
-    static void LowerNativeBorrows(ModuleDefinition module, Profile profile, MethodDefinition[] helpers,
-        Dictionary<TypeDefinition, FieldDefinition[]> buffers, List<string> removed)
+    public sealed class BorrowReport
     {
-        var approved = profile.NativeInlineBorrows.ToHashSet(StringComparer.Ordinal);
-        var used = new HashSet<string>();
-        var pins = new Dictionary<ParameterDefinition, VariableDefinition>();
-        var consumers = module.GetTypes().SelectMany(t => t.Methods).Where(m => approved.Contains(m.FullName)).ToArray();
-        foreach (var m in consumers)
-        {
-            if (!m.HasBody || m.HasGenericParameters || m.Body.HasExceptionHandlers ||
-                m.ReturnType.MetadataType is not (MetadataType.Void or MetadataType.Boolean) ||
-                m.Body.Instructions.Any(i => i.OpCode.Code is Code.Jmp or Code.Tail or Code.Calli ||
-                    i.OpCode.Code is Code.Stfld or Code.Stsfld && i.Operand is FieldReference f &&
-                    f.FieldType.GetElementType().FullName is "System.Span`1" or "System.ReadOnlySpan`1"))
-                throw new InvalidDataException("Unsupported native consumer " + m.FullName);
-            foreach (var i in m.Body.Instructions.ToArray())
-            {
-                if (i.Operand is not GenericInstanceMethod forward || !helpers.Contains(forward.ElementMethod) ||
-                    forward.Name is not ("InlineArrayAsSpan" or "InlineArrayAsReadOnlySpan")) continue;
-                if (i.OpCode != OpCodes.Call || forward.GenericArguments[0] is not TypeDefinition owner ||
-                    !owner.IsNestedPrivate || !owner.IsSequentialLayout || owner.HasLayoutInfo || owner.HasGenericParameters ||
-                    !buffers.TryGetValue(owner, out var fields) || !PlainValue(fields[0].FieldType) ||
-                    forward.GenericArguments[1].FullName != fields[0].FieldType.FullName ||
-                    Rewriter.Constant(i.Previous) is not int count || count < 0 || count > fields.Length ||
-                    HasOtherEntry(m.Body, i) || HasOtherEntry(m.Body, i.Previous))
-                    throw new InvalidDataException("Unsupported native intrinsic in " + m.FullName + " at " + i);
-                var view = new GenericInstanceType(forward.ReturnType.GetElementType());
-                view.GenericArguments.Add(fields[0].FieldType);
-                LowerBorrow(m, i.Previous, owner, count, view, pins);
-                i.OpCode = OpCodes.Nop;
-                i.Operand = null;
-                used.Add(m.FullName);
-            }
-        }
-        var sites = module.GetTypes().SelectMany(t => t.Methods).Where(m => m.HasBody)
-            .SelectMany(m => m.Body.Instructions.Where(i => i.Operand is MethodReference)
-                .Select(i => (Caller: m, Site: i))).ToLookup(s => ((MethodReference)s.Site.Operand).FullName);
+        public Dictionary<string, int[]> Sites { get; } = [];
+        public Dictionary<string, int[]> CheckedParameters { get; } = [];
+        public Dictionary<string, string> ReturnedAliases { get; } = [];
+        public int StackSites { get; set; }
+        public int PinnedSites { get; set; }
+        public int PinLocals { get; set; }
+    }
+
+    sealed record BorrowSite(MethodDefinition Caller, Instruction Call, Instruction Length,
+        TypeDefinition Owner, int Count, GenericInstanceType View);
+
+    // Collect all borrow sites before changing the IL. Prove the lifetime on
+    // the original call graph, including callees shared by multiple borrowers.
+    static void LowerNativeBorrows(ModuleDefinition module, Profile profile, MethodDefinition[] helpers,
+        Dictionary<TypeDefinition, FieldDefinition[]> buffers, List<string> removed, BorrowReport report)
+    {
+        var requested = profile.NativeInlineBorrows.ToHashSet(StringComparer.Ordinal);
+        var sites = new List<BorrowSite>();
+        var accessors = new Dictionary<MethodDefinition, FieldDefinition[]>();
+        var retained = new HashSet<MethodDefinition>();
+        bool Layout(TypeDefinition owner, FieldDefinition[] fields) =>
+            owner.IsNestedPrivate && owner.IsSequentialLayout && !owner.HasLayoutInfo && !owner.HasGenericParameters &&
+            !profile.OmitMembers.ContainsKey(owner.FullName) && PlainValue(fields[0].FieldType);
+
+        bool Projection(GenericInstanceMethod call, TypeDefinition owner, FieldDefinition[] fields) =>
+            call.Name is "InlineArrayAsSpan" or "InlineArrayAsReadOnlySpan" && helpers.Contains(call.ElementMethod) &&
+            call.GenericArguments.Count == 2 && call.GenericArguments[0] == owner &&
+            call.GenericArguments[1].FullName == fields[0].FieldType.FullName && CompilerView(call);
+
         foreach (var (owner, fields) in buffers)
         {
-            if (!owner.IsNestedPrivate || owner.HasGenericParameters || owner.HasInterfaces ||
-                !owner.IsSequentialLayout || owner.HasLayoutInfo || owner.HasProperties || owner.HasEvents ||
-                profile.OmitMembers.ContainsKey(owner.FullName)) continue;
-            foreach (var m in owner.Methods.ToArray())
+            if (!Layout(owner, fields) || owner.HasInterfaces || owner.HasProperties || owner.HasEvents) continue;
+            foreach (var m in owner.Methods)
             {
-                if (!m.HasBody || m.IsStatic || m.IsVirtual || m.HasParameters || m.HasGenericParameters ||
+                if (!m.HasBody || m.IsStatic || m.IsVirtual || m.HasParameters || m.HasGenericParameters || m.Body.HasExceptionHandlers ||
                     m.Body.Instructions is not [{ OpCode.Code: Code.Ldarg_0 }, var length,
                         { OpCode.Code: Code.Call, Operand: GenericInstanceMethod forward }, { OpCode.Code: Code.Ret }] ||
-                    Rewriter.Constant(length) != fields.Length || !helpers.Contains(forward.ElementMethod) ||
-                    forward.Name is not ("InlineArrayAsSpan" or "InlineArrayAsReadOnlySpan") ||
-                    forward.GenericArguments[0] != owner || forward.GenericArguments[1].FullName != fields[0].FieldType.FullName ||
+                    Rewriter.Constant(length) != fields.Length || !Projection(forward, owner, fields) ||
                     m.ReturnType is not GenericInstanceType result ||
                     result.ElementType.FullName != forward.ReturnType.GetElementType().FullName ||
                     result.GenericArguments[0].FullName != fields[0].FieldType.FullName) continue;
-                var calls = sites[m.FullName];
-                if (calls.Any(c => !approved.Contains(c.Caller.FullName))) continue;
-                foreach (var (caller, site) in calls)
-                {
-                    if (!PlainValue(fields[0].FieldType) || site.Operand != m || site.OpCode != OpCodes.Call ||
-                        HasOtherEntry(caller.Body, site))
-                        throw new InvalidDataException("Unsupported native borrow in " + caller.FullName + " of " + m.FullName);
-                    LowerBorrow(caller, site, owner, fields.Length, result, pins);
-                    used.Add(caller.FullName);
-                }
-                if (!profile.LowerSpanReturns)
-                {
-                    removed.Add(m.FullName);
-                    owner.Methods.Remove(m);
-                }
+                accessors.Add(m, fields);
             }
         }
-        if (!approved.SetEquals(used))
-            throw new InvalidDataException("Unmatched NativeInlineBorrows: " + string.Join(", ", approved.Except(used)));
+
+        foreach (var m in module.GetTypes().SelectMany(t => t.Methods).Where(m => m.HasBody))
+        {
+            bool required = requested.Contains(m.FullName);
+            // Returned views belong to the managed ref + length pass. Other
+            // return types are fine if the actual value carries no alias.
+            bool candidate = (required || profile.InferNativeInlineBorrows) && !m.IsConstructor &&
+                !m.HasGenericParameters && !m.Body.HasExceptionHandlers &&
+                m.ReturnType.GetElementType().FullName is not (SpanName or ReadName);
+            foreach (var i in m.Body.Instructions)
+            {
+                if (i.Operand is not MethodReference reference) continue;
+                BorrowSite site;
+                MethodDefinition? getter = null;
+                if (reference is MethodDefinition wrapper && accessors.TryGetValue(wrapper, out var layout))
+                {
+                    getter = wrapper;
+                    site = new(m, i, i, wrapper.DeclaringType, layout.Length, (GenericInstanceType)wrapper.ReturnType);
+                }
+                else if (candidate && reference is GenericInstanceMethod forward &&
+                    forward.GenericArguments.Count == 2 && forward.GenericArguments[0] is TypeDefinition owner &&
+                    buffers.TryGetValue(owner, out var fields) && Layout(owner, fields) && Projection(forward, owner, fields))
+                {
+                    if (Rewriter.Constant(i.Previous) is not int count || count < 0 || count > fields.Length)
+                        throw new InvalidDataException("Invalid inline length in " + m + " at " + i);
+                    var view = new GenericInstanceType(forward.ReturnType.GetElementType());
+                    view.GenericArguments.Add(fields[0].FieldType);
+                    site = new(m, i, i.Previous, owner, count, view);
+                }
+                else continue;
+
+                // Direct byref arguments and other receiver shapes remain
+                // eligible for managed field/index lowering, never a raw view.
+                if (!candidate || i.OpCode != OpCodes.Call ||
+                    site.Length.Previous?.OpCode.Code is not (Code.Ldloca or Code.Ldloca_S or Code.Ldflda))
+                {
+                    if (getter != null) retained.Add(getter);
+                    if (required) throw new InvalidDataException("Unsupported native borrow in " + m + " at " + i);
+                    continue;
+                }
+                if (HasOtherEntry(m.Body, i) || HasOtherEntry(m.Body, site.Length))
+                    throw new InvalidDataException("Ambiguous borrow entry in " + m + " at " + i);
+                sites.Add(site);
+            }
+        }
+        var missing = requested.Except(sites.Select(s => s.Caller.FullName)).ToArray();
+        if (missing.Length != 0) throw new InvalidDataException("Unmatched NativeInlineBorrows: " + string.Join(", ", missing));
+
+        new BorrowFlow(profile, report).Verify(sites);
+        var pins = new Dictionary<ParameterDefinition, VariableDefinition>();
+        foreach (var site in sites)
+        {
+            var address = site.Length.Previous;
+            if (address.OpCode == OpCodes.Ldflda && address.Previous.OpCode.Code is not (Code.Ldloca or Code.Ldloca_S))
+                report.PinnedSites++;
+            else report.StackSites++;
+            LowerBorrow(site.Caller, site.Length, site.Owner, site.Count, site.View, pins);
+            if (site.Call == site.Length) continue;
+            site.Call.OpCode = OpCodes.Nop;
+            site.Call.Operand = null;
+        }
+        report.PinLocals = pins.Count;
+        if (profile.LowerSpanReturns) return;
+        foreach (var m in accessors.Keys.Except(retained))
+        {
+            removed.Add(m.FullName);
+            m.DeclaringType.Methods.Remove(m);
+        }
     }
 
     static void LowerBorrow(MethodDefinition caller, Instruction site, TypeDefinition owner, int length,

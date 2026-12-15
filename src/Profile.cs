@@ -26,8 +26,10 @@ sealed record Profile
             throw new InvalidDataException("DesktopInterop requires unsafe net35.");
         if (CheckedGenericCasts && (Target != "net35" || !result.UnsafeEnabled))
             throw new InvalidDataException("CheckedGenericCasts requires unsafe net35.");
-        if (NativeInlineBorrows.Length != 0 && (Target != "net35" || !result.UnsafeEnabled))
-            throw new InvalidDataException("NativeInlineBorrows requires unsafe net35.");
+        if ((InferNativeInlineBorrows || NativeInlineBorrows.Length != 0) && (Target != "net35" || !result.UnsafeEnabled))
+            throw new InvalidDataException("NativeInlineBorrows and InferNativeInlineBorrows require unsafe net35.");
+        if (InferNativeInlineBorrows && NativeInlineBorrows.Length != 0)
+            throw new InvalidDataException("Choose inferred or explicit native inline borrows.");
         if (LowerSpanReturns && (Target != "net35" || !result.UnsafeEnabled || CompatibleOnly))
             throw new InvalidDataException("LowerSpanReturns requires strict unsafe net35.");
         if (NoOptimization.Length != 0 && Target != "net35")
@@ -40,6 +42,7 @@ sealed record Profile
     public bool CheckedGenericCasts { get; init; }
     public string[] PrivateReadOnlyContracts { get; init; } = [];
     public string[] NativeInlineBorrows { get; init; } = [];
+    public bool InferNativeInlineBorrows { get; init; }
     public bool LowerSpanReturns { get; init; }
     public string[] ExportInlineArrays { get; init; } = [];
     public string[] SnapshotDictionaries { get; init; } = [];

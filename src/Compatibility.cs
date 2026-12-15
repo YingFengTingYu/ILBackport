@@ -128,7 +128,9 @@ sealed class Compatibility(ModuleDefinition module, Target target, HashSet<TypeR
         foreach (var nested in type.NestedTypes) Visit(nested);
     }
 
-    public static bool Check(ModuleDefinition module, Target target, string report, Profile profile, HashSet<TypeReference> mapped, Dictionary<TypeDefinition, string> unsupported, string[] removed, HardwareGuards guards, Dictionary<string,string> spanReturns)
+    public static bool Check(ModuleDefinition module, Target target, string report, Profile profile, HashSet<TypeReference> mapped,
+        Dictionary<TypeDefinition, string> unsupported, string[] removed, HardwareGuards guards,
+        Dictionary<string,string> spanReturns, InlineArrays.BorrowReport inlineBorrows)
     {
         var reasons = new SortedDictionary<string, string[]>();
         var edges = new Dictionary<string, HashSet<string>>();
@@ -177,6 +179,7 @@ sealed class Compatibility(ModuleDefinition module, Target target, HashSet<TypeR
             profile.SnapshotDictionaries, profile.RoundSingles, profile.NoOptimization, profile.MethodRoots,
             profile.PublicApiRoots, profile.CheckedGenericCasts, profile.ExternalTypes, profile.EmptyArrayFields, profile.StaticContainers,
             profile.LowerSpanReturns, SpanReturns = spanReturns,
+            profile.InferNativeInlineBorrows, InlineBorrows = inlineBorrows,
             profile.PruneIntrinsicHelpers, HardwareGuards = guards,
             Dependencies = edges.ToDictionary(e => e.Key, e => e.Value.Where(v => v != e.Key).Order().ToArray()) }, new JsonSerializerOptions { WriteIndented = true }));
         if (reasons.Count == 0) return true;

@@ -143,20 +143,10 @@ sealed class HardwareGuards
                 if (call.CallingConvention == MethodCallingConvention.VarArg) return false;
                 int n = call.Parameters.Count + (call.HasThis && code != Code.Newobj ? 1 : 0) + (code == Code.Calli ? 1 : 0);
                 while (n-- > 0) f.Pop();
-                if (code == Code.Newobj || call.ReturnType.MetadataType != MetadataType.Void) f.Stack.Add(null);
+                if (code == Code.Newobj || CilStack.Unmodified(call.ReturnType).MetadataType != MetadataType.Void) f.Stack.Add(null);
                 return true;
         }
-        int pop = i.OpCode.StackBehaviourPop switch
-        {
-            StackBehaviour.Pop0 => 0,
-            StackBehaviour.Pop1 or StackBehaviour.Popi or StackBehaviour.Popref => 1,
-            StackBehaviour.Pop1_pop1 or StackBehaviour.Popi_pop1 or StackBehaviour.Popi_popi or
-            StackBehaviour.Popi_popi8 or StackBehaviour.Popi_popr4 or StackBehaviour.Popi_popr8 or
-            StackBehaviour.Popref_pop1 or StackBehaviour.Popref_popi => 2,
-            StackBehaviour.Popi_popi_popi or StackBehaviour.Popref_popi_popi or StackBehaviour.Popref_popi_popi8 or
-            StackBehaviour.Popref_popi_popr4 or StackBehaviour.Popref_popi_popr8 or StackBehaviour.Popref_popi_popref => 3,
-            _ => -1
-        };
+        int pop = CilStack.PopCount(i);
         if (pop < 0 || i.OpCode.StackBehaviourPush == StackBehaviour.Varpush) return false;
         while (pop-- > 0) f.Pop();
         if (i.OpCode.StackBehaviourPush != StackBehaviour.Push0) f.Stack.Add(null);

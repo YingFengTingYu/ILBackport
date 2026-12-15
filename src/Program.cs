@@ -153,6 +153,7 @@ void Filter(ICustomAttributeProvider provider)
 if (!profile.SelectMethods) MemberSelection.RejectBodies(module, target, profile);
 var privateForwarders = new List<string>();
 var spanReturns = new Dictionary<string, string>();
+var inlineBorrows = new InlineArrays.BorrowReport();
 Dictionary<TypeDefinition, string> unsupported;
 try
 {
@@ -166,7 +167,7 @@ try
         matches[0].NoOptimization = true;
     }
     redirect.SnapshotDictionaries();
-    unsupported = InlineArrays.Lower(module, profile, target, privateForwarders, spanReturns);
+    unsupported = InlineArrays.Lower(module, profile, target, privateForwarders, spanReturns, inlineBorrows);
 }
 catch (InvalidDataException error) { Console.Error.WriteLine(error.Message); return 1; }
 var consumers = new HashSet<MethodDefinition>();
@@ -289,7 +290,7 @@ catch (InvalidDataException error)
 // An unsupported type could still have its source scope. Only accept references
 // that resolve in the selected target, including calls on paths not executed in a smoke run.
 var dest = Path.Combine(output, Path.GetFileName(file));
-if (!Compatibility.Check(module, target, dest + ".report.json", profile, mapped, unsupported, removed, guards, spanReturns)) return 1;
+if (!Compatibility.Check(module, target, dest + ".report.json", profile, mapped, unsupported, removed, guards, spanReturns, inlineBorrows)) return 1;
 using var buffer = new MemoryStream();
 module.Write(buffer);
 buffer.Position = 0;

@@ -304,7 +304,7 @@ static partial class InlineArrays
     }
 
     public static Dictionary<TypeDefinition, string> Lower(ModuleDefinition module, Profile profile, Target target,
-        List<string> privateForwarders, Dictionary<string,string> spanReturns)
+        List<string> privateForwarders, Dictionary<string,string> spanReturns, BorrowReport borrows)
     {
         var buffers = new Dictionary<TypeDefinition, FieldDefinition[]>();
         var blocked = new Dictionary<TypeDefinition, string>();
@@ -330,8 +330,8 @@ static partial class InlineArrays
         if (profile.NativeInlineBorrows.Length != 0 && details == null)
             throw new InvalidDataException("Missing compiler inline-array helpers");
         var helpers = details?.Methods.Where(m => m.Name.StartsWith("InlineArray", StringComparison.Ordinal)).ToArray() ?? [];
-        if (profile.NativeInlineBorrows.Length != 0)
-            LowerNativeBorrows(module, profile, helpers, buffers, privateForwarders);
+        if (profile.NativeInlineBorrows.Length != 0 || profile.InferNativeInlineBorrows)
+            LowerNativeBorrows(module, profile, helpers, buffers, privateForwarders, borrows);
         if (target.AllowUnsafe && profile.Target == "net35")
             LowerSpanViews(module, target, profile, helpers, buffers, spanReturns);
         if (details == null) return blocked;
