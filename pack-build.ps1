@@ -48,6 +48,9 @@ try {
     dotnet $csc /nologo /noconfig /nostdlib /optimize+ /langversion:12 /target:library /unsafe- /define:WP7 `
         @refs "/r:$phone/Legacy.dll" "/out:$phone/ILBackport.WebSockets.dll" (Get-ChildItem ports/WebSockets/*.cs).FullName
     if ($LASTEXITCODE) { throw 'Could not build the WP7 socket transport' }
+    dotnet $csc /nologo /noconfig /nostdlib /optimize+ /langversion:12 /target:library /unsafe- /define:WP7 `
+        @refs "/r:$phone/Legacy.dll" "/out:$phone/ILBackport.PhoneJson.dll" (Get-ChildItem ports/PhoneJson/*.cs).FullName
+    if ($LASTEXITCODE) { throw 'Could not build the WP7 generated JSON adapter' }
     & ./build-dependencies.ps1 -Target wp7 -PhoneRefs $sdk -Output $phone -SkipAudio -SkipOutlineAdapter -PackageRuntime -Converter "$support/tool/ILBackport.dll"
     dotnet "$support/tool/ILBackport.dll" verify $phone $sdk (Get-ChildItem "$phone/*.dll").BaseName
     if ($LASTEXITCODE) { throw 'WP7 runtime verification failed' }

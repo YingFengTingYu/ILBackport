@@ -2,7 +2,7 @@
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <PackageId>ILBackport.Build</PackageId>
-    <Version>0.1.0-preview.13</Version>
+    <Version>0.1.0-preview.14</Version>
     <Authors>YingFengTingYu</Authors>
     <Copyright>Copyright (c) 2026 YingFengTingYu</Copyright>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
@@ -11,7 +11,7 @@
     <RepositoryType>git</RepositoryType>
     <PackageTags>msbuild;il;cil;backport;net35;wp7;dotnet-framework;clr2</PackageTags>
     <Description>Opt-in MSBuild task for rewriting supported .NET 10 libraries to run on .NET Framework 3.5 (CLR 2). Includes command-line support for Windows Phone 7.1 with SDK reference checks.</Description>
-    <PackageReleaseNotes>Opt into checked inline array accessors on managed net35 and WP7. Support more WP7 collection, string and encoding calls and explicit diagnostic redirects.</PackageReleaseNotes>
+    <PackageReleaseNotes>Managed inline array lifetimes, checked buffer projections, and optional WP7 adapters for source-generated JSON and binary WebSockets.</PackageReleaseNotes>
     <IncludeBuildOutput>false</IncludeBuildOutput>
     <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
     <NuGetAudit>false</NuGetAudit>
@@ -30,10 +30,12 @@
     <None Include="../profiles/json-net35/*.json" Pack="true" PackagePath="tools/profiles/json-net35/" />
     <None Include="../profiles/markdig.net35.json" Pack="true" PackagePath="tools/profiles/" />
     <None Include="../profiles/zstdsharp.net35.json" Pack="true" PackagePath="tools/profiles/" />
+    <None Include="../profiles/nlayer.wp7.json" Pack="true" PackagePath="tools/profiles/" />
   </ItemGroup>
   <Target Name="ValidateSupport" BeforeTargets="GenerateNuspec">
     <Error Condition="'$(SupportDir)' == '' or !Exists('$(SupportDir)/safe/Legacy.dll') or !Exists('$(SupportDir)/Legacy.dll') or !Exists('$(SupportDir)/ILBackport.Zstd.dll') or !Exists('$(SupportDir)/tool/ILBackport.dll') or !Exists('$(SupportDir)/phone/Legacy.dll')"
            Text="Use pack-build.ps1 to prepare the matching CLR 2 support assembly." />
     <Error Condition="!Exists('$(SupportDir)/ILBackport.WebSockets.dll')" Text="Missing optional desktop transport. Run pack-build.ps1." />
+    <Error Condition="!Exists('$(SupportDir)/phone/ILBackport.PhoneJson.dll')" Text="Missing WP7 JSON adapter. Run pack-build.ps1." />
   </Target>
 </Project>

@@ -13,7 +13,7 @@ Run `dotnet new classlib -n Scores -f net10.0`. Add the following inside the `Pr
   <ILBackportTarget>net35</ILBackportTarget>
 </PropertyGroup>
 <ItemGroup>
-  <PackageReference Include="ILBackport.Build" Version="0.1.0-preview.13" PrivateAssets="all" />
+  <PackageReference Include="ILBackport.Build" Version="0.1.0-preview.14" PrivateAssets="all" />
 </ItemGroup>
 ```
 
@@ -93,6 +93,10 @@ For WP7 and managed net35, `"LowerInlineIndexes": true` in a strict producer pro
 WP7 has no desktop Trace listeners. To send single-string messages to the debugger, explicitly map `System.Void System.Diagnostics.Trace::TraceError(System.String)` to `System.Void ILBackport.PhoneDiagnostics::TraceError(System.String)` in `RedirectCalls`. The same mapping is available for `TraceWarning`.
 
 WP7 applications can opt into the bounded binary WebSocket transport by adding `ILBackport.WebSockets` to `References` and `System.Net` to `FrameworkReferences`. Compile against the phone SDK, include the transport DLL and declare the phone networking capability in your app. The adapter accepts plain `ws://` only. It rejects TLS endpoints without downgrading the connection. Network access is subject to phone and server policies.
+
+For WP7 only, explicitly include `ILBackport.PhoneJson` in `References` to use the limited JSON adapter. It binds generated context metadata and delegates for simple objects, arrays, lists, string-keyed dictionaries, nullable values and selected primitives. It includes a read-only document API. It is a separate implementation, with no general reflection serializer, custom encoders, streaming reader or full System.Text.Json API. Do not reference both libraries. Compare round trips by value. Floating point formatting and escaping may differ.
+
+For array-backed profiles, `CopyCasts` and `WriteBackCasts` select methods by qualified name. Only opt in when a temporary copy is valid. Snapshots do not see subsequent mutations. Writable projections commit on normal completion of a recognized synchronous use. Do not select an escaping or concurrently accessed view or depend on partial writes after an exception. The NLayer 3.0 profile targets the net8.0 assembly, which you supply separately.
 
 ## License
 
