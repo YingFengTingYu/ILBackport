@@ -139,10 +139,30 @@ sealed class MethodSlice(ModuleDefinition module, Target target)
 
     public string[] Apply(Profile profile)
     {
+        foreach (var name in profile.ExternalTypes)
+        {
+            if (module.GetType(name) is not { } from || !target.Owners.TryGetValue(name, out var asm) ||
+                target.Assemblies[asm.Name].MainModule.GetType(name) is not { } to ||
+                from.IsValueType != to.IsValueType || from.GenericParameters.Count != to.GenericParameters.Count)
+                throw new InvalidDataException("No matching external type " + name);
+            external.Add(from, to);
+        }
         if (profile.MethodRoots.Length == 0)
         {
-            if (profile.ExternalTypes.Length + profile.EmptyArrayFields.Length + profile.StaticContainers.Length > 0)
+            if (profile.EmptyArrayFields.Length + profile.StaticContainers.Length > 0)
                 throw new InvalidDataException("Additional method selection options require explicit MethodRoots.");
+            // Internal compiler markers participate in modreq identity across
+            // assemblies even when no member selection is requested.
+            if (external.Count > 0)
+            {
+                foreach (var (from, to) in external)
+                    if (from is not { IsNotPublic: true, IsAbstract: true, IsSealed: true, HasMethods: false,
+                            HasFields: false, HasNestedTypes: false, HasInterfaces: false, HasGenericParameters: false,
+                            BaseType.FullName: "System.Object" } || !to.IsAbstract || !to.IsSealed)
+                        throw new InvalidDataException("Only empty internal static markers can be externalized without MethodRoots: " + from);
+                new ExternalTypes(module, external).Rebind(module.GetTypes(), module.GetTypes().SelectMany(t => t.Methods));
+                foreach (var marker in external.Keys) module.Types.Remove(marker);
+            }
             if (profile.Types.GetValueOrDefault("System.Text.RegularExpressions.Regex") == "ILBackport.IntegerPattern")
                 CheckIntegerPattern(module.GetTypes().SelectMany(t => t.Methods));
             return [];
@@ -185,14 +205,6 @@ sealed class MethodSlice(ModuleDefinition module, Target target)
                 loads++;
             }
             if (stores != 1 || loads == 0) throw new InvalidDataException("Bad empty array initialization " + name);
-        }
-        foreach (var name in profile.ExternalTypes)
-        {
-            if (module.GetType(name) is not { } from || !target.Owners.TryGetValue(name, out var asm) ||
-                target.Assemblies[asm.Name].MainModule.GetType(name) is not { } to ||
-                from.IsValueType != to.IsValueType || from.GenericParameters.Count != to.GenericParameters.Count)
-                throw new InvalidDataException("No matching external type " + name);
-            external.Add(from, to);
         }
         Type(module.GetType("<Module>"));
         Attr(module);

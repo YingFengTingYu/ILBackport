@@ -9,6 +9,9 @@
     "System.Text.RegularExpressions.Regex": "ILBackport.IntegerPattern"
   },
   "UnsignedCopy": true,
+  "ExternalTypes": [
+    "System.Runtime.CompilerServices.IsExternalInit"
+  ],
   "DropAttributes": [
     "System.Runtime.InteropServices.DefaultDllImportSearchPathsAttribute",
     "System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverageAttribute"

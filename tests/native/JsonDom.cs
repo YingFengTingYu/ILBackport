@@ -16,6 +16,11 @@ public class JsonDom
     }
     static void Reflection()
     {
+        var metadata = new System.Text.Json.Serialization.Metadata.JsonObjectInfoValues<Player>
+        {
+            ObjectCreator = () => new Player()
+        };
+        if (metadata.ObjectCreator() == null) throw new Exception("init-only metadata");
         var player = new Player { Name = "试跑", Times = new List<int> { 7, 13 } };
         var bytes = JsonSerializer.SerializeToUtf8Bytes(player);
         var copy = JsonSerializer.Deserialize<Player>(bytes);
