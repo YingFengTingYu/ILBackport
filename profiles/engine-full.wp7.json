@@ -23,8 +23,7 @@
   "CopyCasts": [
     "WindEngine.Fonts.Sources.FontFaceStore::LoadFace",
     "WindEngine.Graphics.Drawing.TexturedGeometry::PrepareTriangles",
-    "WindEngine.Graphics.Rendering.RenderConstantCache::Update",
-    "WindEngine.Textures.Pixels.PixelBlock::Store"
+    "WindEngine.Graphics.Rendering.RenderConstantCache::Update"
   ],
   "References": [
     "StbImageSharp",
@@ -59,10 +58,13 @@
   "FrameworkReferences": [
     "System.Net"
   ],
-  "WriteBackCasts": [
-    "WindEngine.Textures.Decoding.TextureDecoder::Decode"
+  "ManagedPackedRecords": [
+    "WindEngine.Textures.Pixels.Rgba8"
   ],
   "ManagedPrimitiveViews": [
+    "WindEngine.Textures.Decoding.TextureDecoder::Decode",
+    "WindEngine.Textures.Decoding.PvrtcDecoder::WriteOutput",
+    "WindEngine.Textures.Pixels.PixelBlock::Store",
     "WindEngine.Textures.AssetImage::WindEngine.Graphics.Imaging.IImagePixelSource.Read",
     "WindEngine.Textures.Pixels.PixelConverter::PrepareLayout",
     "WindEngine.Textures.Pixels.PixelConverter::DecodePackedPixels",

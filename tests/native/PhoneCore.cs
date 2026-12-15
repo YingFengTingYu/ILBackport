@@ -179,6 +179,8 @@ static class PhoneCore
             Settings();
             Buffers();
             string result = CacheBytes() + Markdown() + "\nprimitive=" + PrimitiveViews.Run() + PhonePixels.Run();
+            result += "\nrecords=" + ByteRecords.Run();
+            File.WriteAllBytes(args[0] + ".rgba", PhoneTextures.Run());
             File.WriteAllBytes(args[0], System.Text.Encoding.UTF8.GetBytes(result));
             Console.WriteLine(result);
             return 0;

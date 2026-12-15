@@ -37,9 +37,9 @@ try {
     $flags=@($csc,'/nologo','/nostdlib','/noconfig','/optimize+','/unsafe-')
     $net10=(Get-ChildItem "$env:ProgramFiles/dotnet/packs/Microsoft.NETCore.App.Ref/10.*/ref/net10.0" -Directory | Select-Object -Last 1).FullName
     $refs=@(Get-ChildItem "$net10/*.dll"|ForEach-Object { "/r:$($_.FullName)" })
-    dotnet @flags @refs /target:library "/r:$modern/WindEngine.dll" "/out:$modern/ScalarCache.dll" tests/native/ScalarCache.cs tests/native/PrimitiveViews.cs
+    dotnet @flags @refs /target:library "/r:$modern/WindEngine.dll" "/out:$modern/ScalarCache.dll" tests/native/ScalarCache.cs tests/native/PrimitiveViews.cs tests/native/ByteRecords.cs tests/native/PhoneTextures.cs
     if ($LASTEXITCODE) {throw 'Scalar caller build'}
-    '{"Target":"wp7","References":["WindEngine"],"ManagedPrimitiveViews":["PrimitiveViews::Run","PrimitiveViews::Edit"]}'|Set-Content "$root/scalar-caller.json"
+    '{"Target":"wp7","References":["WindEngine"],"ManagedPrimitiveViews":["PrimitiveViews::Run","PrimitiveViews::Edit","ByteRecords::Run","ByteRecords::Paint"],"ManagedPackedRecords":["ByteRecords/Triple"]}'|Set-Content "$root/scalar-caller.json"
     Convert-PhoneInput "$modern/ScalarCache.dll" "$root/scalar-caller.json"
     $report=Get-Content "$dest/ScalarCache.dll.report.json" -Raw|ConvertFrom-Json -AsHashtable
     $special=$report.ScalarSpecializations
@@ -76,6 +76,8 @@ try {
         if ($LASTEXITCODE) {throw "CLR 2 build $arch"}
         & "$copy/Probe-$arch.exe" "$root/$arch.txt" 2
         if ($LASTEXITCODE -or (Get-FileHash "$root/base.txt").Hash -ne (Get-FileHash "$root/$arch.txt").Hash){throw "CLR 2 run $arch"}
+        if ((Get-FileHash "$root/base.txt.rgba").Hash -ne (Get-FileHash "$root/$arch.txt.rgba").Hash){throw "Pixel mismatch $arch"}
+        "PASS $arch PVRTC1, PVRTC2, BC1, BC3 $((Get-FileHash "$root/$arch.txt.rgba").Hash)"
         "PASS $arch Markdown, URL output, settings rollback, byte windows, matrix and scalar cache bytes including nonzero padding"
     }
     # Reject a surviving caller of a changed byte& ABI, an unchecked fixed
@@ -84,6 +86,10 @@ try {
     Copy-Item "$dest/Legacy.dll" $bad
     Copy-Item "$dest/WindEngine.dll" $bad
     $cases=@(
+        @('MixedView','using System;using System.Runtime.InteropServices;public class Sample {public static byte Edit(Span<int> v,bool a,ref byte external){var b=MemoryMarshal.AsBytes(v);ref byte d=ref(a ? ref b[0] : ref external);d=17;return d++;}}', '{"Target":"wp7","ManagedPrimitiveViews":["Sample::Edit"]}', 'escaping reference'),
+        @('PaddedView','using System;using System.Runtime.InteropServices;[StructLayout(LayoutKind.Sequential,Size=4)] public struct Sample {public byte A;public static Span<byte> Edit(Span<Sample> v)=>MemoryMarshal.AsBytes(v);}', '{"Target":"wp7","ManagedPrimitiveViews":["Sample::Edit"],"ManagedPackedRecords":["Sample"]}', 'without padding'),
+        @('ReadonlyView','using System;using System.Runtime.InteropServices;public struct Sample {public readonly byte A;public static Span<byte> Edit(Span<Sample> v)=>MemoryMarshal.AsBytes(v);}', '{"Target":"wp7","ManagedPrimitiveViews":["Sample::Edit"],"ManagedPackedRecords":["Sample"]}', 'writable byte fields'),
+        @('FieldLeak','using System;using System.Runtime.InteropServices;public struct Sample {public byte A;public static ref byte Edit(Span<byte> v)=>ref MemoryMarshal.Cast<byte,Sample>(v)[0].A;}', '{"Target":"wp7","ManagedPrimitiveViews":["Sample::Edit"],"ManagedPackedRecords":["Sample"]}', 'escaping reference'),
         @('ViewReturn','using System;using System.Runtime.InteropServices; public class Sample {public static ref byte Leak(Span<int> v) => ref MemoryMarshal.AsBytes(v)[0];}', '{"Target":"wp7","ManagedPrimitiveViews":["Sample::Leak"]}', 'escaping reference'),
         @('ViewBorrow','using System;using System.Runtime.InteropServices; public class Sample {static void Borrow(ref byte b){b++;} public static void Edit(Span<int> v) => Borrow(ref MemoryMarshal.AsBytes(v)[1]);}', '{"Target":"wp7","ManagedPrimitiveViews":["Sample::Edit"]}', 'escaping reference'),
         @('ViewRecord','using System;using System.Runtime.InteropServices; public struct Sample {public int A;public static Span<byte> Edit(Span<Sample> v) => MemoryMarshal.AsBytes(v);}', '{"Target":"wp7","ManagedPrimitiveViews":["Sample::Edit"]}', 'Unsupported managed primitive'),
