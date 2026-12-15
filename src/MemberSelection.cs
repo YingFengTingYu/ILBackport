@@ -43,23 +43,12 @@ static class MemberSelection
         var omitted = new HashSet<MemberReference>();
         var selected = new HashSet<TypeDefinition>();
         var explicitConstructors = new HashSet<MethodDefinition>();
-        var detached = new HashSet<MethodDefinition>();
         foreach (var (name, exclusions) in profile.OmitMembers)
         {
             var t = module.GetType(name) ?? throw new InvalidDataException("Missing type " + name);
             selected.Add(t);
             foreach (var exclusion in exclusions)
             {
-                const string prefix = "disposal-only:";
-                if (exclusion.StartsWith(prefix, StringComparison.Ordinal))
-                {
-                    var getter = t.Methods.SingleOrDefault(m => m.IsGetter && m.Name == exclusion[prefix.Length..]);
-                    if (getter == null || getter.IsVirtual || getter.IsStatic || !(getter.IsPrivate || getter.IsAssembly))
-                        throw new InvalidDataException($"Expected non-public instance getter {name}::{exclusion}");
-                    detached.Add(getter);
-                    omitted.Add(getter);
-                    continue;
-                }
                 var found = t.Methods.Where(m => exclusion == m.Name || exclusion == m.FullName ||
                     (exclusion == "static:*" && m.IsStatic && !m.IsConstructor)).Cast<MemberReference>()
                     .Concat(t.Fields.Where(f => f.Name == exclusion)).ToArray();
@@ -77,7 +66,6 @@ static class MemberSelection
                 }
             }
         }
-        foreach (var getter in detached) DetachedDisposal.Lower(getter, omitted);
         var callers = new Dictionary<MemberReference,List<MethodDefinition>>();
         foreach (var method in module.GetTypes().SelectMany(t => t.Methods).Where(m => m.HasBody))
         foreach (var i in method.Body.Instructions)

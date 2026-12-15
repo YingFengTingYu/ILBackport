@@ -46,32 +46,18 @@ try {
     }
     'PASS reachable SIMD rejected for calls, joins, loop back edges and writable ref locals'
 
-    $port = @{ Target='net35'; Include=@('Loop'); OmitMembers=@{ Loop=@('disposal-only:get_Host','Attach') } }
-    $port | ConvertTo-Json -Depth 5 | Set-Content "$root/disposal.json"
-    foreach ($mode in 'RETAIN','ESCAPE','PLAIN','DETACHED') {
-        dotnet @flags @refs "/define:$mode" "/out:$root/$mode.exe" tests/native/DetachedOwner.cs
-        if ($LASTEXITCODE) { throw "Compile $mode" }
-        $profile = "$root/disposal.json"
-        if ($mode -eq 'PLAIN') {
-            $profile = "$root/plain.json"
-            $port.OmitMembers.Loop = @('get_Host','Attach')
-            $port | ConvertTo-Json -Depth 5 | Set-Content $profile
-        }
-        $log = dotnet $tool "$root/$mode.exe" $dest $fx $ref $profile 2>&1
-        if ($mode -eq 'DETACHED') {
-            if ($LASTEXITCODE) { throw "Conversion failed: $log" }
-            & "$dest/$mode.exe"
-            if ($LASTEXITCODE) { throw "Detached loop exited $LASTEXITCODE" }
-        } else {
-            $errorText = switch ($mode) {
-                RETAIN { 'retained assignment' }
-                ESCAPE { 'reference escapes' }
-                PLAIN { 'virtual slot' }
-            }
-            if (!$LASTEXITCODE -or (Test-Path "$dest/$mode.exe") -or "$log" -notmatch $errorText) {
-                throw "Unexpected $mode result: $log"
-            }
-        }
+    dotnet @flags @refs "/out:$root/Owner.exe" tests/native/DetachedOwner.cs
+    if ($LASTEXITCODE) { throw 'Compile owner' }
+    dotnet $tool "$root/Owner.exe" $dest $fx $ref net35
+    if ($LASTEXITCODE) { throw 'Full owner conversion' }
+    & "$dest/Owner.exe"
+    if ($LASTEXITCODE) { throw "Owner lifetime failure $LASTEXITCODE" }
+    $port = @{ Target='net35'; Include=@('Loop'); OmitMembers=@{ Loop=@('get_Host','Attach') } }
+    $port | ConvertTo-Json -Depth 5 | Set-Content "$root/partial.json"
+    Copy-Item "$root/Owner.exe" "$root/Partial.exe"
+    $log = dotnet $tool "$root/Partial.exe" $dest $fx $ref "$root/partial.json" 2>&1
+    if (!$LASTEXITCODE -or (Test-Path "$dest/Partial.exe") -or "$log" -notmatch 'virtual slot') {
+        throw "Expected rejection of incomplete ownership: $log"
     }
-    'PASS detached disposal and exception filter, rejecting retained writers, escapes and unqualified omission'
+    'PASS full attached and detached disposal, exception filter and rejection of unsafe pruning'
 } finally { Pop-Location }

@@ -2,7 +2,8 @@ using System;
 
 sealed class Owner : IDisposable
 {
-    public void Dispose() { throw new Exception("Unreachable owner"); }
+    public int Calls { get; private set; }
+    public void Dispose() { Calls++; }
 }
 
 public sealed class Loop : IDisposable
@@ -26,21 +27,25 @@ public sealed class Loop : IDisposable
         catch (Exception ex) when (Host != null) { throw Preserve(ex, Host.Dispose); }
     }
 
-#if RETAIN
-    public void Start() { Host = new Owner(); }
-#elif ESCAPE
-    public object Leak() { return Host; }
-#endif
-
     static void Fail() { throw new InvalidOperationException(); }
 
     public static int Main()
     {
-        if (typeof(Loop).Assembly.GetType("Owner") != null) return 1;
+        if (typeof(Loop).Assembly.GetType("Owner") == null) return 1;
         var loop = new Loop();
         try { loop.Invoke(Fail); return 2; }
         catch (InvalidOperationException) { }
         loop.Dispose();
-        return loop.closed ? 0 : 3;
+        if (!loop.closed) return 3;
+        var active = new Loop();
+        var host = new Owner();
+        active.Attach(host);
+        active.Dispose();
+        if (active.Host != null || host.Calls != 1) return 4;
+        var failing = new Loop();
+        failing.Attach(host);
+        try { failing.Invoke(Fail); return 5; }
+        catch (InvalidOperationException) { }
+        return host.Calls == 2 ? 0 : 6;
     }
 }
