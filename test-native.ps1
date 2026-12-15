@@ -17,6 +17,22 @@ try {
 
     & ./convert.ps1 "$source/Probe.dll" "$dir/net35" net35
     $tool='src/bin/Release/net10.0/ILBackport.dll'
+    foreach ($mode in 'PROHIBIT','IGNORE') {
+        $xml = "Xml-$mode.exe"
+        dotnet $csc /nologo /noconfig /nostdlib /optimize+ "/define:$mode" "/out:$source/$xml" `
+            "/r:$modern/System.Runtime.dll" "/r:$modern/System.Xml.ReaderWriter.dll" tests/native/XmlProbe.cs
+        if ($LASTEXITCODE) { throw 'XML fixture' }
+        dotnet $tool "$source/$xml" "$dir/net35" $fx $ref net35
+        if ($mode -eq 'IGNORE') {
+            if (!$LASTEXITCODE -or !(Select-String -Path "$dir/net35/$xml.report.json" -SimpleMatch 'set_DtdProcessing')) {
+                throw 'Unexpected CLR 2 mapping for DtdProcessing.Ignore'
+            }
+        } else {
+            if ($LASTEXITCODE) { throw 'XML conversion' }
+            & "$dir/net35/$xml"
+            if ($LASTEXITCODE) { throw 'Expected XML DTD rejection' }
+        }
+    }
     Add-Type -Path "$PSScriptRoot/src/bin/Release/net10.0/Mono.Cecil.dll"
     $module = [Mono.Cecil.ModuleDefinition]::ReadModule("$dir/net35/Probe.dll")
     try {

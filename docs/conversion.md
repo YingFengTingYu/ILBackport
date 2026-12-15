@@ -27,6 +27,12 @@ $redirect = @{
 
 若直接调用 `dotnet src/bin/Release/net10.0/ILBackport.dll`，五个参数依次为输入 DLL、已有目标运行库的输出目录、目标核心库目录、扩展引用目录和配置 JSON 或目标名。 `profiles/<目标>.json` 是 `convert.ps1` 的基础配置。`verify` 子命令接受包含目标 DLL 的目录、手机引用目录和不带扩展名的程序集名列表。
 
+## CLR 2 的可选依赖
+
+在 JSON 的 `FrameworkReferences` 中列出 `System.Drawing` 或 `System.Windows.Forms` 时，工具从 CLR 2 目录解析对应程序集。MSBuild 同时跟踪所用文件的内容哈希。XML 转换仅接受直接设置常量 `DtdProcessing.Prohibit` 的调用，改写为 `ProhibitDtd = true`。其他模式和动态参数仍会报错。
+
+包内的 `tools/net35/ILBackport.Zstd.dll` 供原生 Span 模式按需使用。它支持有界、无字典的单帧解压。把该文件列入 `ILBackportSupport`，在配置的 `References` 中加入 `ILBackport.Zstd`，按需要把源类型映射到 `ILBackport.Compression.Decompressor`。转换器仍会逐个检查调用签名。默认项目不复制该文件。
+
 ## 指针策略
 
 `net35`、`netstandard2.0` 和 `netstandard2.1` 默认保留受支持的 unsafe IL。可使用 PowerShell 参数 `-AllowUnsafe:$false`、JSON 属性 `"AllowUnsafe": false` 或在五个 CLI 参数后追加 `--allow-unsafe=false`。使用 MSBuild 时用 `ILBackportAllowUnsafe` 控制，项目属性优先于配置文件。报告字段 `AllowUnsafe` 记录实际生效的模式。

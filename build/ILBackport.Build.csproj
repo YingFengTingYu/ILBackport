@@ -24,12 +24,12 @@
     <None Include="$(SupportDir)/tool/ILBackport.dll;$(SupportDir)/tool/Mono.Cecil.dll;$(SupportDir)/tool/ILBackport.deps.json;$(SupportDir)/tool/ILBackport.runtimeconfig.json"
           Pack="true" PackagePath="tools/net10.0/" />
     <None Include="$(SupportDir)/safe/Legacy.dll" Pack="true" PackagePath="tools/net35-safe/" />
-    <None Include="$(SupportDir)/Legacy.dll" Pack="true" PackagePath="tools/net35/" />
+    <None Include="$(SupportDir)/Legacy.dll;$(SupportDir)/ILBackport.Zstd.dll" Pack="true" PackagePath="tools/net35/" />
     <None Include="$(SupportDir)/phone/*.dll;$(SupportDir)/phone/LICENSE.SharpZipLib.txt;THIRD-PARTY.wp7.txt" Pack="true" PackagePath="tools/wp7/" />
     <None Include="default.json" Pack="true" PackagePath="tools/profiles/" />
   </ItemGroup>
   <Target Name="ValidateSupport" BeforeTargets="GenerateNuspec">
-    <Error Condition="'$(SupportDir)' == '' or !Exists('$(SupportDir)/safe/Legacy.dll') or !Exists('$(SupportDir)/Legacy.dll') or !Exists('$(SupportDir)/tool/ILBackport.dll') or !Exists('$(SupportDir)/phone/Legacy.dll')"
+    <Error Condition="'$(SupportDir)' == '' or !Exists('$(SupportDir)/safe/Legacy.dll') or !Exists('$(SupportDir)/Legacy.dll') or !Exists('$(SupportDir)/ILBackport.Zstd.dll') or !Exists('$(SupportDir)/tool/ILBackport.dll') or !Exists('$(SupportDir)/phone/Legacy.dll')"
            Text="Use pack-build.ps1 to prepare the matching CLR 2 support assembly." />
   </Target>
 </Project>

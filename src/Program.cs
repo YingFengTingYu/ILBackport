@@ -58,7 +58,8 @@ else
 }
 target.Load(output, "Legacy");
 target.Load(output, profile.References);
-target.Load(refs, profile.FrameworkReferences);
+foreach (string name in profile.FrameworkReferences)
+    target.Load(profile.FrameworkDirectory(name, clr, refs), name);
 if ((target.Assemblies.GetValueOrDefault("mscorlib")?.Name.Version == new Version(2, 0, 5, 0)) != (profile.Target == "wp7"))
     throw new InvalidDataException("Wrong mscorlib for " + profile.Target);
 using var module = ModuleDefinition.ReadModule(file, new ReaderParameters { AssemblyResolver = target });

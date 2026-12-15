@@ -39,6 +39,9 @@ sealed record Profile
     public string[] Exclude { get; init; } = [];
     public string[] References { get; init; } = [];
     public string[] FrameworkReferences { get; init; } = [];
+    // Desktop assemblies shipped with CLR 2 live beside mscorlib, not in v3.5.
+    public string FrameworkDirectory(string name, string clr, string refs) =>
+        Target == "net35" && name is "System.Drawing" or "System.Windows.Forms" ? clr : refs;
     public Dictionary<string,string> Types { get; init; } = [];
     public Dictionary<string,string[]> RejectBodies { get; init; } = [];
     public Dictionary<string,string[]> OmitMembers { get; init; } = [];

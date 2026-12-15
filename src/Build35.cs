@@ -77,7 +77,7 @@ static class Build35
                 throw new InvalidDataException("MSBuild requires a strict net35 profile. Select the supported roots explicitly.");
             foreach (var file in new[] { "mscorlib", "System", "System.Xml" }) Track(Path.Combine(clr, file + ".dll"));
             foreach (var file in profile.FrameworkReferences.Prepend("System.Core").Prepend("System.Xml.Linq"))
-                Track(Path.Combine(refs, file + ".dll"));
+                Track(Path.Combine(profile.FrameworkDirectory(file, clr, refs), file + ".dll"));
             Add(Path.Combine(support, "Legacy.dll"));
             foreach (string reference in args.Skip(4))
             {

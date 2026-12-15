@@ -63,6 +63,20 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
                 catch (NotSupportedException) { continue; } // Report all remaining localloc sites during validation.
             }
             if (ins.Operand is not MethodReference method) continue;
+            // Never turn Prohibit (enum value zero) into false. CLR 2 has no
+            // equivalent for Ignore. Leave other values and merged paths unbound.
+            if (profile.Target == "net35" && ins.OpCode == OpCodes.Callvirt && method.HasThis &&
+                method.FullName == "System.Void System.Xml.XmlReaderSettings::set_DtdProcessing(System.Xml.DtdProcessing)" &&
+                ins.Previous is { OpCode.Code: Code.Ldc_I4_0 } zero &&
+                !body.Instructions.Any(b => b.Operand == ins || b.Operand is Instruction[] labels && labels.Contains(ins)) &&
+                !body.ExceptionHandlers.Any(h => h.HandlerStart == ins || h.FilterStart == ins || h.TryStart == ins))
+            {
+                zero.OpCode = OpCodes.Ldc_I4_1;
+                ins.Operand = module.ImportReference(target.Assemblies["System.Xml"].MainModule
+                    .GetType("System.Xml.XmlReaderSettings").Methods.Single(m => m.Name == "set_ProhibitDtd"));
+                Changes++;
+                continue;
+            }
             // A single-element readonly params temporary consumed immediately.
             if (ins.OpCode == OpCodes.Newobj && method.DeclaringType is GenericInstanceType single &&
                 single.ElementType.FullName == "System.ReadOnlySpan`1" && method.Parameters.Count == 1 &&
