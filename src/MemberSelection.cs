@@ -12,8 +12,8 @@ static class MemberSelection
     public static void RejectBodies(ModuleDefinition module, Target target, Profile profile)
     {
         if (profile.RejectBodies.Count == 0) return;
-        var exception = target.Assemblies[target.Owners["System.NotSupportedException"].Name]
-            .MainModule.GetType("System.NotSupportedException");
+        var nameOfError = profile.RejectAsPlatformUnsupported ? "System.PlatformNotSupportedException" : "System.NotSupportedException";
+        var exception = target.Assemblies[target.Owners[nameOfError].Name].MainModule.GetType(nameOfError);
         var ctor = module.ImportReference(exception.Methods.Single(m => m.IsConstructor && m.Parameters.Count == 1 &&
             m.Parameters[0].ParameterType.MetadataType == MetadataType.String));
         foreach (var (name, items) in profile.RejectBodies)

@@ -23,6 +23,13 @@ namespace System.Text
             Value = value;
         }
         public Rune(char c) : this((int)c) { }
+#if !WP7
+        public static Rune ToUpperInvariant(Rune rune)
+        {
+            string upper = rune.ToString().ToUpperInvariant();
+            return new Rune(char.ConvertToUtf32(upper, 0));
+        }
+#endif
         public static UnicodeCategory GetUnicodeCategory(Rune r) => CharUnicodeInfo.GetUnicodeCategory(r.ToString(), 0);
         public int EncodeToUtf16(Span<char> dest)
         {

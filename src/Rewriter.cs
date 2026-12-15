@@ -71,6 +71,20 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
                 continue;
             }
             if (ins.Operand is not MethodReference method) continue;
+            if (profile.Target == "net35" && ins.OpCode == OpCodes.Newobj &&
+                method.FullName == "System.Void System.ReadOnlySpan`1<System.Char>::.ctor(!0&)" &&
+                ins.Next is { OpCode.Code: Code.Call, Operand: MethodReference concat } &&
+                concat.FullName == "System.String System.String::Concat(System.ReadOnlySpan`1<System.Char>,System.ReadOnlySpan`1<System.Char>)" &&
+                !body.Instructions.Any(b => b.Operand == ins.Next || b.Operand is Instruction[] labels && labels.Contains(ins.Next)) &&
+                !body.ExceptionHandlers.Any(h => h.TryStart == ins.Next || h.HandlerStart == ins.Next || h.FilterStart == ins.Next))
+            {
+                ins.OpCode = OpCodes.Call;
+                ins.Operand = module.ImportReference(library.Methods.Single(m => m.Name == "AppendChar"));
+                ins.Next.OpCode = OpCodes.Nop;
+                ins.Next.Operand = null;
+                Changes++;
+                continue;
+            }
             // Explicitly trade unchecked object reinterpretation for a runtime
             // type check. Never apply this rule to arrays or byref overloads.
             if (profile.CheckedObjectCasts && ins.OpCode == OpCodes.Call &&
@@ -290,6 +304,9 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
             if (!profile.Standard && LowerCollectionCall(ins, method)) { Changes++; continue; }
             string? helper = (type, name) switch
             {
+                ("System.String", "op_Implicit") when profile.Target == "net35" => "StringView",
+                ("System.Random", "get_Shared") when profile.Target == "net35" => "SharedRandom",
+                ("System.Random", "NextInt64") or ("System.Text.Encoding", "GetBytes") or
                 ("System.Delegate", "EnumerateInvocationList") or
                 ("System.IO.File", "WriteAllBytesAsync") or
                 ("System.OperatingSystem", "IsWindows" or "IsIOS" or "IsBrowser") or
@@ -338,6 +355,7 @@ sealed partial class Rewriter(ModuleDefinition module, Target target, Profile pr
                 ("System.Linq.Enumerable", "MinBy") => name,
                 ("System.Runtime.CompilerServices.RuntimeHelpers", "GetSubArray") => name,
                 ("System.Globalization.CultureInfo", "GetCultureInfo") when profile.Target == "wp7" => name,
+                ("System.Globalization.CultureInfo", "get_NumberFormat") when profile.Target == "net35" => "NumberFormat",
                 ("System.Array", "Clear" or "FindIndex" or "Exists") => name,
                 ("System.String", "Format") => name,
                 ("System.Double" or "System.Single", "Hypot") => name,

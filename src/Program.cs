@@ -123,7 +123,12 @@ var coreName = standard ? "netstandard" : "mscorlib";
 var mscorlib = target.Assemblies[coreName].Name;
 core.Name = mscorlib.Name; core.Version = mscorlib.Version; core.PublicKeyToken = mscorlib.PublicKeyToken;
 string[] unselected;
-try { unselected = new MethodSlice(module, target).Apply(profile); }
+try
+{
+    // The dependency closure starts at the explicitly selected bodies.
+    if (profile.MethodRoots.Length > 0) MemberSelection.RejectBodies(module, target, profile);
+    unselected = new MethodSlice(module, target).Apply(profile);
+}
 catch (InvalidDataException error) { Console.Error.WriteLine(error.Message); return 1; }
 if (profile.DropResources) module.Resources.Clear();
 void Filter(ICustomAttributeProvider provider)
@@ -141,12 +146,13 @@ void Filter(ICustomAttributeProvider provider)
             !standard && a.AttributeType.Name == "IsByRefLikeAttribute")
             provider.CustomAttributes.Remove(a);
 }
-MemberSelection.RejectBodies(module, target, profile);
+if (profile.MethodRoots.Length == 0) MemberSelection.RejectBodies(module, target, profile);
 var privateForwarders = new List<string>();
 Dictionary<TypeDefinition, string> unsupported;
 try
 {
     SinglePrecision.Apply(module, profile);
+    redirect.SnapshotDictionaries();
     unsupported = InlineArrays.Lower(module, profile, target, privateForwarders);
 }
 catch (InvalidDataException error) { Console.Error.WriteLine(error.Message); return 1; }

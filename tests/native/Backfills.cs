@@ -127,6 +127,14 @@ public static class Backfills
 
     static async Task<int> Workers()
     {
+        var channel = System.Threading.Channels.Channel.CreateBounded<int>(1);
+        Check(channel.Writer.TryWrite(42) && !channel.Writer.TryWrite(99) && channel.Writer.TryComplete() &&
+            !channel.Writer.TryComplete() && channel.Reader.TryRead(out int value) && value == 42 &&
+            !channel.Reader.TryRead(out _) && !channel.Writer.TryWrite(1), "channel completion");
+        int completed = 0;
+        await Task.FromResult(9).ContinueWith(t => { completed = t.Result; }, CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        Check(completed == 9, "action continuation");
         using var canceled = new CancellationTokenSource();
         using var gate = new SemaphoreSlim(0, 1);
         var first = gate.WaitAsync(canceled.Token);
@@ -233,6 +241,16 @@ public static class Backfills
         try
         {
             Hash(); Values(); Views(); Tasks();
+            var names = new List<string> { "1", "2" };
+            Check(names.EnsureCapacity(17) >= 17 && names.Count == 2 && string.Join<string>('|', names) == "1|2", "list");
+            string prefix = names[0];
+            char last = '3';
+            Check(prefix + last == "13" && int.TryParse(prefix.AsSpan(), out int number) && number == 1, "chars");
+            var utf8 = new byte[5];
+            Check(System.Text.Encoding.UTF8.GetBytes("汉".AsSpan(), utf8.AsSpan(1)) == 3 &&
+                Convert.ToHexString(utf8) == "00E6B18900", "encode");
+            Check(System.Text.Rune.ToUpperInvariant(new System.Text.Rune('z')).Value == 90, "upper");
+            for (int i = 0; i < 100; i++) Check((ulong)Random.Shared.NextInt64(1L << 32) <= uint.MaxValue, "random");
             Check(Workers().Result == 21, "workers");
             Check(AsyncStreams().AsTask().Result == 4, "async value");
 #if NATIVE

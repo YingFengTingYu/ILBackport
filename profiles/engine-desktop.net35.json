@@ -9,6 +9,10 @@
     "Microsoft.Win32.SafeHandles.SafeFileHandle": "ILBackport.PositionedReader"
   },
   "AllowUnsafe": true,
+  "ExportInlineArrays": [
+    "WindEngine.Input.InputGamePadFrame",
+    "WindEngine.Graphics.Rendering.RenderEffectParameterSnapshot"
+  ],
   "DropAttributes": [
     "System.Runtime.CompilerServices.CallerArgumentExpressionAttribute"
   ],

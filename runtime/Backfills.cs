@@ -38,6 +38,79 @@ namespace ILBackport
             new ValueTuple<double, double>(Math.Sin(angle), Math.Cos(angle));
         public static Half UInt16BitsToHalf(ushort value) => new Half(value);
 #if !WP7
+        public static string Join<T>(char separator, IEnumerable<T> values)
+        {
+            if (values == null) throw new ArgumentNullException(nameof(values));
+            var text = new System.Text.StringBuilder();
+            bool first = true;
+            foreach (var value in values)
+            {
+                if (!first) text.Append(separator);
+                text.Append(value);
+                first = false;
+            }
+            return text.ToString();
+        }
+        public static bool TryParse(ReadOnlySpan<char> text, out int value) => int.TryParse(text.ToString(), out value);
+        public static NumberFormatInfo NumberFormat(CultureInfo culture)
+        {
+            try { return culture.NumberFormat; }
+            catch (NotSupportedException) when (culture.IsNeutralCulture)
+            {
+                var specific = CultureInfo.CreateSpecificCulture(culture.Name).NumberFormat;
+                return culture.IsReadOnly ? NumberFormatInfo.ReadOnly(specific) : specific;
+            }
+        }
+        public static ReadOnlySpan<char> StringView(string value) => MemoryExtensions.AsSpan(value);
+        public static string AppendChar(ReadOnlySpan<char> prefix, ref char last) => prefix.ToString() + last;
+        public static int GetBytes(System.Text.Encoding encoding, ReadOnlySpan<char> source, Span<byte> destination)
+        {
+            var data = encoding.GetBytes(source.ToString());
+            new Span<byte>(data).CopyTo(destination);
+            return data.Length;
+        }
+        public static int EnsureListCapacity<T>(List<T> list, int capacity)
+        {
+            if (list == null) throw new NullReferenceException();
+            if (capacity < 0) throw new ArgumentOutOfRangeException(nameof(capacity));
+            if (list.Capacity < capacity)
+            {
+                int size = list.Capacity == 0 ? 4 : (int)Math.Min(MaxArrayLength, (long)list.Capacity * 2);
+                list.Capacity = Math.Max(size, capacity);
+            }
+            return list.Capacity;
+        }
+        public static Dictionary<K,V> SnapshotDictionary<K,V>(Dictionary<K,V> source) =>
+            source.Count == 0 ? source : new Dictionary<K,V>(source, source.Comparer);
+        sealed class LockedRandom : Random
+        {
+            readonly object gate = new object();
+            public override int Next() { lock (gate) return base.Next(); }
+            public override int Next(int maxValue) { lock (gate) return base.Next(maxValue); }
+            public override int Next(int minValue, int maxValue) { lock (gate) return base.Next(minValue, maxValue); }
+            public override double NextDouble() { lock (gate) return base.NextDouble(); }
+            public override void NextBytes(byte[] bytes) { lock (gate) base.NextBytes(bytes); }
+        }
+        static class RandomHolder { internal static readonly Random Instance = new LockedRandom(); }
+        public static Random SharedRandom() => RandomHolder.Instance;
+        public static long NextInt64(Random random, long maximum)
+        {
+            if (random == null) throw new NullReferenceException();
+            if (maximum < 0) throw new ArgumentOutOfRangeException(nameof(maximum));
+            if (maximum <= 1) return 0;
+            // Random.Next() excludes int.MaxValue. Discard an incomplete
+            // bucket before combining samples, then reject the final tail.
+            long Bits(int bits)
+            {
+                int mask = (1 << bits) - 1, sample;
+                do { sample = random.Next(); } while (sample >= (int.MaxValue & ~mask));
+                return sample & mask;
+            }
+            ulong n = (ulong)maximum, range = 1UL << 63, limit = range - range % n;
+            ulong value;
+            do { value = (ulong)((Bits(21) << 42) | (Bits(21) << 21) | Bits(21)); } while (value >= limit);
+            return (long)(value % n);
+        }
         public static bool IsWindows() => Environment.OSVersion.Platform == PlatformID.Win32NT;
         public static bool IsIOS() => false;
         public static bool IsBrowser() => false;

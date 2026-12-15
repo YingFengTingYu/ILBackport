@@ -32,6 +32,8 @@ sealed record Profile
     public bool CheckedObjectCasts { get; init; }
     public string[] PrivateReadOnlyContracts { get; init; } = [];
     public string[] NativeInlineBorrows { get; init; } = [];
+    public string[] ExportInlineArrays { get; init; } = [];
+    public string[] SnapshotDictionaries { get; init; } = [];
     public string[] RoundSingles { get; init; } = [];
     public string[] SnapshotNativeBytes { get; init; } = [];
     public string[] CommitIntBytes { get; init; } = [];
@@ -54,6 +56,7 @@ sealed record Profile
         Target == "net35" && name is "System.Drawing" or "System.Windows.Forms" ? clr : refs;
     public Dictionary<string,string> Types { get; init; } = [];
     public Dictionary<string,string[]> RejectBodies { get; init; } = [];
+    public bool RejectAsPlatformUnsupported { get; init; }
     public Dictionary<string,string[]> OmitMembers { get; init; } = [];
     public Dictionary<string,string> RedirectCalls { get; init; } = [];
     public string[] DropAttributes { get; init; } = [];

@@ -22,9 +22,9 @@ static partial class InlineArrays
     // CLR 2's verifier rejects returning the address of a struct field from
     // an accessor. Keep the address on the caller's evaluation stack instead.
     static void Address(MethodDefinition method, Instruction call, TypeReference actual,
-        FieldDefinition[] fields, bool first)
+        FieldDefinition[] fields, bool first, TypeReference? importedElement = null)
     {
-        FieldReference Ref(FieldDefinition f) => new FieldReference(f.Name, f.FieldType, actual);
+        FieldReference Ref(FieldDefinition f) => new FieldReference(f.Name, importedElement ?? f.FieldType, actual);
         // A literal subscript needs no dispatch. Only fold if every path into
         // the call executes the same literal (including after a conditional).
         if (first)
@@ -317,6 +317,13 @@ static partial class InlineArrays
             buffers[type] = Expand(type, length);
             type.CustomAttributes.Remove(attr);
         }
+        foreach (string name in profile.ExportInlineArrays)
+        {
+            if (module.GetType(name) is not { IsPublic: true, HasGenericParameters: false, IsSequentialLayout: true } owner ||
+                !buffers.TryGetValue(owner, out var fields))
+                throw new InvalidDataException("Expected public sequential inline array " + name);
+            foreach (var field in fields) field.IsPublic = true;
+        }
         FrameworkBuffers(module, buffers);
         var details = module.GetType("<PrivateImplementationDetails>");
         if (profile.NativeInlineBorrows.Length != 0 && details == null)
@@ -373,6 +380,31 @@ static partial class InlineArrays
             if (!helpers.Contains(spec.ElementMethod)) continue;
             var actual = spec.GenericArguments[0];
             var call = i;
+            // The consumer contains its own compiler intrinsic. Resolve only
+            // an explicitly exported layout, never arbitrary private fields.
+            if (actual.Scope is AssemblyNameReference source && profile.References.Contains(source.Name) &&
+                spec.Name is "InlineArrayElementRef" or "InlineArrayFirstElementRef" or
+                    "InlineArrayElementRefReadOnly" or "InlineArrayFirstElementRefReadOnly" or
+                    "InlineArrayAsSpan" or "InlineArrayAsReadOnlySpan" &&
+                target.Assemblies[source.Name].MainModule.GetType(actual.FullName) is
+                    { IsPublic: true, IsValueType: true, HasGenericParameters: false, IsSequentialLayout: true } exported)
+            {
+                var exportedFields = exported.Fields.Where(f => !f.IsStatic).ToArray();
+                var element = spec.GenericArguments[1];
+                string scope = target.Owners.GetValueOrDefault(element.FullName)?.Name ?? element.Scope.Name;
+                if (exportedFields.Length > 1 && exportedFields.Select((f, n) => f.IsPublic && f.FieldType.FullName == element.FullName &&
+                    (f.FieldType.Scope == exported.Module ? source.Name : f.FieldType.Scope.Name) == scope &&
+                    (n == 0 || f.Name == "<Element>" + n)).All(match => match))
+                {
+                    if (spec.Name.Contains("Span") && !FoldIndex(method, i, exportedFields.Length, out call))
+                    {
+                        blocked[type] = "Unsupported exported inline span in " + method.FullName;
+                        continue;
+                    }
+                    Address(method, call, actual, exportedFields, spec.Name.Contains("FirstElement"), element);
+                    continue;
+                }
+            }
             var t = actual.GetElementType() as TypeDefinition ?? module.GetType(actual.GetElementType().FullName);
             if (t != null && buffers.TryGetValue(t, out var layout) && spec.Name.Contains("Span") && FoldCopy(method, i, spec, layout)) continue;
             if (t == null || !buffers.TryGetValue(t, out var buffer) ||

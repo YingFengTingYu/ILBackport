@@ -180,6 +180,12 @@ namespace System.Threading.Tasks
             catch (Exception error) { Finish(error); return; }
             Resolve(result);
         }
+        public Task ContinueWith(Action<Task<T>> continuation, CancellationToken cancellation,
+            TaskContinuationOptions options, TaskScheduler scheduler)
+        {
+            if (continuation == null) throw new ArgumentNullException(nameof(continuation));
+            return ContinueWith(t => { continuation(t); return true; }, cancellation, options, scheduler);
+        }
         public Task<R> ContinueWith<R>(Func<Task<T>,R> continuation, CancellationToken cancellation,
             TaskContinuationOptions options, TaskScheduler scheduler)
         {
