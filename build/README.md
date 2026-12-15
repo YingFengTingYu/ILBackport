@@ -13,7 +13,7 @@ Run `dotnet new classlib -n Scores -f net10.0`. Add the following inside the `Pr
   <ILBackportTarget>net35</ILBackportTarget>
 </PropertyGroup>
 <ItemGroup>
-  <PackageReference Include="ILBackport.Build" Version="0.1.0-preview.16" PrivateAssets="all" />
+  <PackageReference Include="ILBackport.Build" Version="0.1.0-preview.17" PrivateAssets="all" />
 </ItemGroup>
 ```
 
@@ -106,7 +106,7 @@ Strict managed producers can opt into `ManagedStreamWindows` with exact method s
 
 For safe net35 and WP7, list the exact signatures of synchronous, read-only single-value projections in `ManagedScalarSnapshots`. The converter checks the consumption of `MemoryMarshal.AsBytes` and follows generic method arguments from converted callers, including forwarding methods in assemblies listed under `References`. Each call creates a detached byte array. Writable aliases and escaping spans are outside this contract.
 
-Numeric primitives, Boolean, Char, integral enums, Vector2/3/4 and Matrix4x4 have built-in support. The converter generates writers on local sequential and non-overlapping explicit records, including private fields and nested records. For a record owned by another library, declare its full name when converting that library first. For example, a library profile can include
+Numeric primitives, Boolean, Char, integral enums, Vector2/3/4 and Matrix4x4 have built-in support. The converter generates writers on local sequential and explicit records, including private fields and nested records. Existing explicit fields may overlap if every field involved is a fixed-width integer or floating-point primitive. The writer copies each byte once, including the uncovered suffix of a partially overlapping field. For a non-generic record owned by another library, declare its full name when converting that library first. For example, a library profile can include
 
 ```json
 {
@@ -117,9 +117,11 @@ Numeric primitives, Boolean, Char, integral enums, Vector2/3/4 and Matrix4x4 hav
 }
 ```
 
-Check `GeneratedScalarRecords` in each conversion report. For fixed records the converter emits explicit offsets and private nonserialized byte fields for real padding. This changes reflection-visible metadata and may affect default value equality, hashing and field-based serializers. Review these types before exposing them through an external ABI. Closed generic records need value constraints and a dense sequential layout. Each generated writer checks its byte count against the target CLR size.
+Check `GeneratedScalarRecords` in each conversion report. For fixed records the converter emits explicit offsets and private nonserialized byte fields for real padding. This changes reflection-visible metadata and may affect default value equality, hashing and field-based serializers. Each generated writer checks its byte count against the target CLR size.
 
-Unsupported known layouts such as reference fields, overlapping unions, native addresses and generic records with padding fail conversion. A late-bound type without a writer throws `NotSupportedException`. A consumer compiled directly against the managed runtime can implement `ILBackport.IScalarSnapshot.WriteScalar(byte[] destination, int offset)`. Return the end offset on both calls, measure only when the array is null, and write in native byte order otherwise. The consumer is responsible for this custom byte contract.
+Sequential generic data records need value constraints. Dense instantiations keep their generic type. A padded local instantiation such as `Packet<int>` gets a distinct fixed type. `ScalarSpecializations` maps each closed name to the generated type. This changes type identity and any affected signatures. Recompile external callers against the converted output. Avoid relying on reflection, serialization by type name or open generic construction of the original type. The converter rebinds local fields, arrays, accessors, constructors and generic calls. It rejects open uses outside the template and templates with static state, interfaces, nested types or unsupported methods. Check the conversion report before exposing these records through an external ABI.
+
+Reference fields, native addresses and overlaps involving nested records, enums, Boolean or Char fail conversion. A late-bound type without a writer throws `NotSupportedException`. A consumer compiled directly against the managed runtime can implement `ILBackport.IScalarSnapshot.WriteScalar(byte[] destination, int offset)`. Return the end offset on both calls, measure only when the array is null, and write in native byte order otherwise. The consumer is responsible for this custom byte contract.
 
 For array-backed profiles, `CopyCasts` and `WriteBackCasts` select methods by qualified name. Only opt in when a temporary copy is valid. Snapshots do not see subsequent mutations. Writable projections commit on normal completion of a recognized synchronous use. Do not select an escaping or concurrently accessed view or depend on partial writes after an exception. The NLayer 3.0 profile targets the net8.0 assembly, which you supply separately.
 
