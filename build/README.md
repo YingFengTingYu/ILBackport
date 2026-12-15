@@ -13,7 +13,7 @@ Run `dotnet new classlib -n Scores -f net10.0`. Add the following inside the `Pr
   <ILBackportTarget>net35</ILBackportTarget>
 </PropertyGroup>
 <ItemGroup>
-  <PackageReference Include="ILBackport.Build" Version="0.1.0-preview.15" PrivateAssets="all" />
+  <PackageReference Include="ILBackport.Build" Version="0.1.0-preview.16" PrivateAssets="all" />
 </ItemGroup>
 ```
 
@@ -100,7 +100,26 @@ The optional `markdig.wp7.json` profile converts Markdig 1.6.0 net462 as an unsi
 
 Phone file calls use the SDK’s synchronous handles with queued asynchronous operations. Phone sandbox rules still apply. ProcessPath can return null. Setting thread priority requires a platform exception fallback in the original method.
 
-Strict managed producers can opt into `ManagedStreamWindows` with exact method signatures. A verified unreferenced instance stream wrapper taking a byte by reference and a count now takes a bounded Span or ReadOnlySpan of bytes and the count. Recompile callers. `ManagedScalarSnapshots` accepts immediate read-only consumers of one scalar. The generic snapshot supports primitive numeric values, Boolean, Char, Vector2/3/4 and Matrix4x4. Unsupported layouts throw NotSupportedException. Use a byte span directly for custom records. `RetireAddressHelpers` requires exact signatures of unused internal pointer or pin methods and records removals in the conversion report.
+Strict managed producers can opt into `ManagedStreamWindows` with exact method signatures. A verified unreferenced instance stream wrapper taking a byte by reference and a count now takes a bounded Span or ReadOnlySpan of bytes and the count. Recompile callers. `RetireAddressHelpers` requires exact signatures of unused internal pointer or pin methods and records removals in the conversion report.
+
+### Managed scalar snapshots
+
+For safe net35 and WP7, list the exact signatures of synchronous, read-only single-value projections in `ManagedScalarSnapshots`. The converter checks the consumption of `MemoryMarshal.AsBytes` and follows generic method arguments from converted callers, including forwarding methods in assemblies listed under `References`. Each call creates a detached byte array. Writable aliases and escaping spans are outside this contract.
+
+Numeric primitives, Boolean, Char, integral enums, Vector2/3/4 and Matrix4x4 have built-in support. The converter generates writers on local sequential and non-overlapping explicit records, including private fields and nested records. For a record owned by another library, declare its full name when converting that library first. For example, a library profile can include
+
+```json
+{
+  "Target": "net35",
+  "AllowUnsafe": false,
+  "ManagedScalarSnapshots": ["System.Boolean Checker::Check(T&)"],
+  "ManagedScalarRecords": ["Header"]
+}
+```
+
+Check `GeneratedScalarRecords` in each conversion report. For fixed records the converter emits explicit offsets and private nonserialized byte fields for real padding. This changes reflection-visible metadata and may affect default value equality, hashing and field-based serializers. Review these types before exposing them through an external ABI. Closed generic records need value constraints and a dense sequential layout. Each generated writer checks its byte count against the target CLR size.
+
+Unsupported known layouts such as reference fields, overlapping unions, native addresses and generic records with padding fail conversion. A late-bound type without a writer throws `NotSupportedException`. A consumer compiled directly against the managed runtime can implement `ILBackport.IScalarSnapshot.WriteScalar(byte[] destination, int offset)`. Return the end offset on both calls, measure only when the array is null, and write in native byte order otherwise. The consumer is responsible for this custom byte contract.
 
 For array-backed profiles, `CopyCasts` and `WriteBackCasts` select methods by qualified name. Only opt in when a temporary copy is valid. Snapshots do not see subsequent mutations. Writable projections commit on normal completion of a recognized synchronous use. Do not select an escaping or concurrently accessed view or depend on partial writes after an exception. The NLayer 3.0 profile targets the net8.0 assembly, which you supply separately.
 
