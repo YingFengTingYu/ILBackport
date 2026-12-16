@@ -2,7 +2,7 @@
 
 Build a .NET Framework 3.5 or Windows Phone 7.1 copy of a .NET 10 class library. The converter runs after the normal build and rewrites supported IL and framework calls. Your existing .NET 10 output stays in place.
 
-**Preview for Windows.** Install the .NET 10 SDK, enable .NET Framework 3.5, and install the 3.5 reference assemblies on the build machine. The target machine needs .NET Framework 3.5.
+**Preview for Windows.** Install the .NET 10 SDK on the build machine. For desktop conversion, enable .NET Framework 3.5 and install its reference assemblies. The desktop application runs on CLR 2. For [Windows Phone 7.1](#windows-phone-71), supply the phone SDK reference directory and use `<ILBackportTarget>wp7</ILBackportTarget>`.
 
 ## Try it
 
@@ -13,7 +13,7 @@ Run `dotnet new classlib -n Scores -f net10.0`. Add the following inside the `Pr
   <ILBackportTarget>net35</ILBackportTarget>
 </PropertyGroup>
 <ItemGroup>
-  <PackageReference Include="ILBackport.Build" Version="0.1.0-preview.22-local" PrivateAssets="all" />
+  <PackageReference Include="ILBackport.Build" Version="0.1.0-preview.22" PrivateAssets="all" />
 </ItemGroup>
 ```
 
@@ -76,9 +76,13 @@ Use `tools/profiles/json-net35` with the native-span desktop runtime and net462 
 
 For a trusted local binary relay, add `tools/net35/ILBackport.WebSockets.dll` to the native desktop project's `ILBackportSupport` items and list `ILBackport.WebSockets` under profile `References`. This optional client accepts plain `ws://` only. Messages are unencrypted. It supports one receive and one complete binary send at a time, up to 1 MiB per message. Cancellation closes the connection. Text, TLS, authentication, proxy settings, extensions and a general close API are unavailable. Use a separate modern transport for Internet services.
 
-## Phone file access and host visibility
+## Windows Phone 7.1
 
-For packaged resources, have the host open a fresh seekable stream per request. The phone SDK does not provide a desktop application directory. If a library also contains a filesystem fallback, these optional profile entries let the same assembly run with either a stream provider or an explicitly mounted directory.
+The WP7 MSBuild target converts the whole class library and resolves its dependencies from the current restore. It requires safe output. No application-specific JSON profile is required. The converter reports changes to the binary interface in `OmittedMembers` and `SpanReturns`. Rebuild callers against the resulting library or convert them together.
+
+### Packaged files and host visibility
+
+For packaged resources, have the host open a fresh seekable stream per request. The phone SDK does not provide a desktop application directory. MSBuild infers the following file access mappings from supported calls. For manual CLI conversions without inference, these are the equivalent profile entries and an optional friend declaration.
 
 ```json
 {
@@ -93,7 +97,7 @@ The handle mapping supports borrowing a readable, seekable FileStream for synchr
 
 `InternalsVisibleTo` adds friend attributes only to strict unsigned net35 or WP7 output. Specify simple assembly names and only grant access to trusted hosts. Leave the option out if the host uses public APIs.
 
-## Windows Phone 7.1
+### Build a library or a phone host
 
 For a `net10.0` class library, use the same private package reference as above and set `<ILBackportTarget>wp7</ILBackportTarget>`. Set `WP71ReferenceAssemblies` to the SDK reference directory or pass `-p:PhoneRefs=...` to the build. The SDK is supplied separately. The example produces a verified set of assemblies under `bin/Release/ilbackport/net10.0/wp7/Scores`. Use the files listed in `references.txt` after a successful build.
 

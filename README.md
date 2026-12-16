@@ -2,9 +2,9 @@
 
 ILBackport 在构建时改写 .NET 程序集的 IL，让旧版 CLR 执行受支持的代码。可以保留类库原有的 .NET 10 构建，同时生成一份给 .NET Framework 3.5 应用使用的 DLL。
 
-**`ILBackport.Build 0.1.0-preview.21`** 支持在 Windows 上将 `net10.0` 或 `net10.0-windows` 类库转换到 `net35`。构建机需要 .NET 10 SDK、CLR 2 和 .NET Framework 3.5 引用程序集。运行端需要 .NET Framework 3.5。
+**`ILBackport.Build 0.1.0-preview.22`** 支持在 Windows 上将 `net10.0` 或 `net10.0-windows` 类库转换到 `net35`。构建机需要 .NET 10 SDK、CLR 2 和 .NET Framework 3.5 引用程序集。运行端需要 .NET Framework 3.5。
 
-公开版附带实验性的 WP7.1 命令行工具和运行库。本分支的本地构建 `0.1.0-preview.22-local` 新增 WP7 自动转换。用 `pwsh ./pack-build.ps1 -PhoneRefs <SDK目录>` 生成包，把 `out/feed` 作为本地 NuGet 源。使用该版本的私有包引用，设置 `WP71ReferenceAssemblies` 和 `<ILBackportTarget>wp7</ILBackportTarget>` 即可尝试。详见[包内说明](build/README.md)。
+WP7.1 目标支持从 `net10.0` 类库或直接面向 `wp71` 的宿主触发自动转换。使用下方的私有包引用，把 `WP71ReferenceAssemblies` 指向手机 SDK 引用目录，设置 `<ILBackportTarget>wp7</ILBackportTarget>`。工具读取当前还原的依赖并验证手机程序集。详见[包内说明](build/README.md#windows-phone-71)。
 
 桌面模式默认保留受支持的指针、`fixed` 和 `stackalloc`。用 `<ILBackportAllowUnsafe>false</ILBackportAllowUnsafe>` 选择托管转换。WP7 强制使用托管模式。
 
@@ -19,7 +19,7 @@ ILBackport 在构建时改写 .NET 程序集的 IL，让旧版 CLR 执行受支�
   <ILBackportTarget>net35</ILBackportTarget>
 </PropertyGroup>
 <ItemGroup>
-  <PackageReference Include="ILBackport.Build" Version="0.1.0-preview.21" PrivateAssets="all" />
+  <PackageReference Include="ILBackport.Build" Version="0.1.0-preview.22" PrivateAssets="all" />
 </ItemGroup>
 ```
 
