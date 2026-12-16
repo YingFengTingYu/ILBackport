@@ -1,5 +1,7 @@
 # WP7.1 自动转换与验证
 
+使用当前版本请引用 [ILBackport.Build 0.1.0-preview.22](https://www.nuget.org/packages/ILBackport.Build/0.1.0-preview.22)。WindEngine 从 `76c7fe3e` 起可在安装手机 SDK 引用的环境中直接运行 `pwsh ./tests/WP7Smoke/Build-Xap.ps1 -PhoneRefs <SDK引用目录>`，无需准备本地包。详见[公开版验证记录](../VALIDATION.md)。下文记录发布前的工作树和本地版本，复现旧构建时请使用对应提交。
+
 2026-12-16 在 Windows 上验证。WindEngine 工作树为 `codex/wp7-stock-core` 的 `d2db6a6d`，Core 源码与 `3ff6e120` 相同。ILBackport 的转换器、运行库与构建目标截至 `173d0e3`，还原及游戏回归脚本更新到 `194e450`。本地包 `ILBackport.Build 0.1.0-preview.22-local` 未发布。
 
 ## 工程入口

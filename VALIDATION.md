@@ -1,5 +1,15 @@
 # ILBackport 验收记录
 
+## 2026-12-16 公开发布 preview.22
+
+[ILBackport.Build 0.1.0-preview.22](https://www.nuget.org/packages/ILBackport.Build/0.1.0-preview.22) 从 `dbbeb2e` 打包，使用 MIT 许可。NuGet 注册信息为 `listed=true`。上传文件的 SHA-256 为 `82FB9FBBF6CD46ED459768069654381364F12F998289986BBDC03BA24C849983`。NuGet.org 加签后下载文件的 SHA-256 为 `65D6997477EB84C0EBFA7376D7F6BBAB7A29E770F95021C192E4429222C61535`。`dotnet nuget verify --all` 通过，除仓库签名外 35 个条目的路径和内容全部匹配。
+
+- 发布前验证包内 README、许可证和桌面原生/托管模式切换，WP7 构建检查 23 项通过。独立调用方的 25 项负例符合预期。换绑 CLR 2 x86/x64 的图片及字节视图通过，PEVerify 仍有元数据警告 `0x801312a0`。
+- 发布后，空缓存还原与 WindEngine `76c7fe3e` 常规工作区均从 `https://api.nuget.org/v3/index.json` 获取这份包。独立的桌面示例在 CLR 2.0.50727.9188 上得到 `Score.Limit(123) = 100`。常规 Core 的三个目标均可编译，应用、资源、2D 绘制、输入、布局及事件路由共 80 个检查通过。
+- WindEngine 在 `abd8f98a` 之上以一个普通提交接入 WP7 自动转换。平台项目引用精确版本 `[0.1.0-preview.22]`。Core 报告为 759/759，未生成异常占位方法，56 个 Span 返回方法改为索引访问，9 项原生地址相关声明移除。
+- 在 WindEngine 根目录运行 `pwsh ./tests/WP7Smoke/Build-Xap.ps1 -PhoneRefs <SDK引用目录>`。主工作区两次外层构建耗时 14.00 秒和 2.56 秒。第二次命中转换缓存，XAP 的 SHA-256 均为 `CAB006DF1ED13AA8C8CB6020F815EB33714DF4FAD2FCF963F99D4F8D6CF592F1`。不同工作区的全新构建可能产生不同哈希。
+- WPR 0.2.21 运行上述主工作区 XAP，核验 12 份原始 DLL、独立资源流和第 5、60 帧的 14 个像素。记录到 1,302 次更新和绘制，横坐标 39 与 288 的两次触控及 Back。退出后 WPR 仍提示加载上下文未卸载。未实测真机或微软官方模拟器。本地日志在 `out/linear22/`，包括 `verify-nuget.log`、`main.log`、`main-incremental.log` 及 `wpr-main/result.log`。
+
 ## 2026-12-16 WP7.1 自动转换
 
 本地 `0.1.0-preview.22-local` 配合 WindEngine `d2db6a6d` 从普通 Core 项目构建。平台入口和独立调用方均已取消应用专用转换配置。详见[复现步骤、日志和覆盖边界](docs/automatic-wp7.md)。
